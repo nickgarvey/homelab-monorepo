@@ -12,12 +12,11 @@ and it can never change without starting over.
   source. This lets the phone fetch messages, and refresh its tokens, off the
   LAN. Publicly, both names have only an A record for the WAN address: for
   `matrix.garvey.sh` in Cloudflare (set by hand), and for `matrix-auth` in
-  `modules/networking/dns.nix`. The router rejects LAN traffic to its own
-  :443, so on the LAN both names resolve (`garveyShOverrides`) to the IPv4
+  `modules/networking/dns.nix`. On the LAN both names resolve (`garveyShOverrides`) to the IPv4
   gateway, `10.28.0.8`, which HAProxy routes by SNI, and to the
   LoadBalancer AAAA. Inbound IPv6 is still default-deny.
-  Authelia stays closed to the WAN (Anthropic's range only), so new logins
-  need the LAN or Tailscale. A signed-in phone only needs MAS.
+  Authelia is reachable from the WAN too (`manifests/ipv4-gateway`), so new
+  logins work from anywhere.
 - **No federation.** Synapse serves only the client API (no federation
   listener), allows no remote servers and asks no key servers.
 - **TLS on 443 by a Caddy in Synapse's pod** (`caddy-configmap.yaml`), with a
@@ -121,10 +120,10 @@ record.
    and `kubectl -n authelia rollout restart deploy/authelia`.
 5. The rest. MAS first: Synapse checks every token with it. The secrets go
    to OpenBao first (the pods fail to mount otherwise), and the roles for
-   `mas` and `synapse` must exist (`pki/openbao/tofu.sh apply`, which creates
+   `mas` and `synapse` must exist (`homelab-secrets tofu apply`, which creates
    one per file in `secrets/openbao/`).
    ```sh
-   bash scripts/push-secrets.sh secrets/openbao/matrix/mas.yaml \
+   homelab-secrets push secrets/openbao/matrix/mas.yaml \
      secrets/openbao/matrix/synapse.yaml
    kubectl apply -f manifests/matrix/
    kubectl -n matrix rollout status deploy/mas
