@@ -16,20 +16,26 @@ spec:
         # UpdateRun (daily flake update onto dev) and DevBuild (each dev
         # commit, published for hosts to pull). alertmanager-config.yaml
         # repeats these once a day.
+        #
+        # They are about the bot failing to run, not about what it found: an
+        # update needing review arrives as a GitHub pull request, and an
+        # update or a dev commit that does not build is not the bot's fault.
+        # Such outcomes alert only by going stale (FlakeBotUpdateStale,
+        # FlakeBotDevBuildStale).
 
-        # The newest flake update did not land, and nothing was pushed to
-        # GitHub. FixFailed: some host or check does not build with the new
-        # lock and the LLM fixer's attempts did not fix it. BuildFailed or
-        # PatchConflict: the same without a fixer. FixerBudget has its own
-        # alert below.
-        - alert: FlakeBotUpdateFailed
-          expr: homelab_flake_bot_last_run_failed{workflow="UpdateRun", reason!="FixerBudget"} == 1
+        # The newest run failed for a reason of the bot's own: a step that
+        # kept failing (git, nix, S3, GitHub, the fixer's VM) or a timeout.
+        # Left out: what a run found (BuildFailed, PatchConflict, FixFailed:
+        # an update or dev commit that does not build, even after the fixer),
+        # FixerBudget (its own alert), and runs someone stopped.
+        - alert: FlakeBotRunErrored
+          expr: homelab_flake_bot_last_run_failed{reason!~"BuildFailed|PatchConflict|FixFailed|FixerBudget|Terminated|Canceled"} == 1
           for: 5m
           labels:
             severity: warning
           annotations:
-            summary: "The flake update failed ({{ $labels.reason }})"
-            description: "The newest UpdateRun failed: {{ $labels.reason }}; homelab_flake_bot_last_run_failed_targets says how many targets failed. Its result (failed targets, build log tail, each fixer attempt's commits and final message) is in the Temporal UI, namespace flake-bot; the full log is under /var/lib/flake-bot/logs on wabbajack, the fixer's last task and output under /var/lib/flake-bot/fixer. dev keeps its old lock until a run succeeds; a fix put on dev is built on by the next run."
+            summary: "The flake-bot's {{ $labels.workflow }} failed to run ({{ $labels.reason }})"
+            description: "The newest {{ $labels.workflow }} run failed for a reason of the bot's own. Its failure (which step, the error) is in the Temporal UI, namespace flake-bot; `journalctl -u flake-bot` on wabbajack; for the fixer, `journalctl -u flake-bot-fixer -u microvm@flake-fixer`."
 
         # litellm refused the fixer: its flake-fixer key spent its $20 for
         # the 30 days (k8s/manifests/litellm/register-keys-job.yaml).
@@ -42,20 +48,10 @@ spec:
             summary: "The flake-bot fixer is out of budget"
             description: "litellm refused the flake-fixer key for its budget, so a broken flake update was not fixed. The key's spend and next reset: /key/info with that key (k8s/manifests/litellm/README.md). Fix the update by hand on dev, or raise max_budget in register-keys-job.yaml and re-run the Job."
 
-        # A dev commit failed to build. The hosts that built were published;
-        # the ones that failed stay on their last good system in the manifest.
-        - alert: FlakeBotDevBuildFailed
-          expr: homelab_flake_bot_last_run_failed{workflow="DevBuild"} == 1
-          for: 5m
-          labels:
-            severity: warning
-          annotations:
-            summary: "dev does not build ({{ $labels.reason }})"
-            description: "The newest DevBuild failed: {{ $labels.reason }}; homelab_flake_bot_last_run_failed_targets says how many targets failed. The failed targets are in its result in the Temporal UI, namespace flake-bot; hosts that failed are not offered an update."
-
-        # A daily run, so three days means at least two runs that failed or
-        # did not run (FlakeBotUpdateFailed says which, while the newest one
-        # failed). A run that finds nothing new also counts as success.
+        # A daily run, so three days means at least two runs that did not
+        # succeed: the bot not running, or updates that do not build even
+        # after the fixer (no pull request comes then). A run that finds
+        # nothing new, or opens a pull request, counts as success.
         - alert: FlakeBotUpdateStale
           expr: time() - homelab_flake_bot_last_success_timestamp_seconds{workflow="UpdateRun"} > 3 * 86400
           for: 30m
@@ -63,11 +59,13 @@ spec:
             severity: warning
           annotations:
             summary: "No successful flake update for {{ $value | humanizeDuration }}"
-            description: "Schedule flake-bot-update and its runs in the Temporal UI (namespace flake-bot); `journalctl -u flake-bot` on wabbajack."
+            description: "Schedule flake-bot-update and its runs in the Temporal UI (namespace flake-bot): a run that failed with FixFailed or BuildFailed has the failed targets, the build log tail and each fixer attempt in its result. `journalctl -u flake-bot` on wabbajack."
 
         # DevBuild runs every 15 minutes and skips commits it has built, so a
         # success is normally minutes old; a full rebuild after a nixpkgs
-        # bump can take hours, hence the margin.
+        # bump can take hours, hence the margin. A dev commit that does not
+        # build does not show here: its run publishes what built, and the
+        # next runs skip that commit.
         - alert: FlakeBotDevBuildStale
           expr: time() - homelab_flake_bot_last_success_timestamp_seconds{workflow="DevBuild"} > 12 * 3600
           for: 30m

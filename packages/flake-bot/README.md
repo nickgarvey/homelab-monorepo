@@ -137,9 +137,18 @@ workflow, so a restarted worker exports them again at once:
 |---|---|
 | `homelab_flake_bot_last_success_timestamp_seconds{workflow}` | close time of the newest successful run |
 | `homelab_flake_bot_last_run_timestamp_seconds{workflow}` | close time of the newest closed run |
-| `homelab_flake_bot_last_run_failed{workflow,reason}` | 1 if that run failed; `reason` is its error type (`BuildFailed`, `PatchConflict`) or status |
+| `homelab_flake_bot_last_run_failed{workflow,reason}` | 1 if that run failed; `reason` is its error type (`BuildFailed`, `PatchConflict`, `FixFailed`, `FixerBudget`) or status (`Failed`, `TimedOut`, `Terminated`, ...) |
 | `homelab_flake_bot_last_run_failed_targets{workflow}` | targets that run could not build |
 
-The alerts (`FlakeBotUpdateFailed`, `FlakeBotDevBuildFailed`, `FlakeBotUpdateStale`,
-`FlakeBotDevBuildStale`, `FlakeBotMetricsMissing`) are in
-`k8s/manifests/prometheus/rules/flake-bot.yaml` and email once a day while they last.
+The alerts are in `k8s/manifests/prometheus/rules/flake-bot.yaml` and email once a day
+while they last. They are about the bot failing to run, not about what it found:
+
+| Alert | When |
+|---|---|
+| `FlakeBotRunErrored` | the newest run of either workflow failed for a reason of the bot's own (a step that kept failing, a timeout); not `BuildFailed`, `PatchConflict`, `FixFailed`, `FixerBudget`, or a run someone stopped |
+| `FlakeBotFixerBudget` | litellm refused the fixer for its budget |
+| `FlakeBotUpdateStale` | no successful `UpdateRun` for 3 days; this is also how an update that does not build even after the fixer shows |
+| `FlakeBotDevBuildStale` | no successful `DevBuild` for 12 hours |
+| `FlakeBotMetricsMissing` | no metrics from the worker for an hour |
+
+An update needing review is a GitHub pull request, not an alert.
