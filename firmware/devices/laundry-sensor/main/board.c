@@ -2,10 +2,12 @@
 
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_sleep.h"
 #include "sdkconfig.h"
 
 #include "driver/i2c_master.h"
+#include "driver/rtc_io.h"
 #include "driver/spi_master.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -66,14 +68,61 @@ static void irq_setup(irq_t *irq, gpio_num_t pin, uint32_t bit, bool active_high
     gpio_isr_handler_add(pin, on_irq, irq);
 }
 
+#if CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP
+/* The GPIO module is powered down in light sleep, so the wake pins wake the chip through EXT1 on
+ * their LP IO (GPIO0-7) instead. Before each sleep, IDF routes EXT1 pins to the LP IO mux and does
+ * not route them back, so the exit callback returns them to the digital GPIO matrix; the level
+ * interrupts then fire as usual. */
+static const gpio_num_t s_wake_pins[] = { PIN_BUTTON, PIN_ACC_INT1, PIN_ACC_INT2 };
+
+static esp_err_t wake_pins_to_digital(int64_t slept_us, void *arg)
+{
+    for (size_t i = 0; i < sizeof(s_wake_pins) / sizeof(s_wake_pins[0]); i++) {
+        rtc_gpio_deinit(s_wake_pins[i]);
+    }
+    return ESP_OK;
+}
+
+static void wake_enable(gpio_num_t pin, bool on, bool active_high)
+{
+    if (on) {
+        esp_sleep_enable_ext1_wakeup_io(1ULL << pin, active_high ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
+    } else {
+        esp_sleep_disable_ext1_wakeup_io(1ULL << pin);
+    }
+}
+
+static void wake_init(void)
+{
+    esp_pm_sleep_cbs_register_config_t cbs = { .exit_cb = wake_pins_to_digital };
+    if (esp_pm_light_sleep_register_cbs(&cbs) != ESP_OK) {
+        ESP_LOGE(TAG, "light-sleep exit callback not registered");
+    }
+}
+#else
+static void wake_enable(gpio_num_t pin, bool on, bool active_high)
+{
+    if (on) {
+        gpio_wakeup_enable(pin, active_high ? GPIO_INTR_HIGH_LEVEL : GPIO_INTR_LOW_LEVEL);
+    } else {
+        gpio_wakeup_disable(pin);
+    }
+}
+
+static void wake_init(void)
+{
+    esp_sleep_enable_gpio_wakeup();
+}
+#endif
+
 static void irq_enable(irq_t *irq, bool on, bool active_high)
 {
     if (on) {
-        gpio_wakeup_enable(irq->pin, active_high ? GPIO_INTR_HIGH_LEVEL : GPIO_INTR_LOW_LEVEL);
+        wake_enable(irq->pin, true, active_high);
         gpio_intr_enable(irq->pin);
     } else {
         gpio_intr_disable(irq->pin);
-        gpio_wakeup_disable(irq->pin);
+        wake_enable(irq->pin, false, active_high);
     }
 }
 
@@ -84,14 +133,20 @@ void board_led(bool on)
     gpio_set_level(PIN_LED, on ? 1 : 0);
 }
 
+/* Held while blinking: with the peripherals powered down, a light sleep inside the blink's
+ * delays would let the LED pin go. */
+static esp_pm_lock_handle_t s_led_lock;
+
 void board_led_blink(int times, int on_ms, int off_ms)
 {
+    if (s_led_lock) esp_pm_lock_acquire(s_led_lock);
     for (int i = 0; i < times; i++) {
         board_led(true);
         vTaskDelay(pdMS_TO_TICKS(on_ms));
         board_led(false);
         if (i + 1 < times) vTaskDelay(pdMS_TO_TICKS(off_ms));
     }
+    if (s_led_lock) esp_pm_lock_release(s_led_lock);
 }
 
 bool board_button_pressed(void)
@@ -153,6 +208,7 @@ static bool accel_init(void)
         .sclk_io_num = PIN_ACC_SCLK,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
+        .flags = SPICOMMON_BUSFLAG_SLP_ALLOW_PD,   /* registers kept across peripheral power-down */
     };
     spi_device_interface_config_t dev = {
         .address_bits = 8,
@@ -243,6 +299,7 @@ static bool env_init(void)
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = false,   /* 10k on the board */
+        .flags.allow_pd = 1,                     /* registers kept across peripheral power-down */
     };
     i2c_master_bus_handle_t bus;
     i2c_device_config_t dev = {
@@ -267,23 +324,20 @@ bool board_env_read(sht40_reading_t *out)
 
 /* ---- battery divider on the ADC -------------------------------------------- */
 
-static adc_oneshot_unit_handle_t s_adc;
+/* SARADC registers do not survive the peripheral power-down in light sleep, so the unit is set
+ * up for each read (every CONFIG_ENV_REPORT_INTERVAL_MIN); the calibration scheme is software. */
+static adc_unit_t s_adc_unit;
 static adc_cali_handle_t s_cali;
 static adc_channel_t s_adc_chan;
 
 static bool battery_init(void)
 {
-    adc_unit_t unit;
-    if (adc_oneshot_io_to_channel(PIN_VBAT_SENSE, &unit, &s_adc_chan) != ESP_OK) return false;
-    adc_oneshot_unit_init_cfg_t unit_cfg = { .unit_id = unit };
-    adc_oneshot_chan_cfg_t chan_cfg = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
+    if (adc_oneshot_io_to_channel(PIN_VBAT_SENSE, &s_adc_unit, &s_adc_chan) != ESP_OK) return false;
     adc_cali_curve_fitting_config_t cali_cfg = {
-        .unit_id = unit, .chan = s_adc_chan, .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT,
+        .unit_id = s_adc_unit, .chan = s_adc_chan, .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT,
     };
-    if (adc_oneshot_new_unit(&unit_cfg, &s_adc) != ESP_OK ||
-        adc_oneshot_config_channel(s_adc, s_adc_chan, &chan_cfg) != ESP_OK ||
-        adc_cali_create_scheme_curve_fitting(&cali_cfg, &s_cali) != ESP_OK) {
-        ESP_LOGE(TAG, "ADC init failed");
+    if (adc_cali_create_scheme_curve_fitting(&cali_cfg, &s_cali) != ESP_OK) {
+        ESP_LOGE(TAG, "ADC calibration init failed");
         return false;
     }
     return true;
@@ -291,14 +345,25 @@ static bool battery_init(void)
 
 uint32_t board_battery_mv(void)
 {
+    adc_oneshot_unit_handle_t adc;
+    adc_oneshot_unit_init_cfg_t unit_cfg = { .unit_id = s_adc_unit };
+    adc_oneshot_chan_cfg_t chan_cfg = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
+    if (!s_cali || adc_oneshot_new_unit(&unit_cfg, &adc) != ESP_OK) return 0;
+    if (adc_oneshot_config_channel(adc, s_adc_chan, &chan_cfg) != ESP_OK) {
+        adc_oneshot_del_unit(adc);
+        return 0;
+    }
     /* The divider is 10M/10M with 100 nF at the midpoint; the first conversion after a while
      * can read low while the sampling capacitor charges, so it is discarded. */
-    int mv = 0, sum = 0;
-    if (adc_oneshot_get_calibrated_result(s_adc, s_cali, s_adc_chan, &mv) != ESP_OK) return 0;
-    for (int i = 0; i < 4; i++) {
-        if (adc_oneshot_get_calibrated_result(s_adc, s_cali, s_adc_chan, &mv) != ESP_OK) return 0;
-        sum += mv;
+    int mv = 0, sum = 0, n = 0;
+    if (adc_oneshot_get_calibrated_result(adc, s_cali, s_adc_chan, &mv) == ESP_OK) {
+        for (; n < 4; n++) {
+            if (adc_oneshot_get_calibrated_result(adc, s_cali, s_adc_chan, &mv) != ESP_OK) break;
+            sum += mv;
+        }
     }
+    adc_oneshot_del_unit(adc);
+    if (n < 4) return 0;
     return battery_mv_from_sense_mv((uint32_t)(sum / 4));
 }
 
@@ -313,8 +378,10 @@ bool board_init(void)
     gpio_config(&led);
     board_led(false);
 
+    esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "led", &s_led_lock);
+
     gpio_install_isr_service(0);
-    esp_sleep_enable_gpio_wakeup();
+    wake_init();
     irq_setup(&s_button_irq, PIN_BUTTON, BOARD_NOTIFY_BUTTON, false, false);
 
     bool ok = accel_init();

@@ -13,6 +13,7 @@ extern "C" {
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_pm.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
@@ -481,4 +482,7 @@ extern "C" void app_main(void)
     if (!s_commissioned) {
         xTaskCreate(pairing_blink_task, "pairing", 2048, NULL, 2, NULL);
     }
+    /* Powering down the peripherals in light sleep needs about 4.5 KB free at sleep time. */
+    ESP_LOGI(TAG, "free heap %" PRIu32 " bytes (lowest %" PRIu32 ")",
+             esp_get_free_heap_size(), esp_get_minimum_free_heap_size());
 }

@@ -70,5 +70,11 @@ CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 CONFIG_IEEE802154_SLEEP_ENABLE=y
 CONFIG_ESP_PHY_MAC_BB_PD=y
+# Power down the CPU and the digital peripherals in light sleep, as the esp-idf ot_sleepy_device
+# example does. SPI and I2C keep their registers (SLP_ALLOW_PD / allow_pd in board.c); the ADC is
+# set up per read; the wake pins use EXT1 on LP IOs. The flash is powered down too.
+CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
+CONFIG_ESP_SLEEP_POWER_DOWN_FLASH=y
+CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
 # Stay awake while a USB host is attached, so logs and flashing work; on batteries there is none.
 CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
