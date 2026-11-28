@@ -74,6 +74,10 @@ type UpdateResult struct {
 	// PR is the pull request for an update with commits besides the lock
 	// update.
 	PR *PRResult `json:",omitempty"`
+	// Issues are the escalations this run opened or updated; Closed how many
+	// open ones it closed because an update got through.
+	Issues []IssueRef `json:",omitempty"`
+	Closed int        `json:",omitempty"`
 }
 
 // UpdateRun rebuilds flake-update (dev + a fresh lock update + the carried
@@ -86,7 +90,10 @@ type UpdateResult struct {
 //
 // When the update does not build, or a carried patch no longer applies, the
 // fixer gets up to MaxFixAttempts tries, each followed by a full build. A
-// fix that builds moves flake-update; when every try fails the run fails and
+// fix that builds moves flake-update. A break the fixer may not fix (its
+// rules, in RenderTask) is escalated as a GitHub issue: the fixes it did make
+// are carried on flake-update, nothing lands, and the run ends; it is not a
+// failure of the bot. When every try fails without that, the run fails and
 // flake-update stays as PrepareUpdate left it.
 func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
 	step := workflow.WithActivityOptions(ctx, stepOptions)
@@ -138,6 +145,9 @@ func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
 		if fr.Disabled {
 			return res, unfixed(res, problem)
 		}
+		if len(fr.Escalations) > 0 {
+			return escalate(ctx, step, res, fr)
+		}
 		if fr.Head == head {
 			break // no commit: the fixer found nothing it trusts
 		}
@@ -160,6 +170,43 @@ func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
 		ErrTypeFixFailed, nil, res)
 }
 
+// escalate hands the user what the fixer may not fix: the allowed fixes made
+// so far are carried on flake-update for the next run, and an issue per
+// escalation is opened or updated.
+func escalate(ctx, step workflow.Context, res UpdateResult, last FixResult) (UpdateResult, error) {
+	var a *Activities
+	p := res.Prepare
+	if last.Head != p.Head {
+		if err := workflow.ExecuteActivity(step, a.SetBranch, last.Head).Get(ctx, nil); err != nil {
+			return res, err
+		}
+	}
+	var allowed []Commit
+	for _, f := range res.Fixes {
+		allowed = append(allowed, f.Commits...)
+	}
+	var refs []IssueRef
+	if err := workflow.ExecuteActivity(step, a.Escalate, EscalateRequest{
+		Base: p.Base, Head: last.Head, Inputs: p.Inputs, Escalations: last.Escalations, Allowed: allowed,
+	}).Get(ctx, &refs); err != nil {
+		return res, err
+	}
+	res.Issues = refs
+	return res, nil
+}
+
+// closeEscalations closes the open escalation issues once an update gets
+// through. A failure to do so does not fail the run: the update did land.
+func closeEscalations(ctx, step workflow.Context, res UpdateResult, comment string) UpdateResult {
+	var a *Activities
+	var n int
+	if err := workflow.ExecuteActivity(step, a.CloseEscalations, comment).Get(ctx, &n); err != nil {
+		workflow.GetLogger(ctx).Warn("Closing escalation issues", "error", err)
+	}
+	res.Closed = n
+	return res
+}
+
 func buildAndPush(ctx, long workflow.Context, worktree, rev string) (BuildResult, error) {
 	var a *Activities
 	var b BuildResult
@@ -180,7 +227,11 @@ func finish(ctx, step workflow.Context, res UpdateResult, firstBuild *BuildResul
 		return res, err
 	}
 	if len(review.Commits) == 0 {
-		return land(ctx, step, res, base, head)
+		res, err := land(ctx, step, res, base, head)
+		if err == nil && res.Land != nil && res.Land.Landed {
+			res = closeEscalations(ctx, step, res, fmt.Sprintf("An update landed on `dev` at %s, so this is resolved.", short(head)))
+		}
+		return res, err
 	}
 	var pr PRResult
 	if err := workflow.ExecuteActivity(step, a.PublishPR, PRRequest{
@@ -190,7 +241,7 @@ func finish(ctx, step workflow.Context, res UpdateResult, firstBuild *BuildResul
 		return res, err
 	}
 	res.PR = &pr
-	return res, nil
+	return closeEscalations(ctx, step, res, fmt.Sprintf("The update builds now and is up for review in #%d.", pr.Number)), nil
 }
 
 func land(ctx, step workflow.Context, res UpdateResult, base, head string) (UpdateResult, error) {

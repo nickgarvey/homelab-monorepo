@@ -67,11 +67,42 @@ has the fixer try, up to three times, each attempt followed by a full build:
    builds, the commits move `flake-update` and go up as a pull request (below). If
    not, the next attempt starts from them with the new failure.
 
-An attempt with no commit (the fixer found nothing it trusts) ends the run. A run whose
-attempts all fail fails with `FixFailed`; one litellm refused for the budget, with
-`FixerBudget`. Each attempt's commits and the end of the fixer's output are in the
-run's result. The worker runs without a fixer when `--fixer-unit` is empty; the run
-then fails with `BuildFailed` or `PatchConflict`.
+An attempt with no commit and no escalation (the fixer found nothing it trusts) ends the
+run. A run whose attempts all fail fails with `FixFailed`; one litellm refused for the
+budget, with `FixerBudget`. Each attempt's commits and the end of the fixer's output are
+in the run's result. The worker runs without a fixer when `--fixer-unit` is empty; the
+run then fails with `BuildFailed` or `PatchConflict`.
+
+### What the fixer may fix
+
+It adapts the repo to the update; it does not work around it. The rules are in its
+prompt (`RenderTask` in `internal/bot/fix.go`):
+
+- **May:** adapt our config to a nixpkgs change (renamed or removed options with a stated
+  replacement, changed types, changed defaults), follow a rename nixpkgs' own error
+  names, fix our own packages. Only under `hosts/`, `modules/` and `packages/`, one
+  cause per commit.
+- **Escalates instead:** patching software, disabling or skipping tests, holding a
+  package at an older version, removing a package or feature from a host, loosening
+  `allowBroken` / `permittedInsecurePackages` / `allowUnfree` / `allowUnsupportedSystem`,
+  working around a nixpkgs module (`disabledModules`, `mkForce` over nixpkgs internals,
+  silencing assertions or warnings), any change elsewhere or to the lock.
+
+When only some breaks are fixable, it commits those and escalates the rest. The worker
+checks every returned commit as a backstop (paths, and added Nix lines such as
+`doCheck = false`, `disabledModules`, `allowBroken`, `patches`); the first commit that
+breaks a rule, and those after it, become an escalation instead.
+
+### Escalations
+
+The fixer writes what it may not fix to `escalation.json`: what fails, its diagnosis, the
+change it would have made (not applied), the rule that stopped it, and a draft upstream
+report. The run then carries the fixes it did make on `flake-update`, opens an issue
+labelled `flake-bot` per problem ("Flake update needs you: …"), or updates the open one
+for the same problem (matched by a key in the body), and ends; that is not a failure of
+the bot, so it raises no alert. Nothing lands: `dev` keeps its lock until the break is
+fixed on `dev`. The bot never files anything upstream. The issues are closed with a
+comment when an update lands or goes up as a pull request.
 
 ## Pull requests
 

@@ -55,6 +55,9 @@ type FixResult struct {
 	// Note says what went wrong around the fixer (it failed, left changes
 	// uncommitted, or moved HEAD off Rev).
 	Note string `json:",omitempty"`
+	// Escalations are breaks for the user: those the fixer reported it may
+	// not fix, and any commit of its that broke the rules.
+	Escalations []Escalation `json:",omitempty"`
 }
 
 // ErrTypeBudget is the error type of an attempt litellm refused because the
@@ -158,6 +161,7 @@ func (a *Activities) Fix(ctx context.Context, req FixRequest) (FixResult, error)
 	if err != nil {
 		return res, err
 	}
+	var commits []Commit
 	if head != req.Rev {
 		log, err := g.git(ctx, wt, "log", "--reverse", "--format=%H%x00%s", req.Rev+".."+head)
 		if err != nil {
@@ -165,13 +169,78 @@ func (a *Activities) Fix(ctx context.Context, req FixRequest) (FixResult, error)
 		}
 		for _, line := range strings.Split(log, "\n") {
 			if sha, subject, ok := strings.Cut(line, "\x00"); ok {
-				res.Commits = append(res.Commits, Commit{SHA: sha, Subject: subject})
+				commits = append(commits, Commit{SHA: sha, Subject: subject})
 			}
 		}
 	}
+
+	// The fixer's own escalations: breaks it found it may not fix.
+	if esc, err := readPlain(filepath.Join(out, "escalation.json"), maxOutput); err == nil {
+		parsed, perr := parseEscalations(esc)
+		if perr != nil {
+			notes = append(notes, "escalation.json unreadable: "+perr.Error())
+			parsed = []Escalation{{Key: "unreadable-escalation", Title: "the fixer escalated, but its escalation.json did not parse",
+				Diagnosis: Tail(esc, 80), Rule: "unknown"}}
+		}
+		res.Escalations = append(res.Escalations, parsed...)
+	}
+
+	// The rules, checked on what came back: the allowed commits up to the
+	// first that breaks one are kept; that one and the rest become an
+	// escalation, with their diff, instead of landing.
+	keep := len(commits)
+	for i, c := range commits {
+		rule, err := a.checkCommit(ctx, wt, c.SHA)
+		if err != nil {
+			return res, err
+		}
+		if rule == "" {
+			continue
+		}
+		keep = i
+		diff, _ := g.git(ctx, wt, "log", "--reverse", "--patch", "--format=commit %H%n%n%B", c.SHA+"~1.."+head)
+		if len(diff) > 60<<10 {
+			diff = diff[:60<<10] + "\n[truncated]"
+		}
+		res.Escalations = append(res.Escalations, Escalation{
+			Key:            slug("rule " + c.Subject),
+			Title:          "the fixer's change breaks the fixer rules: " + c.Subject,
+			Failed:         describeProblem(req.Problem),
+			Diagnosis:      Tail(output, 60),
+			ProposedChange: diff,
+			Rule:           fmt.Sprintf("commit %s %s; the worker rejected it and every commit after it", rule, short(c.SHA)),
+		})
+		break
+	}
+	if keep < len(commits) {
+		base := req.Rev
+		if keep > 0 {
+			base = commits[keep-1].SHA
+		}
+		if _, err := g.git(ctx, wt, "reset", "--quiet", "--hard", base); err != nil {
+			return res, err
+		}
+		head = base
+		commits = commits[:keep]
+	}
+	res.Commits = commits
 	res.Head = head
 	res.Note = strings.Join(notes, "; ")
 	return res, nil
+}
+
+// describeProblem is a short account of what the fixer was asked to fix.
+func describeProblem(p Problem) string {
+	var b strings.Builder
+	if p.Build != nil {
+		for _, t := range p.Build.Failed() {
+			fmt.Fprintf(&b, "- %s `%s`: %s\n", t.Kind, t.Name, oneLine(t.Error, 300))
+		}
+	}
+	if p.Conflict != "" {
+		fmt.Fprintf(&b, "- %s\n", p.Conflict)
+	}
+	return b.String()
 }
 
 // readPlain reads a regular file of at most max bytes, refusing anything else
@@ -277,13 +346,52 @@ func RenderTask(req FixRequest, wt, model string, diffs map[string]string) strin
 		}
 	}
 
-	fmt.Fprintf(&b, `## How to work
+	fmt.Fprintf(&b, `## What you may fix
 
-- Find the cause first: an option renamed or removed in nixpkgs, a package renamed, dropped or marked broken, a changed default, a patch in patches/ that no longer applies. Read the error, then the module or package it points at; nixpkgs is in the store (`+"`nix eval --raw .#inputs.nixpkgs.outPath`"+` shows where).
-- Make the smallest change that fixes it. Do not touch flake.lock (no `+"`nix flake update`"+`, no `+"`nix flake lock`"+`), secrets/, .sops.yaml or k8s/.
-- Check your fix: `+"`nix eval --raw <attr>.drvPath`"+` for an evaluation error, `+"`nix build --no-link <attr>`"+` for a build error, for each failing target. A check of every target is not needed; the bot rebuilds everything after you.
-- The repo's conventions are in AGENTS.md. A new file under patches/ needs its header (Upstream, Upstreamable, How, Written, Last checked, Remove when). Comments describe the present state, not history.
-- You have no network except the model: no downloads, no git push. nix uses what is already in the store.
+Your job is to adapt this repo to the update, not to work around the update. You may:
+
+- Adapt our NixOS config to a nixpkgs change: an option renamed or removed with a stated replacement, an option whose type changed, a default that changed and must now be set explicitly.
+- Follow a rename that nixpkgs' own error message names ("renamed to X", "use X instead").
+- Fix our own packages under packages/ so they build with the new dependencies.
+
+Only under hosts/, modules/ and packages/. Each commit fixes one cause.
+
+## What you must not do: escalate instead
+
+If the only fix you can find is one of these, do not make it. Escalate it (below) and leave it to the user:
+
+- Patching any software: a file under patches/, patches, postPatch, substituteInPlace, an overlay that changes a package's source or build.
+- Disabling or skipping tests: doCheck = false, disabledTests, skipped test flags.
+- Holding a package at an older version: an overlay from an older nixpkgs, a pinned version or source.
+- Removing a package, module or feature from a host to get the build through.
+- Loosening nixpkgs' safety settings: allowBroken, permittedInsecurePackages, allowUnfree(Predicate), allowUnsupportedSystem.
+- Working around a nixpkgs module: disabledModules, lib.mkForce over a nixpkgs default to silence a conflict, turning off an assertion or warning.
+- Any change outside hosts/, modules/ and packages/ (flake.nix, flake.lock, k8s/, firmware/, agents/, pki/, secrets/), and any lock change: no `+"`nix flake update`"+` or `+"`nix flake lock`"+`.
+
+The worker checks your commits for these and turns any that break them into an escalation itself, together with every commit after it.
+
+When some breaks are fixable and others are not, fix and commit the allowed ones, and escalate the rest.
+
+## How to escalate
+
+Write /work/result/escalation.json: a JSON list with one object per break you escalate, fields as strings:
+
+- key: a short stable name for the problem, e.g. "openscad-unstable-tests" (later runs update the same issue by it)
+- title: one line, e.g. "openscad-unstable 2026-11-25 fails its test suite"
+- failed: what fails (targets, the error)
+- diagnosis: the cause, with the nixpkgs file or commit you found
+- proposed_change: the change you would have made, as a diff or description; do not commit it
+- rule: which rule above stops you
+- upstream_draft: a short report the user could file upstream, if it is an upstream bug: what broke, where, a minimal reproduction; "" if not
+
+The user gets it as a GitHub issue. Nothing lands until it is fixed on dev.
+
+## How to work
+
+- Find the cause first. Read the error, then the module or package it points at. nixpkgs is in the store: `+"`nix eval --raw .#nixosConfigurations.<host>.pkgs.path`"+` shows where.
+- Check each fix: `+"`nix eval --raw <attr>.drvPath`"+` for an evaluation error, `+"`nix build --no-link <attr>`"+` for a build error, for each failing target. You need not build every target; the bot rebuilds everything after you.
+- The repo's conventions are in AGENTS.md. Comments describe the present state, not history.
+- You have no network except the model: no downloads, no git push. nix uses what is already in the store and the binary caches.
 - Commit each fix with git commit, in the repo's commit shape:
 
       <subject>
@@ -295,9 +403,9 @@ func RenderTask(req FixRequest, wt, model string, diffs map[string]string) strin
       <what broke, why, and what you changed>. Written by %s (flake-bot fixer).
 
   Do not add a Co-Authored-By trailer.
-- If you cannot find a fix you are confident in, commit nothing and say why. A wrong fix that builds is worse than none.
+- If you find neither a fix you are confident in nor a clear diagnosis, commit nothing, write nothing to escalation.json, and say why. A wrong fix that builds is worse than none.
 
-End with a short summary: the cause, the change, and how you checked it.
+End with a short summary: the cause, what you changed or escalated, and how you checked it.
 `, model)
 	return b.String()
 }

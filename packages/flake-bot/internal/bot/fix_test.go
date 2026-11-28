@@ -110,7 +110,9 @@ func TestRenderTask(t *testing.T) {
 		Problem: Problem{Build: &b}}, "/var/lib/flake-bot/work/fix", "Claude Sonnet 5.5", nil)
 	for _, want := range []string{
 		"attempt 2 of 3", "moved nixpkgs", "host `talos`: build failed", "error: option foo removed",
-		b.LogFile, "Do not touch flake.lock", "Written by Claude Sonnet 5.5 (flake-bot fixer)", "commit nothing",
+		b.LogFile, "Only under hosts/, modules/ and packages/", "Disabling or skipping tests", "disabledModules",
+		"/work/result/escalation.json", "upstream_draft", "Written by Claude Sonnet 5.5 (flake-bot fixer)",
+		"fix and commit the allowed ones, and escalate the rest",
 	} {
 		require.Contains(t, task, want)
 	}
@@ -131,7 +133,9 @@ func TestFix(t *testing.T) {
 	src := filepath.Join(root, "src")
 	gitT(t, root, "init", "--quiet", "--bare", "--initial-branch=dev", remote)
 	gitT(t, root, "clone", "--quiet", remote, src)
-	writeFile(t, filepath.Join(src, "a"), "1\n")
+	require.NoError(t, os.MkdirAll(filepath.Join(src, "modules"), 0o755))
+	writeFile(t, filepath.Join(src, "modules", "a.nix"), "{ }\n")
+	writeFile(t, filepath.Join(src, "README"), "x\n")
 	gitT(t, src, "add", ".")
 	gitT(t, src, "commit", "--quiet", "-m", "base")
 	gitT(t, src, "push", "--quiet", "origin", "HEAD:dev")
@@ -142,6 +146,7 @@ func TestFix(t *testing.T) {
 	require.NoError(t, g.Fetch(ctx))
 	base, _ := g.RevParse(ctx, "", "refs/remotes/origin/dev")
 	fixDir := filepath.Join(root, "fixer")
+	aNix := filepath.Join("modules", "a.nix")
 
 	out := filepath.Join(fixDir, "out")
 	// play is what the fake VM's pi does in its clone; it returns pi's output.
@@ -179,7 +184,7 @@ func TestFix(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(hooks, "post-applypatch"), []byte("#!/bin/sh\ntouch "+ran+"\n"), 0o755))
 
 	play = func(repo string) string {
-		writeFile(t, filepath.Join(repo, "a"), "fixed\n")
+		writeFile(t, filepath.Join(repo, aNix), "{ services.foo.enable = true; }\n")
 		gitT(t, repo, "commit", "--quiet", "-am", "talos: fix a")
 		return "Cause: ...\nFixed it."
 	}
@@ -189,8 +194,9 @@ func TestFix(t *testing.T) {
 	require.Equal(t, []string{"talos: fix a"}, subjects(res.Commits))
 	require.Contains(t, res.Output, "Fixed it.")
 	require.Empty(t, res.Note)
-	content, _ := os.ReadFile(filepath.Join(g.Worktree(FixWorktree), "a"))
-	require.Equal(t, "fixed\n", string(content))
+	require.Empty(t, res.Escalations)
+	content, _ := os.ReadFile(filepath.Join(g.Worktree(FixWorktree), aNix))
+	require.Equal(t, "{ services.foo.enable = true; }\n", string(content))
 	_, err = os.Stat(ran)
 	require.True(t, os.IsNotExist(err), "the worker's git ran a hook")
 
@@ -203,6 +209,49 @@ func TestFix(t *testing.T) {
 	require.Equal(t, base, res.Head)
 	require.Empty(t, res.Commits)
 	require.Contains(t, res.Note, "patches ignored")
+	after = nil
+
+	// An allowed fix, then one that skips tests: the first is kept, the
+	// second becomes an escalation with its diff.
+	play = func(repo string) string {
+		writeFile(t, filepath.Join(repo, aNix), "{ services.foo.enable = true; }\n")
+		gitT(t, repo, "commit", "--quiet", "-am", "talos: rename foo")
+		writeFile(t, filepath.Join(repo, aNix), "{ services.foo.enable = true; nixpkgs.overlays = [ (f: p: { x = p.x.overrideAttrs { doCheck = false; }; }) ]; }\n")
+		gitT(t, repo, "commit", "--quiet", "-am", "openscad: skip tests")
+		return "done"
+	}
+	res, err = acts.Fix(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, []string{"talos: rename foo"}, subjects(res.Commits))
+	require.Equal(t, res.Commits[0].SHA, res.Head)
+	require.Len(t, res.Escalations, 1)
+	require.Contains(t, res.Escalations[0].Rule, "disables tests")
+	require.Contains(t, res.Escalations[0].ProposedChange, "doCheck = false")
+	head := gitT(t, g.Worktree(FixWorktree), "rev-parse", "HEAD")
+	require.Equal(t, res.Head, head, "the worktree is reset to the last allowed commit")
+
+	// A change outside hosts/, modules/ and packages/ is escalated.
+	play = func(repo string) string {
+		writeFile(t, filepath.Join(repo, "README"), "changed\n")
+		gitT(t, repo, "commit", "--quiet", "-am", "touch README")
+		return "done"
+	}
+	res, err = acts.Fix(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, base, res.Head)
+	require.Contains(t, res.Escalations[0].Rule, "outside hosts/, modules/ and packages/")
+
+	// The fixer's own escalation, alongside no commit.
+	play = func(string) string { return "escalated" }
+	after = func() {
+		writeFile(t, filepath.Join(out, "escalation.json"), `[{"key":"Openscad Unstable Tests","title":"openscad-unstable fails its tests","rule":"disabling tests","upstream_draft":"openscad-unstable 2026-11-25: ctest fails"}]`)
+	}
+	res, err = acts.Fix(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, base, res.Head)
+	require.Len(t, res.Escalations, 1)
+	require.Equal(t, "openscad-unstable-tests", res.Escalations[0].Key)
+	require.Equal(t, "openscad-unstable 2026-11-25: ctest fails", res.Escalations[0].UpstreamDraft)
 	after = nil
 
 	// litellm's budget refusal stops the run.

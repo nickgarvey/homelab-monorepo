@@ -148,9 +148,11 @@ func run(c *config) error {
 		Store: &bot.S3Store{Run: runner, AWS: c.awsBin, Endpoint: c.s3Endpoint, RoleARN: c.roleARN,
 			Bucket: c.bucket, Key: "manifest.json", SVID: jwtSource{jwtsrc}, TokenDir: runDir},
 		CellerBin: c.cellerBin, CellerCache: c.cellerCache, CellerConfigHome: c.cellerConfigHome,
-		Run:   runner,
-		Pulls: &ghapp.Pulls{App: app, Owner: c.githubOwner, Repo: c.githubRepo},
+		Run: runner,
 	}
+	pulls := &ghapp.Pulls{App: app, Owner: c.githubOwner, Repo: c.githubRepo}
+	acts.Pulls = pulls
+	acts.Issues = ghapp.Issues{Pulls: pulls}
 	if c.fixerUnit != "" {
 		acts.Fixer = &bot.Fixer{Run: runner, Systemctl: c.systemctl, Unit: c.fixerUnit,
 			Dir: c.fixerDir, Model: c.fixerModel}

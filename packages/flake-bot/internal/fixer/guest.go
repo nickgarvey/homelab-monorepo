@@ -169,6 +169,7 @@ func (g *Guest) handBack(result string) {
 	}
 	copyPlain(filepath.Join(result, "output.txt"), filepath.Join(g.Out, "output.txt"))
 	copyPlain(filepath.Join(result, "pi-status"), filepath.Join(g.Out, "pi-status"))
+	copyPlain(filepath.Join(result, "escalation.json"), filepath.Join(g.Out, "escalation.json"))
 	patches := filepath.Join(g.Out, "patches")
 	if err := os.Mkdir(patches, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
 		return

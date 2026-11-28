@@ -42,6 +42,8 @@ type Activities struct {
 	// Pulls opens the pull request for an update with commits besides the
 	// lock update.
 	Pulls PullRequests
+	// Issues opens the escalation issues for breaks the fixer may not fix.
+	Issues IssueTracker
 	// Now is time.Now, replaced in tests.
 	Now func() time.Time
 }
