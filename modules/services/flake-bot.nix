@@ -11,14 +11,11 @@
 # host's builders and its binary caches; its clone, worktrees and build logs
 # are in /var/lib/flake-bot.
 #
-# When an update does not build, the worker starts flake-bot-fixer.service
-# (a polkit rule lets it start that unit and no other): pi, with the
-# flake-fixer model through litellm, in the fix worktree. The fixer runs as
-# the same user, for the clone and the nix cache, but cannot see the worker's
-# credentials, can reach nothing on the network but litellm (the nix daemon
-# does any fetching), and cannot write outside the fix worktree, the clone's
-# objects, the nix cache and its own directory. It commits; the worker
-# decides what to build and push.
+# When an update does not build, the worker starts flake-bot-fixer.service,
+# one boot of the fixer's MicroVM (modules/microvm/flake-fixer.nix); a polkit
+# rule lets it start that unit and no other. It hands the VM a git bundle and
+# takes back format-patch files, so nothing the VM writes is ever a git
+# repository the worker uses.
 { config, lib, pkgs, inputs, ... }:
 
 let
@@ -34,49 +31,6 @@ let
     endpoint = "https://celler.home.garvey.sh/"
     token-file = "${creds}/celler-token"
   '';
-
-  # litellm's LoadBalancer (k8s/manifests/litellm/service.yaml): the only
-  # address the fixer may reach.
-  litellmAddress = "2001:470:482f:2::4000";
-  piModels = pkgs.writeText "models.json" (builtins.toJSON {
-    providers.litellm = {
-      baseUrl = "http://litellm.litellm.k8s.home.garvey.sh:4000/v1";
-      api = "openai-completions";
-      apiKey = "$LITELLM_KEY";
-      models = [{
-        id = "flake-fixer";
-        name = "Claude Sonnet 5.5 (litellm flake-fixer)";
-        reasoning = false;
-        input = [ "text" ];
-        contextWindow = 400000;
-        maxTokens = 32000;
-        cost = { input = 0; output = 0; cacheRead = 0; cacheWrite = 0; };
-      }];
-    };
-  });
-  piSettings = pkgs.writeText "settings.json" (builtins.toJSON {
-    defaultProvider = "litellm";
-    defaultModel = "flake-fixer";
-  });
-  fixer = pkgs.writeShellApplication {
-    name = "flake-bot-fixer";
-    runtimeInputs = with pkgs; [
-      pi-coding-agent config.nix.package git bashInteractive coreutils findutils
-      diffutils gnugrep gnused gawk jq ripgrep
-    ];
-    text = ''
-      LITELLM_KEY=$(cat "$CREDENTIALS_DIRECTORY/litellm-key")
-      export LITELLM_KEY
-      export PI_CODING_AGENT_DIR="$RUNTIME_DIRECTORY/pi"
-      mkdir -p "$PI_CODING_AGENT_DIR"
-      cp ${piModels} "$PI_CODING_AGENT_DIR/models.json"
-      cp ${piSettings} "$PI_CODING_AGENT_DIR/settings.json"
-      cd ${state}/work/fix
-      pi --print --no-session --offline --no-extensions --no-skills --no-prompt-templates \
-        --no-mcp --no-themes --model litellm/flake-fixer \
-        "$(cat ${state}/fixer/task.md)" > ${state}/fixer/output.txt 2>&1
-    '';
-  };
 in
 {
   assertions = [{
@@ -92,11 +46,6 @@ in
     sopsFile = ../../secrets/celler-push.yaml;
     key = config.networking.hostName;
   };
-  sops.secrets.flake-bot-litellm-key = {
-    sopsFile = ../../secrets/flake-bot.yaml;
-    key = "litellm_flake_fixer_key";
-  };
-
   users.users.flake-bot = {
     isSystemUser = true;
     group = "flake-bot";
@@ -149,53 +98,8 @@ in
     };
   };
 
-  # Started by the worker (`systemctl start` waits for a oneshot), never by
-  # boot. Its prompt is fixer/task.md; its output goes to fixer/output.txt.
-  systemd.services.flake-bot-fixer = {
-    description = "flake-bot fixer: pi on a flake update that does not build";
-    environment = {
-      HOME = "${state}/fixer";
-      XDG_CACHE_HOME = "${state}/cache";
-      GIT_AUTHOR_NAME = "garvey-homelab-bot[bot]";
-      GIT_AUTHOR_EMAIL = "362228766+garvey-homelab-bot[bot]@users.noreply.github.com";
-      GIT_COMMITTER_NAME = "garvey-homelab-bot[bot]";
-      GIT_COMMITTER_EMAIL = "362228766+garvey-homelab-bot[bot]@users.noreply.github.com";
-      PI_SKIP_VERSION_CHECK = "1";
-      PI_TELEMETRY = "0";
-    };
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = lib.getExe fixer;
-      User = "flake-bot";
-      Group = "flake-bot";
-      LoadCredential = "litellm-key:${config.sops.secrets.flake-bot-litellm-key.path}";
-      RuntimeDirectory = "flake-bot-fixer";
-      RuntimeDirectoryMode = "0700";
-      # A oneshot is limited by its start timeout; the worker waits on it.
-      TimeoutStartSec = "40min";
-      Nice = 10;
-      MemoryMax = "16G";
-      # Network: litellm only (and loopback, for the resolver). nix builds and
-      # substitutes in the daemon, whose network this does not limit.
-      IPAddressDeny = "any";
-      IPAddressAllow = [ "127.0.0.0/8" "::1/128" "${litellmAddress}/128" ];
-      ProtectSystem = "strict";
-      ReadWritePaths = [ "${state}/work/fix" "${state}/repo" "${state}/cache" "${state}/fixer" ];
-      # Missing is fine: then the worker is not running, or its credentials
-      # are not visible from here at all.
-      InaccessiblePaths = [ "-${creds}" ];
-      ProtectHome = true;
-      PrivateTmp = true;
-      NoNewPrivileges = true;
-      ProtectKernelTunables = true;
-      ProtectKernelModules = true;
-      ProtectControlGroups = true;
-      RestrictSUIDSGID = true;
-      LockPersonality = true;
-    };
-  };
-
-  # The worker may start the fixer, and nothing else.
+  # The worker may start the fixer (modules/microvm/flake-fixer.nix), and
+  # nothing else.
   security.polkit.enable = true;
   security.polkit.extraConfig = ''
     polkit.addRule(function(action, subject) {

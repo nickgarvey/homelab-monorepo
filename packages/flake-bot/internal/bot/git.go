@@ -34,7 +34,8 @@ type Git struct {
 }
 
 // env passes the installation token as an HTTP header through git's config
-// environment, so it is in no command line and no file.
+// environment, so it is in no command line and no file. Hooks are off for
+// every command: nothing in the clone's .git is trusted to run with the token.
 func (g *Git) env(ctx context.Context) ([]string, error) {
 	tok, err := g.GitHub.Token(ctx)
 	if err != nil {
@@ -43,9 +44,11 @@ func (g *Git) env(ctx context.Context) ([]string, error) {
 	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
 	return []string{
 		"GIT_TERMINAL_PROMPT=0",
-		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_COUNT=2",
 		"GIT_CONFIG_KEY_0=http.https://github.com/.extraheader",
 		"GIT_CONFIG_VALUE_0=Authorization: Basic " + basic,
+		"GIT_CONFIG_KEY_1=core.hooksPath",
+		"GIT_CONFIG_VALUE_1=/dev/null",
 		"GIT_AUTHOR_NAME=" + g.Committer.Name,
 		"GIT_AUTHOR_EMAIL=" + g.Committer.Email,
 		"GIT_COMMITTER_NAME=" + g.Committer.Name,

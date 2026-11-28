@@ -1,0 +1,121 @@
+package fixer
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"homelab/flake-bot/internal/bot"
+)
+
+type fakeRunner struct {
+	mu    sync.Mutex
+	calls []string
+	fn    func(c bot.Cmd) (string, error)
+}
+
+func (f *fakeRunner) Run(_ context.Context, c bot.Cmd) ([]byte, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, c.Name+" "+strings.Join(c.Args, " "))
+	f.mu.Unlock()
+	out, err := f.fn(c)
+	return []byte(out), err
+}
+
+func newHost(t *testing.T, fn func(bot.Cmd) (string, error)) (*Host, *fakeRunner) {
+	t.Helper()
+	d := t.TempDir()
+	in := filepath.Join(d, "in")
+	require.NoError(t, os.MkdirAll(in, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(in, "task.md"), []byte("task"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(in, "start.bundle"), []byte("bundle"), 0o644))
+	out := filepath.Join(d, "out")
+	require.NoError(t, os.MkdirAll(filepath.Join(out, "patches"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(out, "patches", "0001-old.patch"), []byte("stale"), 0o644))
+	overlay := filepath.Join(d, "overlay.img")
+	require.NoError(t, os.WriteFile(overlay, []byte("old"), 0o644))
+	f := &fakeRunner{fn: fn}
+	return &Host{Run: f, Systemctl: "systemctl", NixStore: "nix-store", VM: "flake-fixer",
+		Overlay: overlay, In: in, Out: out, Poll: time.Millisecond}, f
+}
+
+func TestHostRunOnce(t *testing.T) {
+	polls := 0
+	h, f := newHost(t, func(c bot.Cmd) (string, error) {
+		switch strings.Join(append([]string{c.Name}, c.Args...), " ") {
+		case "nix-store --dump-db":
+			_, err := c.Stdout.Write([]byte("db-dump"))
+			return "", err
+		case "systemctl start microvm@flake-fixer.service":
+			return "", nil
+		case "systemctl show -P ActiveState microvm@flake-fixer.service":
+			polls++
+			if polls < 3 {
+				return "active\n", nil
+			}
+			return "inactive\n", nil
+		}
+		return "", errors.New("unexpected")
+	})
+	require.NoError(t, h.RunOnce(context.Background()))
+	db, err := os.ReadFile(filepath.Join(h.In, "store-db"))
+	require.NoError(t, err)
+	require.Equal(t, "db-dump", string(db))
+	_, err = os.Stat(h.Overlay)
+	require.True(t, os.IsNotExist(err), "the overlay is made afresh")
+	entries, _ := os.ReadDir(h.Out)
+	require.Empty(t, entries, "out/ starts empty: nothing stale is read back")
+	require.Equal(t, 3, polls)
+	require.Contains(t, f.calls, "systemctl start microvm@flake-fixer.service")
+}
+
+func TestHostStopsOnTimeout(t *testing.T) {
+	h, f := newHost(t, func(c bot.Cmd) (string, error) {
+		if c.Name == "nix-store" {
+			return "", nil
+		}
+		if len(c.Args) > 0 && c.Args[0] == "show" {
+			return "active\n", nil
+		}
+		return "", nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	require.Error(t, h.RunOnce(ctx))
+	require.Contains(t, f.calls, "systemctl stop microvm@flake-fixer.service")
+}
+
+func TestHostRefusesSymlinkedJob(t *testing.T) {
+	h, _ := newHost(t, func(bot.Cmd) (string, error) { return "", nil })
+	require.NoError(t, os.Remove(filepath.Join(h.In, "task.md")))
+	require.NoError(t, os.Symlink("/etc/shadow", filepath.Join(h.In, "task.md")))
+	require.ErrorContains(t, h.RunOnce(context.Background()), "not a regular file")
+}
+
+func TestHandBackCopiesPlainFilesOnly(t *testing.T) {
+	d := t.TempDir()
+	result, out := filepath.Join(d, "result"), filepath.Join(d, "out")
+	require.NoError(t, os.MkdirAll(filepath.Join(result, "patches"), 0o755))
+	require.NoError(t, os.MkdirAll(out, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(result, "output.txt"), []byte("done"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(result, "patches", "0001-fix.patch"), []byte("diff"), 0o644))
+	require.NoError(t, os.Symlink("/etc/hostname", filepath.Join(result, "patches", "0002-link.patch")))
+	require.NoError(t, os.Symlink("/etc/hostname", filepath.Join(result, "pi-status")))
+	(&Guest{Out: out}).handBack(result)
+
+	b, err := os.ReadFile(filepath.Join(out, "output.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "done", string(b))
+	entries, _ := os.ReadDir(filepath.Join(out, "patches"))
+	require.Len(t, entries, 1)
+	require.Equal(t, "0001-fix.patch", entries[0].Name())
+	_, err = os.Lstat(filepath.Join(out, "pi-status"))
+	require.True(t, os.IsNotExist(err))
+}

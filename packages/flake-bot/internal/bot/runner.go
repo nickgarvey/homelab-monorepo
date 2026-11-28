@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 )
 
 // Cmd is one command the activities run: git, nix, celler or aws.
@@ -20,6 +21,11 @@ type Cmd struct {
 	Stdin []byte
 	// Stderr, if set, also receives the command's stderr (a build log).
 	Stderr io.Writer
+	// Stdout, if set, receives the command's stdout instead of the return
+	// value (output too large to hold, or written to a file).
+	Stdout io.Writer
+	// Credential, if set, runs the command as that user (the caller is root).
+	Credential *syscall.Credential
 }
 
 // Runner runs commands; tests replace it with a fake.
@@ -41,9 +47,15 @@ func (ExecRunner) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
+	if c.Stdout != nil {
+		cmd.Stdout = c.Stdout
+	}
 	cmd.Stderr = &stderr
 	if c.Stderr != nil {
 		cmd.Stderr = io.MultiWriter(&stderr, c.Stderr)
+	}
+	if c.Credential != nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: c.Credential}
 	}
 	if err := cmd.Run(); err != nil {
 		// Only the command name and its arguments: credentials travel in Env.

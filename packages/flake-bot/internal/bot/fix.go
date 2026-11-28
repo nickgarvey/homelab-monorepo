@@ -2,10 +2,15 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"go.temporal.io/sdk/temporal"
@@ -56,23 +61,36 @@ type FixResult struct {
 // fixer's key spent its budget.
 const ErrTypeBudget = "FixerBudget"
 
-// Fixer runs the fixer's systemd unit (modules/services/flake-bot.nix): pi,
-// on the fix worktree, with network to litellm only and none of the
-// worker's credentials. The worker may start that one unit (a polkit rule);
-// `systemctl start` on a oneshot returns when it has finished.
+// Fixer starts the fixer: flake-bot-fixer.service, one boot of the fixer's
+// MicroVM (modules/microvm/flake-fixer.nix), which a polkit rule lets the
+// worker start; `systemctl start` on a oneshot returns when it has finished.
+//
+// The worker hands the VM Dir/in (task.md and a git bundle of the commit to
+// fix; the VM reads it only) and takes back Dir/out (output.txt, pi-status,
+// patches/*.patch). It only reads plain files there and applies the patches
+// in its own worktree; it never runs git in anything the VM can write.
 type Fixer struct {
 	Run       Runner
 	Systemctl string
 	Unit      string // flake-bot-fixer.service
-	// Dir holds task.md, which the unit gives pi as its prompt, and
-	// output.txt, where the unit writes pi's output.
-	Dir string
+	Dir       string
 	// Model names the model in the task, for the commit messages.
 	Model string
 }
 
-// Fix has the fixer try to fix req.Problem on top of req.Rev in the fix
-// worktree, and reports the commits it made.
+// GuestRepo is where the VM clones the bundle; the task names it.
+const GuestRepo = "/work/repo"
+
+// Limits on what the worker reads back from the VM.
+const (
+	maxOutput     = 1 << 20
+	maxPatch      = 2 << 20
+	maxPatchTotal = 10 << 20
+	maxPatches    = 50
+)
+
+// Fix has the fixer try to fix req.Problem on top of req.Rev, and applies
+// the patches it returns in the fix worktree.
 func (a *Activities) Fix(ctx context.Context, req FixRequest) (FixResult, error) {
 	if a.Fixer == nil {
 		return FixResult{Head: req.Rev, Disabled: true}, nil
@@ -91,15 +109,21 @@ func (a *Activities) Fix(ctx context.Context, req FixRequest) (FixResult, error)
 		}
 		diffs[c.SHA] = d
 	}
-	if err := os.MkdirAll(f.Dir, 0o750); err != nil {
+
+	in, out := filepath.Join(f.Dir, "in"), filepath.Join(f.Dir, "out")
+	if err := os.RemoveAll(in); err != nil {
 		return FixResult{}, err
 	}
-	task := RenderTask(req, wt, f.Model, diffs)
-	if err := os.WriteFile(filepath.Join(f.Dir, "task.md"), []byte(task), 0o640); err != nil {
+	if err := os.MkdirAll(in, 0o755); err != nil {
 		return FixResult{}, err
 	}
-	outFile := filepath.Join(f.Dir, "output.txt")
-	_ = os.Remove(outFile)
+	task := RenderTask(req, GuestRepo, f.Model, diffs)
+	if err := os.WriteFile(filepath.Join(in, "task.md"), []byte(task), 0o644); err != nil {
+		return FixResult{}, err
+	}
+	if _, err := g.git(ctx, wt, "bundle", "create", "--quiet", filepath.Join(in, "start.bundle"), "HEAD"); err != nil {
+		return FixResult{}, err
+	}
 
 	stop := heartbeatEvery(ctx, time.Minute)
 	_, unitErr := f.Run.Run(ctx, Cmd{Name: f.Systemctl, Args: []string{"start", f.Unit}})
@@ -107,28 +131,32 @@ func (a *Activities) Fix(ctx context.Context, req FixRequest) (FixResult, error)
 	if ctx.Err() != nil {
 		return FixResult{}, ctx.Err()
 	}
-	out, _ := os.ReadFile(outFile)
-	res := FixResult{Head: req.Rev, Output: Tail(string(out), 60)}
-	if budgetExceeded(string(out)) {
-		return res, temporal.NewNonRetryableApplicationError("litellm refused the fixer: its budget is spent", ErrTypeBudget, nil, res)
-	}
 	var notes []string
 	if unitErr != nil {
 		notes = append(notes, "fixer unit failed: "+Tail(unitErr.Error(), 5))
 	}
+	output, err := readPlain(filepath.Join(out, "output.txt"), maxOutput)
+	if err != nil {
+		notes = append(notes, "no output: "+err.Error())
+	}
+	res := FixResult{Head: req.Rev, Output: Tail(output, 60)}
+	if budgetExceeded(output) {
+		return res, temporal.NewNonRetryableApplicationError("litellm refused the fixer: its budget is spent", ErrTypeBudget, nil, res)
+	}
 
+	patches, perr := patchFiles(filepath.Join(out, "patches"))
+	if perr != nil {
+		notes = append(notes, "patches ignored: "+perr.Error())
+	}
+	if len(patches) > 0 {
+		if _, err := g.git(ctx, wt, append([]string{"am", "--quiet", "--keep-cr"}, patches...)...); err != nil {
+			_, _ = g.git(ctx, wt, "am", "--abort")
+			notes = append(notes, "patches did not apply: "+Tail(err.Error(), 5))
+		}
+	}
 	head, err := g.RevParse(ctx, wt, "HEAD")
 	if err != nil {
 		return res, err
-	}
-	if head != req.Rev {
-		if _, err := g.git(ctx, wt, "merge-base", "--is-ancestor", req.Rev, head); err != nil {
-			notes = append(notes, fmt.Sprintf("HEAD moved off %s; its commits are ignored", short(req.Rev)))
-			head = req.Rev
-		}
-	}
-	if dirty, _ := g.git(ctx, wt, "status", "--porcelain"); dirty != "" {
-		notes = append(notes, "uncommitted changes were left and are ignored")
 	}
 	if head != req.Rev {
 		log, err := g.git(ctx, wt, "log", "--reverse", "--format=%H%x00%s", req.Rev+".."+head)
@@ -145,6 +173,68 @@ func (a *Activities) Fix(ctx context.Context, req FixRequest) (FixResult, error)
 	res.Note = strings.Join(notes, "; ")
 	return res, nil
 }
+
+// readPlain reads a regular file of at most max bytes, refusing anything else
+// (a symlink, a directory, a device) the VM may have left in its place.
+func readPlain(path string, max int64) (string, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	if fi.Size() > max {
+		return "", fmt.Errorf("%s is %d bytes, over %d", filepath.Base(path), fi.Size(), max)
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, max))
+	return string(b), err
+}
+
+// patchFiles lists the VM's format-patch files in order. Anything that is not
+// a regular NNNN-*.patch file within the limits rejects the whole set: a
+// partial set of patches is not the fix the fixer made.
+func patchFiles(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) > maxPatches {
+		return nil, fmt.Errorf("%d patches, over %d", len(entries), maxPatches)
+	}
+	var paths []string
+	var total int64
+	for _, e := range entries {
+		name := e.Name()
+		if !patchName.MatchString(name) {
+			return nil, fmt.Errorf("unexpected %q", name)
+		}
+		fi, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		if !fi.Mode().IsRegular() || fi.Size() > maxPatch {
+			return nil, fmt.Errorf("%s is not a regular file within %d bytes", name, maxPatch)
+		}
+		total += fi.Size()
+		paths = append(paths, filepath.Join(dir, name))
+	}
+	if total > maxPatchTotal {
+		return nil, fmt.Errorf("patches total %d bytes, over %d", total, maxPatchTotal)
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
+var patchName = regexp.MustCompile(`^[0-9]{4}-[A-Za-z0-9._-]+\.patch$`)
 
 // budgetExceeded reports whether litellm refused a call for the key's budget.
 func budgetExceeded(out string) bool {

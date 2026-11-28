@@ -10,6 +10,7 @@
     ../../modules/services/spire-agent.nix
     ../../modules/services/flake-bot.nix
     ../../modules/containers/garage.nix
+    ../../modules/microvm/flake-fixer.nix
   ];
 
   networking.hostName = "wabbajack";

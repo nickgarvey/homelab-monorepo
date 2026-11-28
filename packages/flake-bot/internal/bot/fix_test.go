@@ -112,7 +112,8 @@ func TestRenderTask(t *testing.T) {
 }
 
 // TestFix runs the Fix activity with real git and a fake systemctl that
-// plays the fixer: it commits in the fix worktree and writes its output.
+// plays the VM: it clones the job's bundle, commits there, and leaves
+// format-patch files and its output in out/, as the guest does.
 func TestFix(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
@@ -136,22 +137,44 @@ func TestFix(t *testing.T) {
 	base, _ := g.RevParse(ctx, "", "refs/remotes/origin/dev")
 	fixDir := filepath.Join(root, "fixer")
 
-	var play func(wt string) string // what the fake fixer does; returns its output
+	out := filepath.Join(fixDir, "out")
+	// play is what the fake VM's pi does in its clone; it returns pi's output.
+	var play func(repo string) string
+	// after, if set, tampers with out/ once the fake VM has written it.
+	var after func()
+	run := 0
 	fake := &fakeRunner{fn: func(c Cmd) (string, error) {
 		require.Equal(t, []string{"start", "flake-bot-fixer.service"}, c.Args)
-		task, err := os.ReadFile(filepath.Join(fixDir, "task.md"))
+		task, err := os.ReadFile(filepath.Join(fixDir, "in", "task.md"))
 		require.NoError(t, err)
 		require.Contains(t, string(task), "attempt 1 of 3")
-		return "", os.WriteFile(filepath.Join(fixDir, "output.txt"), []byte(play(g.Worktree(FixWorktree))), 0o644)
+		require.Contains(t, string(task), GuestRepo)
+		run++
+		vm := filepath.Join(root, fmt.Sprintf("vm%d", run))
+		gitT(t, root, "clone", "--quiet", filepath.Join(fixDir, "in", "start.bundle"), vm)
+		start := gitT(t, vm, "rev-parse", "HEAD")
+		require.NoError(t, os.RemoveAll(out))
+		require.NoError(t, os.MkdirAll(filepath.Join(out, "patches"), 0o755))
+		output := play(vm)
+		gitT(t, vm, "format-patch", "--quiet", "--output-directory", filepath.Join(out, "patches"), start+"..HEAD")
+		if after != nil {
+			after()
+		}
+		return "", os.WriteFile(filepath.Join(out, "output.txt"), []byte(output), 0o644)
 	}}
 	acts := &Activities{Git: g, Fixer: &Fixer{Run: fake, Systemctl: "systemctl", Unit: "flake-bot-fixer.service", Dir: fixDir, Model: "M"}}
 	b := failedBuild(base)
 	req := FixRequest{Attempt: 1, Base: base, Rev: base, Problem: Problem{Build: &b}}
 
-	play = func(wt string) string {
-		writeFile(t, filepath.Join(wt, "a"), "fixed\n")
-		gitT(t, wt, "commit", "--quiet", "-am", "talos: fix a")
-		writeFile(t, filepath.Join(wt, "stray"), "x\n")
+	// A hook in the worker's own clone never runs: hooks are off.
+	hooks := filepath.Join(g.Dir, ".git", "hooks")
+	require.NoError(t, os.MkdirAll(hooks, 0o755))
+	ran := filepath.Join(root, "hook-ran")
+	require.NoError(t, os.WriteFile(filepath.Join(hooks, "post-applypatch"), []byte("#!/bin/sh\ntouch "+ran+"\n"), 0o755))
+
+	play = func(repo string) string {
+		writeFile(t, filepath.Join(repo, "a"), "fixed\n")
+		gitT(t, repo, "commit", "--quiet", "-am", "talos: fix a")
 		return "Cause: ...\nFixed it."
 	}
 	res, err := acts.Fix(ctx, req)
@@ -159,19 +182,22 @@ func TestFix(t *testing.T) {
 	require.NotEqual(t, base, res.Head)
 	require.Equal(t, []string{"talos: fix a"}, subjects(res.Commits))
 	require.Contains(t, res.Output, "Fixed it.")
-	require.Contains(t, res.Note, "uncommitted")
+	require.Empty(t, res.Note)
+	content, _ := os.ReadFile(filepath.Join(g.Worktree(FixWorktree), "a"))
+	require.Equal(t, "fixed\n", string(content))
+	_, err = os.Stat(ran)
+	require.True(t, os.IsNotExist(err), "the worker's git ran a hook")
 
-	// A fixer that rewrites history is ignored.
-	play = func(wt string) string {
-		gitT(t, wt, "checkout", "--quiet", "--orphan", "elsewhere")
-		gitT(t, wt, "commit", "--quiet", "-m", "unrelated")
-		return "done"
+	// A symlink among the patches rejects the whole set.
+	after = func() {
+		require.NoError(t, os.Symlink("/etc/passwd", filepath.Join(out, "patches", "0002-x.patch")))
 	}
 	res, err = acts.Fix(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, base, res.Head)
 	require.Empty(t, res.Commits)
-	require.Contains(t, res.Note, "moved off")
+	require.Contains(t, res.Note, "patches ignored")
+	after = nil
 
 	// litellm's budget refusal stops the run.
 	play = func(string) string {
