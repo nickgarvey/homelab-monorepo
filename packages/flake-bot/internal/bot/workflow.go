@@ -48,10 +48,13 @@ var buildOptions = workflow.ActivityOptions{
 		NonRetryableErrorTypes: []string{"WorktreeMoved"}},
 }
 
-// Fix attempts: the fixer unit stops itself after 40 minutes. A failed unit
-// is a result, not an error; a retry is only for the worker's own steps.
+// Fix attempts: the fixer may rebuild as much as a full build to check its
+// fix, so it gets the builds' 10 hours (the VM stops itself then); the
+// heartbeat, sent while the worker waits, catches a worker that died. A
+// failed unit is a result, not an error; a retry is only for the worker's
+// own steps.
 var fixOptions = workflow.ActivityOptions{
-	StartToCloseTimeout: time.Hour,
+	StartToCloseTimeout: 11 * time.Hour,
 	HeartbeatTimeout:    10 * time.Minute,
 	RetryPolicy: &temporal.RetryPolicy{InitialInterval: time.Minute, MaximumAttempts: 2,
 		NonRetryableErrorTypes: []string{ErrTypeBudget}},

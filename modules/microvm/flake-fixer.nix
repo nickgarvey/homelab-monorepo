@@ -158,7 +158,8 @@ in
     description = "flake-bot fixer: one boot of the ${name} MicroVM";
     serviceConfig = {
       Type = "oneshot";
-      TimeoutStartSec = "45min";
+      # The guest's own limit plus time to boot and power off.
+      TimeoutStartSec = "10h 15min";
       ExecStart = lib.escapeShellArgs [
         fixerBin "host"
         "--systemctl" "${config.systemd.package}/bin/systemctl"
@@ -277,7 +278,9 @@ in
         serviceConfig = {
           Type = "oneshot";
           ImportCredential = "litellm-key";
-          TimeoutStartSec = "40min";
+          # As long as a build of everything may take (the worker's build
+          # step allows 10 hours): pi may rebuild that much to check a fix.
+          TimeoutStartSec = "10h";
           ExecStart = lib.escapeShellArgs ([
             fixerBin "guest-run"
             "--git" (lib.getExe pkgs.git)

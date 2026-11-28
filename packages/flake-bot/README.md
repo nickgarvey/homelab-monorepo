@@ -49,7 +49,8 @@ has the fixer try, up to three times, each attempt followed by a full build:
 2. That unit (`flake-fixer host`, as root) adds the host's store database and a copy
    of the worker's fetcher caches to `in/`, makes a fresh `out/` and a fresh overlay
    disk, and boots the `flake-fixer` MicroVM (modules/microvm/flake-fixer.nix). It
-   returns when the VM powers off, and stops it after 45 minutes.
+   returns when the VM powers off, and stops it after 10 hours (as long as a full
+   build may take, since pi may rebuild that much to check its fix).
 3. In the VM (`flake-fixer guest-run`), pi with the `flake-fixer` model (Claude
    Sonnet 5.5 through litellm, $20 per 30 days) works on a clone of the bundle as an
    unprivileged user: it reads the repo's AGENTS.md, investigates and checks with the
