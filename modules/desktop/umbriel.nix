@@ -57,13 +57,22 @@
     };
     environment.sessionVariables.GTK_THEME = "Adwaita:dark";
 
-    # greetd + tuigreet: a minimal text login on the monitor that launches
-    # Umbriel. Only one DM can own seat0.
-    services.greetd = {
+    # Noctalia Greeter: a graphical greetd greeter, running in its own bundled
+    # wlroots compositor. It lists the sessions under XDG_DATA_DIRS
+    # (services.displayManager.sessionData, which holds umbriel.desktop) and
+    # starts the chosen one through greetd. The module enables greetd,
+    # AccountsService (the user list) and polkit. Only one DM can own seat0.
+    services.displayManager.noctalia-greeter = {
       enable = true;
-      settings.default_session = {
-        command = "${pkgs.tuigreet}/bin/tuigreet --time --remember --cmd start-umbriel";
-        user = "greeter";
+      cursorTheme = {
+        package = pkgs.adwaita-icon-theme;
+        name = "Adwaita";
+      };
+      # Written to /var/lib/noctalia-greeter/greeter.toml on every activation.
+      settings = {
+        session.default = "umbriel";  # the .desktop file name
+        user.default = "ngarvey";
+        appearance.theme_mode = "dark";
       };
     };
   };
