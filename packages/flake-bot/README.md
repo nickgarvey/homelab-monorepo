@@ -42,21 +42,30 @@ lock on top of it (and drops any carried patch the fix makes empty).
 When the update does not build, or a carried patch no longer applies, `UpdateRun`
 has the fixer try, up to three times, each attempt followed by a full build:
 
-1. The worker checks out the current head in `work/fix`, writes the prompt to
-   `/var/lib/flake-bot/fixer/task.md` (the failed targets with their errors, the
-   end of the build log, or the patches that no longer apply, with their diffs) and
-   starts `flake-bot-fixer.service`, which a polkit rule lets it start.
-2. The unit runs pi with the `flake-fixer` model (Claude Sonnet 5.5 through litellm,
-   $20 per 30 days), which reads the repo's AGENTS.md, investigates with nix and git,
-   and commits its fix in the repo's commit shape. Its output goes to `fixer/output.txt`.
-   It runs as the flake-bot user, for the clone and nix's cache, but cannot see the
-   worker's credentials (GitHub App key, celler token), can reach only litellm (the
-   nix daemon fetches), and can write only the fix worktree, the clone, nix's cache
-   and its own directory. It stops after 40 minutes.
-3. The worker keeps the fixer's commits only if they descend from where it started,
-   ignores anything left uncommitted, and builds everything. If that builds, the
-   commits move `flake-update` and land on `dev` with the update. If not, the next
-   attempt starts from them with the new failure.
+1. The worker checks out the current head in `work/fix` and writes the job to
+   `/var/lib/flake-bot/fixer/in`: `task.md` (the failed targets with their errors,
+   the end of the build log, or the patches that no longer apply, with their diffs)
+   and `start.bundle` (a git bundle of the head). It starts `flake-bot-fixer.service`,
+   which a polkit rule lets it start.
+2. That unit (`flake-fixer host`, as root) adds the host's store database and a copy
+   of the worker's fetcher caches to `in/`, makes a fresh `out/` and a fresh overlay
+   disk, and boots the `flake-fixer` MicroVM (modules/microvm/flake-fixer.nix). It
+   returns when the VM powers off, and stops it after 45 minutes.
+3. In the VM (`flake-fixer guest-run`), pi with the `flake-fixer` model (Claude
+   Sonnet 5.5 through litellm, $20 per 30 days) works on a clone of the bundle as an
+   unprivileged user: it reads the repo's AGENTS.md, investigates and checks with the
+   VM's own nix, and commits its fix in the repo's commit shape. The VM hands back
+   `format-patch` files of those commits and pi's output in `out/`.
+   - The VM shares the host's `/nix/store` read-only (its writes go to the overlay)
+     and `in/` read-only; it holds only the litellm key.
+   - Its network reaches only litellm (a forward on the host) and the binary caches
+     (a filtering proxy on the host); the host's firewall drops all else from its tap
+     and forwards nothing, so its builds cannot fetch from anywhere else either.
+4. The worker reads `out/` as plain files only (one symlink or oversize file rejects
+   the whole patch set), applies the patches with `git am` in its own worktree (every
+   git command of the worker runs with hooks off) and builds everything. If that
+   builds, the commits move `flake-update` and land on `dev` with the update. If not,
+   the next attempt starts from them with the new failure.
 
 An attempt with no commit (the fixer found nothing it trusts) ends the run. A run whose
 attempts all fail fails with `FixFailed`; one litellm refused for the budget, with
