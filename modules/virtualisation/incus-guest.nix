@@ -7,6 +7,15 @@
     ../core/nixos-common.nix
   ];
 
+  # incus-virtual-machine.nix imports lib.mkRemovedOptionModule for
+  # system.build.qemuImage (its fourth import). Its assertion looks the option
+  # up in `options`, which has no entry for a name inside the freeform
+  # `system.build` submodule, so evaluating any assertion aborts. Nothing here
+  # defines qemuImage, so the guard is dropped.
+  disabledModules = [
+    "${modulesPath}/virtualisation/incus-virtual-machine.nix:anon-4"
+  ];
+
   nixpkgs.hostPlatform = "x86_64-linux";
 
   # The nixpkgs image module is written for interactive images: root logs in
