@@ -51,6 +51,7 @@ using namespace esp_matter;
 using namespace chip::app::Clusters;
 
 static uint16_t s_endpoint_id;
+static uint16_t s_button_endpoint_id;
 static TaskHandle_t s_accel_task;
 static TaskHandle_t s_button_task;
 static volatile bool s_commissioned;
@@ -246,6 +247,17 @@ static void accel_task(void *arg)
 
 /* ---- button ------------------------------------------------------------------ */
 
+/* A short press as Switch events on the button endpoint. Both go out after the release, since
+ * only then is it known not to be the factory-reset hold. */
+static void report_button_press(void)
+{
+    chip::DeviceLayer::StackLock lock;
+    if (cluster::switch_cluster::event::send_initial_press(s_button_endpoint_id, 1) != ESP_OK ||
+        cluster::switch_cluster::event::send_short_release(s_button_endpoint_id, 1) != ESP_OK) {
+        ESP_LOGW(TAG, "button: Switch events not sent");
+    }
+}
+
 static void button_task(void *arg)
 {
     board_button_attach(xTaskGetCurrentTaskHandle());
@@ -261,6 +273,7 @@ static void button_task(void *arg)
             board_led_blink(10, 50, 50);
             esp_matter::factory_reset();   /* erases fabrics and reboots */
         } else if (held >= 50) {
+            report_button_press();
 #if CONFIG_LAUNDRY_BOARD_FEATHER
             bool on = !board_fake_washing();
             ESP_LOGI(TAG, "simulated wash %s", on ? "started" : "stopped");
@@ -407,8 +420,19 @@ static bool create_endpoint(node_t *node)
     cluster::relative_humidity_measurement::config_t h_cfg;
     h_cfg.min_measured_value = nullable<uint16_t>(0);
     h_cfg.max_measured_value = nullable<uint16_t>(10000);
-    return cluster::temperature_measurement::create(ep, &t_cfg, CLUSTER_FLAG_SERVER) &&
-           cluster::relative_humidity_measurement::create(ep, &h_cfg, CLUSTER_FLAG_SERVER);
+    if (!cluster::temperature_measurement::create(ep, &t_cfg, CLUSTER_FLAG_SERVER) ||
+        !cluster::relative_humidity_measurement::create(ep, &h_cfg, CLUSTER_FLAG_SERVER)) {
+        return false;
+    }
+
+    /* The USER button as a Generic Switch, so Home Assistant sees its presses as events. */
+    endpoint::generic_switch::config_t sw_cfg;
+    sw_cfg.switch_cluster.feature_flags = cluster::switch_cluster::feature::momentary_switch::get_id() |
+                                          cluster::switch_cluster::feature::momentary_switch_release::get_id();
+    endpoint_t *sw = endpoint::generic_switch::create(node, &sw_cfg, ENDPOINT_FLAG_NONE, NULL);
+    if (!sw) return false;
+    s_button_endpoint_id = endpoint::get_id(sw);
+    return true;
 }
 
 extern "C" void app_main(void)

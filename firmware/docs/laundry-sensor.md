@@ -89,7 +89,7 @@ data for tuning the thresholds against a real wash.
 
 ## Matter
 
-One endpoint, device type Laundry Washer (0x0073):
+Endpoint 1, device type Laundry Washer (0x0073):
 
 | Cluster | Content |
 |---|---|
@@ -98,6 +98,12 @@ One endpoint, device type Laundry Washer (0x0073):
 | Temperature Measurement | SHT40, 0.01 °C |
 | Relative Humidity Measurement | SHT40, 0.01 % |
 
+Endpoint 2, device type Generic Switch (0x000F): the USER button, as a Switch cluster with
+MomentarySwitch and MomentarySwitchRelease. A short press sends InitialPress and ShortRelease
+together once the button is released (only then is it known not to be the factory-reset hold);
+Home Assistant shows them on `event.laundry_sensor_button` as `initial_press`/`short_release`.
+Home Assistant uses them to clear the nerd room's laundry-done light.
+
 Battery percent comes from a curve for alkaline AA cells (`battery.c`); 2.0 V (1.0 V a cell)
 counts as empty, above the TPS63900's 1.8 V minimum.
 
@@ -105,8 +111,8 @@ counts as empty, above the TPS63900's 1.8 V minimum.
 
 | Action | Result |
 |---|---|
-| Short press (PCB) | 1-4 blinks, one per quarter of battery left |
-| Short press (Feather) | start or stop the simulated wash |
+| Short press (PCB) | Switch events to Home Assistant; 1-4 blinks, one per quarter of battery left |
+| Short press (Feather) | Switch events to Home Assistant; start or stop the simulated wash |
 | Hold 10 s | fast blinks, then factory reset (fabrics erased; re-commission) |
 | Slow blink every 3 s | not commissioned yet |
 | 3 blinks | Identify from Home Assistant |
