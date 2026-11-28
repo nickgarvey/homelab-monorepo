@@ -171,7 +171,8 @@ in
       LoadCredential = "litellm-key:${config.sops.secrets.flake-bot-litellm-key.path}";
       RuntimeDirectory = "flake-bot-fixer";
       RuntimeDirectoryMode = "0700";
-      RuntimeMaxSec = "40min";
+      # A oneshot is limited by its start timeout; the worker waits on it.
+      TimeoutStartSec = "40min";
       Nice = 10;
       MemoryMax = "16G";
       # Network: litellm only (and loopback, for the resolver). nix builds and
@@ -180,7 +181,9 @@ in
       IPAddressAllow = [ "127.0.0.0/8" "::1/128" "${litellmAddress}/128" ];
       ProtectSystem = "strict";
       ReadWritePaths = [ "${state}/work/fix" "${state}/repo" "${state}/cache" "${state}/fixer" ];
-      InaccessiblePaths = [ creds ];
+      # Missing is fine: then the worker is not running, or its credentials
+      # are not visible from here at all.
+      InaccessiblePaths = [ "-${creds}" ];
       ProtectHome = true;
       PrivateTmp = true;
       NoNewPrivileges = true;
