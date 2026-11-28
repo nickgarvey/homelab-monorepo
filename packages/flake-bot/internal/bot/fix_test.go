@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -32,15 +31,18 @@ func TestUpdateRunFixerFixes(t *testing.T) {
 	})).Return(FixResult{Head: "fixed", Commits: []Commit{{"fixed", "talos: drop foo"}}}, nil)
 	env.OnActivity(a.Build, mock.Anything, BuildRequest{Worktree: FixWorktree, Rev: "fixed"}).Return(okBuild("fixed"), nil)
 	env.OnActivity(a.SetBranch, mock.Anything, "fixed").Return(nil)
-	env.OnActivity(a.MakeReview, mock.Anything, mock.Anything).Return(Review{Commits: []Commit{{"fixed", "talos: drop foo"}}, Diff: "diff"}, nil)
-	env.RegisterDelayedCallback(func() { env.SignalWorkflow(SignalApproval, Approval{Approve: true}) }, time.Hour)
-	env.OnActivity(a.Land, mock.Anything, LandRequest{Base: "base", Head: "fixed"}).Return(LandResult{Landed: true}, nil)
+	env.OnActivity(a.MakeReview, mock.Anything, mock.Anything).Return(Review{Commits: []Commit{{"fixed", "talos: drop foo"}}}, nil)
+	env.OnActivity(a.PublishPR, mock.Anything, mock.MatchedBy(func(r PRRequest) bool {
+		return r.Head == "fixed" && len(r.Fixes) == 1 && r.FirstBuild != nil && r.FirstBuild.Rev == "head"
+	})).Return(PRResult{Number: 7, Created: true}, nil)
 	env.ExecuteWorkflow(UpdateRun)
 	require.NoError(t, env.GetWorkflowError())
 	var res UpdateResult
 	require.NoError(t, env.GetWorkflowResult(&res))
-	require.True(t, res.Land.Landed)
+	require.Nil(t, res.Land, "a fix lands only through its pull request")
+	require.Equal(t, 7, res.PR.Number)
 	require.Len(t, res.Fixes, 1)
+	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)
 }
 
 func TestUpdateRunFixerGivesUp(t *testing.T) {
@@ -96,8 +98,7 @@ func TestUpdateRunFixerRedoesConflict(t *testing.T) {
 	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(a.SetBranch, mock.Anything, "redone").Return(nil)
 	env.OnActivity(a.MakeReview, mock.Anything, mock.Anything).Return(Review{Commits: []Commit{{"redone", "redo fix a"}}}, nil)
-	env.RegisterDelayedCallback(func() { env.SignalWorkflow(SignalApproval, Approval{Approve: true}) }, time.Hour)
-	env.OnActivity(a.Land, mock.Anything, LandRequest{Base: "base", Head: "redone"}).Return(LandResult{Landed: true}, nil)
+	env.OnActivity(a.PublishPR, mock.Anything, mock.Anything).Return(PRResult{Number: 8}, nil)
 	env.ExecuteWorkflow(UpdateRun)
 	require.NoError(t, env.GetWorkflowError())
 }

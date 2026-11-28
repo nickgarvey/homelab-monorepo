@@ -31,19 +31,6 @@ spec:
             summary: "The flake update failed ({{ $labels.reason }})"
             description: "The newest UpdateRun failed: {{ $labels.reason }}; homelab_flake_bot_last_run_failed_targets says how many targets failed. Its result (failed targets, build log tail, each fixer attempt's commits and final message) is in the Temporal UI, namespace flake-bot; the full log is under /var/lib/flake-bot/logs on wabbajack, the fixer's last task and output under /var/lib/flake-bot/fixer. dev keeps its old lock until a run succeeds; a fix put on dev is built on by the next run."
 
-        # A flake update built, but with commits besides the lock update (the
-        # fixer's, or patches carried from an earlier run), so it waits for the
-        # user before landing on dev. It waits 7 days, then fails; daily runs
-        # are skipped meanwhile.
-        - alert: FlakeBotAwaitingApproval
-          expr: homelab_flake_bot_awaiting_approval > 0
-          for: 1m
-          labels:
-            severity: warning
-          annotations:
-            summary: "A flake update waits for your approval"
-            description: "The running UpdateRun (Temporal UI, namespace flake-bot) built with commits besides the lock update. Its `status` query shows them and their diff. Approve: signal `approval` with {\"Approve\": true} (UI: Send a Signal; CLI: temporal workflow signal --namespace flake-bot --workflow-id <id> --name approval --input '{\"Approve\":true}'). Reject with {\"Approve\": false}: the commits are dropped and the next run starts over."
-
         # litellm refused the fixer: its flake-fixer key spent its $20 for
         # the 30 days (k8s/manifests/litellm/register-keys-job.yaml).
         - alert: FlakeBotFixerBudget

@@ -54,6 +54,8 @@ type config struct {
 	installationID int64
 	appKeyFile     string
 	githubAPI      string
+	githubOwner    string
+	githubRepo     string
 
 	cellerBin        string
 	cellerCache      string
@@ -81,6 +83,8 @@ func main() {
 	flag.Int64Var(&c.installationID, "github-installation-id", 186728033, "The App's installation on the repo")
 	flag.StringVar(&c.appKeyFile, "github-app-key", "", "The App's private key (PEM)")
 	flag.StringVar(&c.githubAPI, "github-api", "https://api.github.com", "GitHub REST API")
+	flag.StringVar(&c.githubOwner, "github-owner", "nickgarvey", "Owner of the repo, for pull requests")
+	flag.StringVar(&c.githubRepo, "github-repo", "homelab-monorepo", "The repo, for pull requests")
 	flag.StringVar(&c.cellerBin, "celler", "celler", "celler")
 	flag.StringVar(&c.cellerCache, "celler-cache", "homelab", "Cache to push to")
 	flag.StringVar(&c.cellerConfigHome, "celler-config-home", "", "XDG_CONFIG_HOME holding celler/config.toml (with the push token)")
@@ -144,7 +148,8 @@ func run(c *config) error {
 		Store: &bot.S3Store{Run: runner, AWS: c.awsBin, Endpoint: c.s3Endpoint, RoleARN: c.roleARN,
 			Bucket: c.bucket, Key: "manifest.json", SVID: jwtSource{jwtsrc}, TokenDir: runDir},
 		CellerBin: c.cellerBin, CellerCache: c.cellerCache, CellerConfigHome: c.cellerConfigHome,
-		Run: runner,
+		Run:   runner,
+		Pulls: &ghapp.Pulls{App: app, Owner: c.githubOwner, Repo: c.githubRepo},
 	}
 	if c.fixerUnit != "" {
 		acts.Fixer = &bot.Fixer{Run: runner, Systemctl: c.systemctl, Unit: c.fixerUnit,
@@ -163,7 +168,7 @@ func run(c *config) error {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	col := metrics.New(reg)
-	go col.Run(ctx, metrics.TemporalSource(tc, c.temporal.Namespace), metrics.TemporalAwaiting(tc, c.temporal.Namespace), c.metricsInterval)
+	go col.Run(ctx, metrics.TemporalSource(tc, c.temporal.Namespace), c.metricsInterval)
 	go func() {
 		mux := http.NewServeMux()
 		mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))

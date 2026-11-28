@@ -10,7 +10,7 @@ systems for hosts to switch to without building (ait nix-b77Zn). It runs on wabb
 
 | Workflow | Schedule | What it does |
 |---|---|---|
-| `UpdateRun` | `flake-bot-update`, daily 10:00 UTC | Rebuilds `flake-update` (a local branch, never pushed) as `origin/dev` + one fresh `nix flake update` commit + the patches it carried, builds every target, pushes what built to celler and, if every target built, fast-forwards `dev` on GitHub to it. A failed run pushes nothing to GitHub |
+| `UpdateRun` | `flake-bot-update`, daily 10:00 UTC | Rebuilds `flake-update` (a local branch) as `origin/dev` + one fresh `nix flake update` commit + the patches it carried, builds every target and pushes what built to celler. If every target built: a lock update alone fast-forwards `dev` on GitHub; with anything else on top, it opens or updates a pull request (see "Pull requests"). A failed run pushes nothing to GitHub |
 | `DevBuild` | `flake-bot-dev`, every 15 minutes | Builds `origin/dev`'s head if `manifest.json` does not cover it yet, pushes what built to celler and merges it into `manifest.json` |
 
 Targets are every `nixosConfiguration` (its toplevel) and every `checks.x86_64-linux`
@@ -25,12 +25,11 @@ commit).
 
 ## Carried patches
 
-`flake-update` is a branch of the bot's clone on wabbajack (`/var/lib/flake-bot/repo`),
-never pushed. A commit on it that is not on `dev`, other than the bot's own lock update
-(trailer `Flake-Bot: lock-update`), is a patch: a fix the update needs. Each run
-cherry-picks the patches onto the new lock update with `--empty=drop`, so one `dev`
-already has drops out, and moves the branch only once they are applied. When every
-target builds, the head goes to `dev` with the patches in it. A patch that no longer
+`flake-update` is a branch of the bot's clone on wabbajack (`/var/lib/flake-bot/repo`).
+A commit on it that is not on `dev`, other than the bot's own lock update (trailer
+`Flake-Bot: lock-update`), is a patch: a fix the update needs. Each run cherry-picks
+the patches onto the new lock update with `--empty=drop`, so one `dev` already has
+drops out, and moves the branch only once they are applied. A patch that no longer
 applies stops the run before the build and leaves the branch as it was; the run fails
 with type `PatchConflict`.
 
@@ -64,8 +63,8 @@ has the fixer try, up to three times, each attempt followed by a full build:
 4. The worker reads `out/` as plain files only (one symlink or oversize file rejects
    the whole patch set), applies the patches with `git am` in its own worktree (every
    git command of the worker runs with hooks off) and builds everything. If that
-   builds, the commits move `flake-update` and land on `dev` with the update. If not,
-   the next attempt starts from them with the new failure.
+   builds, the commits move `flake-update` and go up as a pull request (below). If
+   not, the next attempt starts from them with the new failure.
 
 An attempt with no commit (the fixer found nothing it trusts) ends the run. A run whose
 attempts all fail fails with `FixFailed`; one litellm refused for the budget, with
@@ -73,23 +72,22 @@ attempts all fail fails with `FixFailed`; one litellm refused for the budget, wi
 run's result. The worker runs without a fixer when `--fixer-unit` is empty; the run
 then fails with `BuildFailed` or `PatchConflict`.
 
-## Approval
+## Pull requests
 
-Only the lock update lands on `dev` by itself. A run that builds with anything else
-on top (the fixer's commits, or patches carried from an earlier run) waits for you,
-for up to 7 days; the Schedule skips daily runs meanwhile. `FlakeBotAwaitingApproval`
-fires while one waits.
+Only the lock update lands on `dev` by itself. A run that builds with anything else on
+top (the fixer's commits, or patches carried from an earlier run) force-pushes its head
+to `flake-bot/update` on GitHub and opens a pull request into `dev`, or updates the open
+one; then the run ends. The description lists the inputs that moved, the commits, what
+failed before the fix and each fixer attempt's summary. While it is open, each daily
+run rebuilds it on the newest `dev` and force-pushes the branch again.
 
-- See what waits: the run's `status` query in the Temporal UI (namespace
-  `flake-bot`), which shows the commits and their diff, the lock update left out.
-- Approve: signal `approval` with `{"Approve": true}` (and an optional `"Note"`), from
-  the UI's Send a Signal or with
-  `temporal workflow signal --namespace flake-bot --workflow-id <id> --name approval --input '{"Approve":true}'`.
-  The run lands, unless `dev` moved meanwhile; then the next run carries the commits
-  and asks again.
-- Reject: `{"Approve": false}`. `flake-update` goes back to `dev`, and the next run
-  starts over.
-- No answer in 7 days: the run fails with `ApprovalTimeout`.
+- Merge it, by any method, to land it. The next run finds `dev` has the change and
+  drops the patch as empty.
+- Close it without merging to reject it. The next run sees the closed pull request
+  whose head is its `flake-update`, drops those commits and starts over from `dev`.
+
+The bot pushes nothing else to GitHub but `dev` (only fast-forwards, by the ruleset).
+It opens pull requests with the App's Pull requests permission.
 
 ## Manifest
 

@@ -68,31 +68,30 @@ type UpdateResult struct {
 	Build *BuildResult `json:",omitempty"`
 	Fixes []FixResult  `json:",omitempty"`
 	Land  *LandResult  `json:",omitempty"`
-	// Reviewed are the commits besides the lock update that waited for the
-	// user; Approval is their answer.
-	Reviewed []Commit  `json:",omitempty"`
-	Approval *Approval `json:",omitempty"`
+	// PR is the pull request for an update with commits besides the lock
+	// update.
+	PR *PRResult `json:",omitempty"`
 }
 
 // UpdateRun rebuilds flake-update (dev + a fresh lock update + the carried
-// patches; a branch on the worker's host only), builds every target, pushes
-// what built to celler and, when everything built, fast-forwards dev on
-// GitHub to it. Nothing else goes to GitHub: a failed run leaves dev alone.
+// patches; a branch on the worker's host only), builds every target and
+// pushes what built to celler. When everything built and dev would get only
+// the lock update, it fast-forwards dev on GitHub; with any other commit on
+// top (the fixer's, or patches carried from an earlier run) it opens or
+// updates a pull request into dev instead, and the user decides. A failed
+// run pushes nothing to GitHub.
 //
 // When the update does not build, or a carried patch no longer applies, the
 // fixer gets up to MaxFixAttempts tries, each followed by a full build. A
-// fix that builds moves flake-update and lands with the update; when every
-// try fails the run fails and flake-update stays as PrepareUpdate left it.
+// fix that builds moves flake-update; when every try fails the run fails and
+// flake-update stays as PrepareUpdate left it.
 func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
 	step := workflow.WithActivityOptions(ctx, stepOptions)
 	long := workflow.WithActivityOptions(ctx, buildOptions)
 	fixCtx := workflow.WithActivityOptions(ctx, fixOptions)
 	var a *Activities
 	var res UpdateResult
-	var status Status
-	if err := workflow.SetQueryHandler(ctx, QueryStatus, func() (Status, error) { return status, nil }); err != nil {
-		return res, err
-	}
+	var firstBuild *BuildResult
 
 	if err := workflow.ExecuteActivity(long, a.PrepareUpdate).Get(ctx, &res.Prepare); err != nil {
 		return res, err
@@ -114,8 +113,9 @@ func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
 		}
 		res.Build = &b
 		if b.OK() {
-			return finish(ctx, step, &status, res, p.Base, head)
+			return finish(ctx, step, res, nil, p.Base, head)
 		}
+		firstBuild = &b
 		problem = Problem{Build: &b}
 	}
 
@@ -148,7 +148,7 @@ func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
 			if err := workflow.ExecuteActivity(step, a.SetBranch, head).Get(ctx, nil); err != nil {
 				return res, err
 			}
-			return finish(ctx, step, &status, res, p.Base, head)
+			return finish(ctx, step, res, firstBuild, p.Base, head)
 		}
 		problem = Problem{Build: &b}
 	}
@@ -167,11 +167,10 @@ func buildAndPush(ctx, long workflow.Context, worktree, rev string) (BuildResult
 	return b, err
 }
 
-// finish lands a head that built. Only the lock update lands on its own:
-// anything else (the fixer's commits, patches carried from an earlier run)
-// waits for the user's approval first. A rejection drops it: flake-update
-// goes back to dev, so the next run starts over.
-func finish(ctx, step workflow.Context, status *Status, res UpdateResult, base, head string) (UpdateResult, error) {
+// finish deals with a head that built. Only the lock update lands on its
+// own; anything else (the fixer's commits, patches carried from an earlier
+// run) goes up as a pull request for the user to merge or close.
+func finish(ctx, step workflow.Context, res UpdateResult, firstBuild *BuildResult, base, head string) (UpdateResult, error) {
 	var a *Activities
 	var review Review
 	if err := workflow.ExecuteActivity(step, a.MakeReview, ReviewRequest{Base: base, Head: head}).Get(ctx, &review); err != nil {
@@ -180,19 +179,15 @@ func finish(ctx, step workflow.Context, status *Status, res UpdateResult, base, 
 	if len(review.Commits) == 0 {
 		return land(ctx, step, res, base, head)
 	}
-	res.Reviewed = review.Commits
-	ans, ok := awaitApproval(ctx, review, status)
-	if !ok {
-		return res, approvalTimedOut(res)
+	var pr PRResult
+	if err := workflow.ExecuteActivity(step, a.PublishPR, PRRequest{
+		Base: base, Head: head, Inputs: res.Prepare.Inputs, Review: review,
+		FirstBuild: firstBuild, Fixes: res.Fixes,
+	}).Get(ctx, &pr); err != nil {
+		return res, err
 	}
-	res.Approval = &ans
-	if !ans.Approve {
-		if err := workflow.ExecuteActivity(step, a.SetBranch, base).Get(ctx, nil); err != nil {
-			return res, err
-		}
-		return res, nil
-	}
-	return land(ctx, step, res, base, head)
+	res.PR = &pr
+	return res, nil
 }
 
 func land(ctx, step workflow.Context, res UpdateResult, base, head string) (UpdateResult, error) {

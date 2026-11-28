@@ -39,6 +39,9 @@ type Activities struct {
 	Run              Runner
 	// Fixer, if set, tries to fix an update that does not build.
 	Fixer *Fixer
+	// Pulls opens the pull request for an update with commits besides the
+	// lock update.
+	Pulls PullRequests
 	// Now is time.Now, replaced in tests.
 	Now func() time.Time
 }
@@ -60,16 +63,20 @@ type PrepareResult struct {
 	// last good state.
 	Conflict  string   `json:",omitempty"`
 	Unapplied []Commit `json:",omitempty"`
+	// Rejected is the pull request the user closed without merging for the
+	// previous flake-update; its commits were dropped.
+	Rejected int `json:",omitempty"`
 }
 
 // PrepareUpdate rebuilds flake-update as origin/dev, plus one fresh
 // `nix flake update` commit, plus the patches flake-update carried.
 //
-// flake-update is a branch of the clone on this host only; it is never
-// pushed. It carries the patches between runs while the update does not
-// build; once it does, Land pushes its head to dev, patches included. The
-// work is done detached and the branch moved only at the end, and not on a
-// conflict, so a run that fails part way loses no patch.
+// flake-update is a branch of the clone on this host only. It carries the
+// patches between runs: while the update does not build, and while their
+// pull request is open (PublishPR pushes them to PRBranch for it). A pull
+// request the user closed without merging drops them. The work is done
+// detached and the branch moved only at the end, and not on a conflict, so a
+// run that fails part way loses no patch.
 func (a *Activities) PrepareUpdate(ctx context.Context) (PrepareResult, error) {
 	g := a.Git
 	if err := g.Fetch(ctx); err != nil {
@@ -83,8 +90,11 @@ func (a *Activities) PrepareUpdate(ctx context.Context) (PrepareResult, error) {
 	if r.OldBranch, err = g.RevParse(ctx, "", "refs/heads/"+UpdateBranch); err != nil {
 		return r, err
 	}
+	if r.Rejected, err = a.rejected(ctx, r.OldBranch); err != nil {
+		return r, err
+	}
 	var patches []Commit
-	if r.OldBranch != "" {
+	if r.OldBranch != "" && r.Rejected == 0 {
 		if patches, err = g.Patches(ctx, r.Base, r.OldBranch); err != nil {
 			return r, err
 		}
