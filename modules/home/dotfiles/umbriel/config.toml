@@ -14,6 +14,10 @@
 # graphical-session.target (modules/desktop/umbriel.nix).
 autostart = ["helium"]
 xwayland = true
+# X11 apps see outputs at physical resolution and draw at the output scale
+# (announced over XSETTINGS), instead of being upscaled and looking soft.
+# Takes effect only when Umbriel restarts.
+xwayland_native_resolution = true
 
 [input.keyboard]
 numlock_toggle = true
