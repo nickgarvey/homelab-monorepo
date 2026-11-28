@@ -52,10 +52,19 @@
         settings."org/gnome/desktop/interface" = {
           color-scheme = "prefer-dark";
           gtk-theme = "Adwaita-dark";
+          cursor-theme = "Adwaita";
+          cursor-size = lib.gvariant.mkInt32 24;
         };
       }];
     };
     environment.sessionVariables.GTK_THEME = "Adwaita:dark";
+
+    # Cursor theme, the same one the greeter uses. Umbriel (wlroots) loads it
+    # from XCURSOR_THEME and passes it on to X11 apps through XSETTINGS;
+    # without it wlroots draws its built-in fallback arrow, upscaled on
+    # scaled outputs. The dconf keys above cover GTK and portal apps.
+    environment.sessionVariables.XCURSOR_THEME = "Adwaita";
+    environment.sessionVariables.XCURSOR_SIZE = "24";
 
     # Noctalia Greeter: a graphical greetd greeter, running in its own bundled
     # wlroots compositor. It lists the sessions under XDG_DATA_DIRS
