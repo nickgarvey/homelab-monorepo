@@ -37,6 +37,33 @@ with type `PatchConflict`.
 Fixing a broken update by hand: put the fix on `dev`. The next run builds the new
 lock on top of it (and drops any carried patch the fix makes empty).
 
+## The fixer
+
+When the update does not build, or a carried patch no longer applies, `UpdateRun`
+has the fixer try, up to three times, each attempt followed by a full build:
+
+1. The worker checks out the current head in `work/fix`, writes the prompt to
+   `/var/lib/flake-bot/fixer/task.md` (the failed targets with their errors, the
+   end of the build log, or the patches that no longer apply, with their diffs) and
+   starts `flake-bot-fixer.service`, which a polkit rule lets it start.
+2. The unit runs pi with the `flake-fixer` model (Claude Sonnet 5.5 through litellm,
+   $20 per 30 days), which reads the repo's AGENTS.md, investigates with nix and git,
+   and commits its fix in the repo's commit shape. Its output goes to `fixer/output.txt`.
+   It runs as the flake-bot user, for the clone and nix's cache, but cannot see the
+   worker's credentials (GitHub App key, celler token), can reach only litellm (the
+   nix daemon fetches), and can write only the fix worktree, the clone, nix's cache
+   and its own directory. It stops after 40 minutes.
+3. The worker keeps the fixer's commits only if they descend from where it started,
+   ignores anything left uncommitted, and builds everything. If that builds, the
+   commits move `flake-update` and land on `dev` with the update. If not, the next
+   attempt starts from them with the new failure.
+
+An attempt with no commit (the fixer found nothing it trusts) ends the run. A run whose
+attempts all fail fails with `FixFailed`; one litellm refused for the budget, with
+`FixerBudget`. Each attempt's commits and the end of the fixer's output are in the
+run's result. The worker runs without a fixer when `--fixer-unit` is empty; the run
+then fails with `BuildFailed` or `PatchConflict`.
+
 ## Manifest
 
 `s3://flake-bot/manifest.json` on RGW (`https://rgw.home.garvey.sh/flake-bot/manifest.json`,

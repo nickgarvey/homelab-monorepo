@@ -37,6 +37,8 @@ type Activities struct {
 	CellerCache      string
 	CellerConfigHome string
 	Run              Runner
+	// Fixer, if set, tries to fix an update that does not build.
+	Fixer *Fixer
 	// Now is time.Now, replaced in tests.
 	Now func() time.Time
 }
@@ -54,8 +56,10 @@ type PrepareResult struct {
 	Patches []Commit
 	Dropped []Commit
 	// Conflict is a carried patch that no longer applies; the patches after
-	// it are not applied either, and Head is the last good state.
-	Conflict string `json:",omitempty"`
+	// it are not applied either (Unapplied lists them all), and Head is the
+	// last good state.
+	Conflict  string   `json:",omitempty"`
+	Unapplied []Commit `json:",omitempty"`
 }
 
 // PrepareUpdate rebuilds flake-update as origin/dev, plus one fresh
@@ -113,10 +117,11 @@ func (a *Activities) PrepareUpdate(ctx context.Context) (PrepareResult, error) {
 		}
 	}
 
-	for _, p := range patches {
+	for i, p := range patches {
 		added, err := g.CherryPick(ctx, wt, p)
 		if errors.Is(err, ErrConflict) {
 			r.Conflict = err.Error()
+			r.Unapplied = patches[i:]
 			break
 		}
 		if err != nil {
@@ -232,7 +237,7 @@ func (a *Activities) Land(ctx context.Context, req LandRequest) (LandResult, err
 	if cur := firstField(out); cur != req.Base {
 		return LandResult{Reason: fmt.Sprintf("dev moved to %s during the run", short(cur))}, nil
 	}
-	if _, err := g.git(ctx, g.Worktree(UpdateWorktree), "push", "--quiet", "origin", req.Head+":refs/heads/"+DevBranch); err != nil {
+	if _, err := g.git(ctx, "", "push", "--quiet", "origin", req.Head+":refs/heads/"+DevBranch); err != nil {
 		return LandResult{}, err
 	}
 	return LandResult{Landed: true}, nil

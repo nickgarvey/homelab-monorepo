@@ -37,6 +37,11 @@ type config struct {
 	metricsAddr     string
 	metricsInterval time.Duration
 
+	fixerUnit  string
+	fixerDir   string
+	fixerModel string
+	systemctl  string
+
 	stateDir  string
 	remoteURL string
 	gitBin    string
@@ -81,6 +86,10 @@ func main() {
 	flag.StringVar(&c.cellerConfigHome, "celler-config-home", "", "XDG_CONFIG_HOME holding celler/config.toml (with the push token)")
 	flag.StringVar(&c.metricsAddr, "metrics-listen", "127.0.0.1:9478", "Address of the Prometheus /metrics endpoint")
 	flag.DurationVar(&c.metricsInterval, "metrics-interval", 2*time.Minute, "How often the metrics are read again from Temporal")
+	flag.StringVar(&c.fixerUnit, "fixer-unit", "", "systemd unit that runs the fixer; empty runs without one")
+	flag.StringVar(&c.fixerDir, "fixer-dir", "/var/lib/flake-bot/fixer", "Where the fixer unit reads task.md and writes output.txt")
+	flag.StringVar(&c.fixerModel, "fixer-model", "Claude Sonnet 5.5", "The fixer's model, named in its commits")
+	flag.StringVar(&c.systemctl, "systemctl", "systemctl", "systemctl, to start the fixer unit")
 	flag.StringVar(&c.awsBin, "aws", "aws", "AWS CLI")
 	flag.StringVar(&c.s3Endpoint, "s3-endpoint", "https://rgw.home.garvey.sh", "RGW S3 and STS endpoint")
 	flag.StringVar(&c.roleARN, "s3-role", "arn:aws:iam::RGW77873637642885287:role/nix-managed/flake-bot", "STS role for the bucket")
@@ -136,6 +145,10 @@ func run(c *config) error {
 			Bucket: c.bucket, Key: "manifest.json", SVID: jwtSource{jwtsrc}, TokenDir: runDir},
 		CellerBin: c.cellerBin, CellerCache: c.cellerCache, CellerConfigHome: c.cellerConfigHome,
 		Run: runner,
+	}
+	if c.fixerUnit != "" {
+		acts.Fixer = &bot.Fixer{Run: runner, Systemctl: c.systemctl, Unit: c.fixerUnit,
+			Dir: c.fixerDir, Model: c.fixerModel}
 	}
 
 	tc, err := c.temporal.Dial(x509src)

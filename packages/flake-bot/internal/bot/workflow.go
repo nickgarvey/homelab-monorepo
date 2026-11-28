@@ -48,11 +48,26 @@ var buildOptions = workflow.ActivityOptions{
 		NonRetryableErrorTypes: []string{"WorktreeMoved"}},
 }
 
+// Fix attempts: the fixer unit stops itself after 40 minutes. A failed unit
+// is a result, not an error; a retry is only for the worker's own steps.
+var fixOptions = workflow.ActivityOptions{
+	StartToCloseTimeout: time.Hour,
+	HeartbeatTimeout:    10 * time.Minute,
+	RetryPolicy: &temporal.RetryPolicy{InitialInterval: time.Minute, MaximumAttempts: 2,
+		NonRetryableErrorTypes: []string{ErrTypeBudget}},
+}
+
+// ErrTypeFixFailed is the error type of a run whose fixer attempts did not
+// make it build.
+const ErrTypeFixFailed = "FixFailed"
+
 // UpdateResult is what an UpdateRun did, shown in the Temporal UI.
 type UpdateResult struct {
 	Prepare PrepareResult
-	Build   *BuildResult `json:",omitempty"`
-	Land    *LandResult  `json:",omitempty"`
+	// Build is the newest build: of Prepare.Head, or of the last fix.
+	Build *BuildResult `json:",omitempty"`
+	Fixes []FixResult  `json:",omitempty"`
+	Land  *LandResult  `json:",omitempty"`
 }
 
 // UpdateRun rebuilds flake-update (dev + a fresh lock update + the carried
@@ -60,10 +75,14 @@ type UpdateResult struct {
 // what built to celler and, when everything built, fast-forwards dev on
 // GitHub to it. Nothing else goes to GitHub: a failed run leaves dev alone.
 //
-// A patch that no longer applies stops the run before the build.
+// When the update does not build, or a carried patch no longer applies, the
+// fixer gets up to MaxFixAttempts tries, each followed by a full build. A
+// fix that builds moves flake-update and lands with the update; when every
+// try fails the run fails and flake-update stays as PrepareUpdate left it.
 func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
 	step := workflow.WithActivityOptions(ctx, stepOptions)
 	long := workflow.WithActivityOptions(ctx, buildOptions)
+	fixCtx := workflow.WithActivityOptions(ctx, fixOptions)
 	var a *Activities
 	var res UpdateResult
 
@@ -71,31 +90,98 @@ func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
 		return res, err
 	}
 	p := res.Prepare
-	if p.Conflict != "" {
-		return res, temporal.NewNonRetryableApplicationError(p.Conflict, ErrTypeConflict, nil, res)
-	}
-	if p.Head == p.Base {
+	if p.Conflict == "" && p.Head == p.Base {
 		// Nothing new: no input moved and dev has every patch.
 		return res, nil
 	}
 
+	head := p.Head
+	var problem Problem
+	if p.Conflict != "" {
+		problem = Problem{Conflict: p.Conflict, Unapplied: p.Unapplied}
+	} else {
+		b, err := buildAndPush(ctx, long, UpdateWorktree, head)
+		if err != nil {
+			return res, err
+		}
+		res.Build = &b
+		if b.OK() {
+			return land(ctx, step, res, p.Base, head)
+		}
+		problem = Problem{Build: &b}
+	}
+
+	for attempt := 1; attempt <= MaxFixAttempts; attempt++ {
+		var fr FixResult
+		err := workflow.ExecuteActivity(fixCtx, a.Fix, FixRequest{
+			Attempt: attempt, Base: p.Base, Rev: head, Inputs: p.Inputs, Problem: problem,
+		}).Get(ctx, &fr)
+		var ae *temporal.ApplicationError
+		if errors.As(err, &ae) && ae.Type() == ErrTypeBudget {
+			return res, temporal.NewNonRetryableApplicationError(ae.Error(), ErrTypeBudget, nil, res)
+		}
+		if err != nil {
+			return res, err
+		}
+		res.Fixes = append(res.Fixes, fr)
+		if fr.Disabled {
+			return res, unfixed(res, problem)
+		}
+		if fr.Head == head {
+			break // no commit: the fixer found nothing it trusts
+		}
+		head = fr.Head
+		b, err := buildAndPush(ctx, long, FixWorktree, head)
+		if err != nil {
+			return res, err
+		}
+		res.Build = &b
+		if b.OK() {
+			if err := workflow.ExecuteActivity(step, a.SetBranch, head).Get(ctx, nil); err != nil {
+				return res, err
+			}
+			return land(ctx, step, res, p.Base, head)
+		}
+		problem = Problem{Build: &b}
+	}
+	return res, temporal.NewNonRetryableApplicationError(
+		fmt.Sprintf("the fixer did not make it build after %d attempts: %s", len(res.Fixes), describe(problem)),
+		ErrTypeFixFailed, nil, res)
+}
+
+func buildAndPush(ctx, long workflow.Context, worktree, rev string) (BuildResult, error) {
+	var a *Activities
 	var b BuildResult
-	if err := workflow.ExecuteActivity(long, a.Build, BuildRequest{Worktree: UpdateWorktree, Rev: p.Head}).Get(ctx, &b); err != nil {
-		return res, err
+	if err := workflow.ExecuteActivity(long, a.Build, BuildRequest{Worktree: worktree, Rev: rev}).Get(ctx, &b); err != nil {
+		return b, err
 	}
-	res.Build = &b
-	if err := workflow.ExecuteActivity(long, a.PushCeller, b.Built()).Get(ctx, nil); err != nil {
-		return res, err
-	}
-	if !b.OK() {
-		return res, temporal.NewNonRetryableApplicationError(failedSummary(b), ErrTypeBuildFailed, nil, res)
-	}
+	err := workflow.ExecuteActivity(long, a.PushCeller, b.Built()).Get(ctx, nil)
+	return b, err
+}
+
+func land(ctx, step workflow.Context, res UpdateResult, base, head string) (UpdateResult, error) {
+	var a *Activities
 	var l LandResult
-	if err := workflow.ExecuteActivity(step, a.Land, LandRequest{Base: p.Base, Head: p.Head}).Get(ctx, &l); err != nil {
+	if err := workflow.ExecuteActivity(step, a.Land, LandRequest{Base: base, Head: head}).Get(ctx, &l); err != nil {
 		return res, err
 	}
 	res.Land = &l
 	return res, nil
+}
+
+// unfixed is the error of a run without a fixer.
+func unfixed(res UpdateResult, p Problem) error {
+	if p.Build == nil {
+		return temporal.NewNonRetryableApplicationError(p.Conflict, ErrTypeConflict, nil, res)
+	}
+	return temporal.NewNonRetryableApplicationError(failedSummary(*p.Build), ErrTypeBuildFailed, nil, res)
+}
+
+func describe(p Problem) string {
+	if p.Build != nil {
+		return failedSummary(*p.Build)
+	}
+	return p.Conflict
 }
 
 // DevResultSummary is what a DevBuild did.
