@@ -30,7 +30,6 @@ set(TEST_SRC
     ${LAUNDRY_MAIN}/vibration_monitor.c
     ${LAUNDRY_MAIN}/sht40.c
     ${LAUNDRY_MAIN}/battery.c
-    ${LAUNDRY_MAIN}/fake_accel.c
     ${CMAKE_CURRENT_SOURCE_DIR}/test_wifi_manager.c
     ${CMAKE_CURRENT_SOURCE_DIR}/test_ha_client.c
     ${CMAKE_CURRENT_SOURCE_DIR}/test_neopixel.c

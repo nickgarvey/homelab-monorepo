@@ -39,12 +39,6 @@ extern "C" {
 
 static const char *TAG = "laundry";
 
-#if CONFIG_LAUNDRY_BOARD_FEATHER
-#define BOARD_NAME "Feather, simulated sensors"
-#else
-#define BOARD_NAME "PCB"
-#endif
-
 #define BUTTON_RESET_HOLD_MS 10000
 
 using namespace esp_matter;
@@ -274,17 +268,10 @@ static void button_task(void *arg)
             esp_matter::factory_reset();   /* erases fabrics and reboots */
         } else if (held >= 50) {
             report_button_press();
-#if CONFIG_LAUNDRY_BOARD_FEATHER
-            bool on = !board_fake_washing();
-            ESP_LOGI(TAG, "simulated wash %s", on ? "started" : "stopped");
-            board_fake_wash(on);
-            board_led_blink(on ? 1 : 2, 200, 200);
-#else
             /* Battery check: 1-4 blinks for each quarter of charge left. */
             int blinks = 1 + (s_battery_pct > 25) + (s_battery_pct > 50) + (s_battery_pct > 75);
             ESP_LOGI(TAG, "button: battery %u %%", s_battery_pct);
             board_led_blink(blinks, 200, 300);
-#endif
         }
         while (board_button_pressed()) vTaskDelay(pdMS_TO_TICKS(50));
         board_button_rearm();
@@ -437,8 +424,7 @@ static bool create_endpoint(node_t *node)
 
 extern "C" void app_main(void)
 {
-    ESP_LOGI(TAG, "laundry sensor starting (%s)",
-             BOARD_NAME);
+    ESP_LOGI(TAG, "laundry sensor starting");
     if (!board_init()) {
         ESP_LOGE(TAG, "board init incomplete; continuing with what works");
     }

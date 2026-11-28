@@ -26,17 +26,12 @@ Stopped, plus temperature, humidity and battery, to Home Assistant over Matter/T
 
 ## Firmware variants
 
-| Variant | Nix package | Hardware |
+| Variant | Nix package | Use |
 |---|---|---|
 | Production | `laundry-sensor` | the PCB |
-| Development | `laundry-sensor-feather` | bare Adafruit ESP32-C6 Feather; accelerometer, SHT40 and battery simulated |
-
-`flash.py --fake-sensor devices/laundry-sensor` flashes the Feather build. On the Feather the
-BOOT button starts and stops a simulated wash (1 blink: started, 2: stopped); the red LED is on
-GPIO 15.
+| Diagnostics | `laundry-sensor-diag` | the PCB, streaming every accelerometer sample to the console (see Washer detection) |
 
 ```
-nix develop .#esp32 --command python3 scripts/flash.py --fake-sensor --thread --erase devices/laundry-sensor
 nix develop .#esp32 --command python3 scripts/flash.py --thread --erase devices/laundry-sensor
 ```
 
@@ -111,8 +106,7 @@ counts as empty, above the TPS63900's 1.8 V minimum.
 
 | Action | Result |
 |---|---|
-| Short press (PCB) | Switch events to Home Assistant; 1-4 blinks, one per quarter of battery left |
-| Short press (Feather) | Switch events to Home Assistant; start or stop the simulated wash |
+| Short press | Switch events to Home Assistant; 1-4 blinks, one per quarter of battery left |
 | Hold 10 s | fast blinks, then factory reset (fabrics erased; re-commission) |
 | Slow blink every 3 s | not commissioned yet |
 | 3 blinks | Identify from Home Assistant |

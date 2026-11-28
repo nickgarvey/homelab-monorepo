@@ -1,6 +1,5 @@
 #include "unity.h"
 #include "vibration_monitor.h"
-#include "fake_accel.h"
 
 static const vibration_monitor_config_t CFG = {
     .threshold_mg = 90,
@@ -121,22 +120,6 @@ static void test_vm_batch_peak_measures_shake(void)
     TEST_ASSERT_EQUAL_UINT16(0, vibration_monitor_batch_peak_mg(shake, 0));
 }
 
-static void test_vm_fake_accel_drives_running(void)
-{
-    vibration_monitor_init(&CFG);
-    fake_accel_set_washing(true);
-    vm_sample_t batch[25];
-    for (int i = 0; i < 40; i++) {
-        fake_accel_generate(batch, 25, 50);
-        vibration_monitor_feed(vibration_monitor_batch_peak_mg(batch, 25));
-        vibration_monitor_tick(500);
-    }
-    TEST_ASSERT_TRUE(vibration_monitor_is_running());
-    fake_accel_set_washing(false);
-    fake_accel_generate(batch, 25, 50);
-    TEST_ASSERT_EQUAL_UINT16(0, vibration_monitor_batch_peak_mg(batch, 25));
-}
-
 void run_vibration_monitor_tests(void)
 {
     RUN_TEST(test_vm_starts_stopped_and_idle);
@@ -149,5 +132,4 @@ void run_vibration_monitor_tests(void)
     RUN_TEST(test_vm_tick_splits_into_seconds);
     RUN_TEST(test_vm_batch_peak_ignores_gravity_and_orientation);
     RUN_TEST(test_vm_batch_peak_measures_shake);
-    RUN_TEST(test_vm_fake_accel_drives_running);
 }

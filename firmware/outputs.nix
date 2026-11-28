@@ -144,8 +144,8 @@
   freezerFirmwareFake = makeFreezerFirmware { useFakeSensor = true; };
 
   # --------------------------------------------------------------------------
-  # laundry-sensor (hardware/laundry-sensor PCB; feather = bare Feather, simulated sensors;
-  # diag = streams every accelerometer sample to the console, for recording a wash)
+  # laundry-sensor (hardware/laundry-sensor PCB; diag = streams every accelerometer sample to
+  # the console, for recording a wash)
   # --------------------------------------------------------------------------
 
   laundryComponents = pkgs.stdenv.mkDerivation {
@@ -169,9 +169,8 @@
     '';
   };
 
-  makeLaundryFirmware = { feather ? false, diag ? false }: pkgs.stdenv.mkDerivation {
-    name = "laundry-sensor" + pkgs.lib.optionalString feather "-feather"
-      + pkgs.lib.optionalString diag "-diag" + "-firmware";
+  makeLaundryFirmware = { diag ? false }: pkgs.stdenv.mkDerivation {
+    name = "laundry-sensor" + pkgs.lib.optionalString diag "-diag" + "-firmware";
     src = cleanSrc ./.;
     nativeBuildInputs = [ esp-idf-full pkgs.cmake pkgs.ninja ];
 
@@ -192,9 +191,6 @@
         cache_name="''${name}_''${version}_''${hash:0:8}"
         cp -r "$src_dir" "$CACHE_DIR/$cache_name"
       done
-      ${pkgs.lib.optionalString feather ''
-        cat devices/laundry-sensor/sdkconfig.feather >> devices/laundry-sensor/sdkconfig.defaults
-      ''}
       ${pkgs.lib.optionalString diag ''
         cat devices/laundry-sensor/sdkconfig.diag >> devices/laundry-sensor/sdkconfig.defaults
       ''}
@@ -212,9 +208,8 @@
     '';
   };
 
-  laundryFirmware        = makeLaundryFirmware {};
-  laundryFirmwareFeather = makeLaundryFirmware { feather = true; };
-  laundryFirmwareDiag    = makeLaundryFirmware { diag = true; };
+  laundryFirmware     = makeLaundryFirmware {};
+  laundryFirmwareDiag = makeLaundryFirmware { diag = true; };
 
   # --------------------------------------------------------------------------
   # garage-opener
@@ -453,7 +448,6 @@ in {
     freezer-temp-sensor-fake = freezerFirmwareFake;
     freezer-temp-sensor-components = freezerComponents;
     laundry-sensor = laundryFirmware;
-    laundry-sensor-feather = laundryFirmwareFeather;
     laundry-sensor-diag = laundryFirmwareDiag;
     laundry-sensor-components = laundryComponents;
     garage-opener = garageFirmware;

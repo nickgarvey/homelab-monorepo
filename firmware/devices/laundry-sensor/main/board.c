@@ -5,7 +5,6 @@
 #include "esp_sleep.h"
 #include "sdkconfig.h"
 
-#if CONFIG_LAUNDRY_BOARD_PCB
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "esp_adc/adc_cali.h"
@@ -13,14 +12,9 @@
 #include "esp_adc/adc_oneshot.h"
 #include "battery.h"
 #include "lis2dw12.h"
-#else
-#include "esp_timer.h"
-#include "fake_accel.h"
-#endif
 
 static const char *TAG = "board";
 
-#if CONFIG_LAUNDRY_BOARD_PCB
 /* hardware/laundry-sensor/circuit.py */
 #define PIN_LED        GPIO_NUM_14   /* through 5.1k to the LED, active high */
 #define PIN_BUTTON     GPIO_NUM_3    /* USER, 100k pull-up on the board, active low */
@@ -33,11 +27,6 @@ static const char *TAG = "board";
 #define PIN_I2C_SDA    GPIO_NUM_22
 #define PIN_I2C_SCL    GPIO_NUM_23
 #define PIN_VBAT_SENSE GPIO_NUM_2
-#else
-/* Adafruit ESP32-C6 Feather */
-#define PIN_LED        GPIO_NUM_15   /* red LED, active high */
-#define PIN_BUTTON     GPIO_NUM_9    /* BOOT, active low */
-#endif
 
 /* ---- interrupts ----------------------------------------------------------- */
 
@@ -120,8 +109,6 @@ void board_button_rearm(void)
 {
     irq_enable(&s_button_irq, true, false);
 }
-
-#if CONFIG_LAUNDRY_BOARD_PCB
 
 /* ---- LIS2DW12 on SPI -------------------------------------------------------- */
 
@@ -231,9 +218,6 @@ void board_accel_ack_wake(void)
     gpio_intr_enable(PIN_ACC_INT1);
 }
 
-void board_fake_wash(bool on) { (void)on; }
-bool board_fake_washing(void) { return false; }
-
 /* ---- SHT40 on I2C --------------------------------------------------------- */
 
 static i2c_master_dev_handle_t s_sht;
@@ -318,90 +302,6 @@ uint32_t board_battery_mv(void)
     return battery_mv_from_sense_mv((uint32_t)(sum / 4));
 }
 
-#else /* CONFIG_LAUNDRY_BOARD_FEATHER */
-
-/* ---- simulated sensors ------------------------------------------------------ */
-
-static TaskHandle_t s_accel_task;
-static esp_timer_handle_t s_fifo_timer;
-static bool s_streaming;
-
-static void fifo_tick(void *arg)
-{
-    (void)arg;
-    if (s_accel_task) xTaskNotify(s_accel_task, BOARD_NOTIFY_ACCEL_FIFO, eSetBits);
-}
-
-static bool accel_init(void)
-{
-    const esp_timer_create_args_t args = { .callback = fifo_tick, .name = "fake_fifo" };
-    return esp_timer_create(&args, &s_fifo_timer) == ESP_OK;
-}
-
-void board_accel_attach(TaskHandle_t task)
-{
-    s_accel_task = task;
-}
-
-bool board_accel_arm(uint16_t threshold_mg)
-{
-    (void)threshold_mg;
-    s_streaming = false;
-    esp_timer_stop(s_fifo_timer);
-    if (fake_accel_washing() && s_accel_task) {
-        xTaskNotify(s_accel_task, BOARD_NOTIFY_ACCEL_WAKE, eSetBits);
-    }
-    return true;
-}
-
-bool board_accel_stream(void)
-{
-    s_streaming = true;
-    esp_timer_stop(s_fifo_timer);
-    return esp_timer_start_periodic(s_fifo_timer, 1000000ULL * BOARD_ACCEL_BATCH / BOARD_ACCEL_HZ)
-           == ESP_OK;
-}
-
-int board_accel_read(vm_sample_t *out, int max)
-{
-    int n = max < BOARD_ACCEL_BATCH ? max : BOARD_ACCEL_BATCH;
-    fake_accel_generate(out, n, BOARD_ACCEL_HZ);
-    return n;
-}
-
-void board_accel_ack_wake(void) {}
-
-void board_fake_wash(bool on)
-{
-    fake_accel_set_washing(on);
-    if (on && !s_streaming && s_accel_task) {
-        xTaskNotify(s_accel_task, BOARD_NOTIFY_ACCEL_WAKE, eSetBits);
-    }
-}
-
-bool board_fake_washing(void)
-{
-    return fake_accel_washing();
-}
-
-static bool env_init(void) { return true; }
-
-bool board_env_read(sht40_reading_t *out)
-{
-    out->temperature_c = 21.5f;
-    out->humidity_pct = 45.0f;
-    return true;
-}
-
-static bool battery_init(void) { return true; }
-
-uint32_t board_battery_mv(void)
-{
-    return 3000;
-}
-
-#endif
-
 /* ---- init ------------------------------------------------------------------- */
 
 bool board_init(void)
@@ -415,11 +315,7 @@ bool board_init(void)
 
     gpio_install_isr_service(0);
     esp_sleep_enable_gpio_wakeup();
-#if CONFIG_LAUNDRY_BOARD_PCB
     irq_setup(&s_button_irq, PIN_BUTTON, BOARD_NOTIFY_BUTTON, false, false);
-#else
-    irq_setup(&s_button_irq, PIN_BUTTON, BOARD_NOTIFY_BUTTON, false, true);
-#endif
 
     bool ok = accel_init();
     ok = env_init() && ok;

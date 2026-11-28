@@ -12,7 +12,7 @@ Build behaviour:
 Usage (from firmware/, inside nix develop .#esp32):
   nix develop .#esp32 --command python3 scripts/flash.py devices/freezer-temp-sensor
   nix develop .#esp32 --command python3 scripts/flash.py --fake-sensor devices/freezer-temp-sensor
-  nix develop .#esp32 --command python3 scripts/flash.py --fake-sensor --thread --erase devices/laundry-sensor
+  nix develop .#esp32 --command python3 scripts/flash.py --thread --erase devices/laundry-sensor
   nix develop .#esp32 --command python3 scripts/flash.py --method esp-prog devices/freezer-temp-sensor
   nix develop .#esp32 --command python3 scripts/flash.py --method esp-prog-2 devices/freezer-temp-sensor
   nix develop .#esp32 --command python3 scripts/flash.py --erase devices/freezer-temp-sensor
@@ -647,8 +647,7 @@ def main() -> None:
     parser.add_argument(
         "--fake-sensor",
         action="store_true",
-        help="flash the simulated-sensor build: freezer-temp-sensor (sine wave) or "
-             "laundry-sensor (bare Feather, BOOT button starts a simulated wash)",
+        help="flash the simulated-sensor build of freezer-temp-sensor (sine wave)",
     )
     parser.add_argument(
         "--thread",
@@ -676,7 +675,6 @@ def main() -> None:
 
     fake_packages = {
         "freezer-temp-sensor": "freezer-temp-sensor-fake",
-        "laundry-sensor": "laundry-sensor-feather",
     }
     if args.fake_sensor and device_dir.name not in fake_packages:
         die("--fake-sensor is only valid for " + " and ".join(fake_packages))

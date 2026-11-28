@@ -1,6 +1,5 @@
 /*
- * Board I/O: the laundry sensor PCB (hardware/laundry-sensor) or, for development, a bare
- * Adafruit ESP32-C6 Feather with the sensors simulated.
+ * Board I/O: the laundry sensor PCB (hardware/laundry-sensor).
  */
 #pragma once
 
@@ -48,10 +47,6 @@ bool board_accel_stream(void);
 int board_accel_read(vm_sample_t *out, int max);
 /* Acknowledge a wake-up interrupt; re-enables it. */
 void board_accel_ack_wake(void);
-/* Feather only: start or stop the simulated wash. */
-void board_fake_wash(bool on);
-bool board_fake_washing(void);
-
 bool board_env_read(sht40_reading_t *out);
 /* Battery voltage in mV, 0 if unknown. */
 uint32_t board_battery_mv(void);
