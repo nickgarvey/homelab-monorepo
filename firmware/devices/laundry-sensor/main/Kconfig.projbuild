@@ -1,0 +1,43 @@
+menu "Laundry Sensor"
+
+    config DEVICE_PRODUCT_NAME
+        string "Matter product name"
+        default "Laundry Sensor"
+
+    config DEVICE_VENDOR_NAME
+        string "Matter vendor name"
+        default "Homelab"
+
+    config VIBRATION_THRESHOLD_MG
+        int "Vibration threshold (mg)"
+        default 45
+        help
+            A batch of samples counts as vibrating if any sample is at least this far from
+            the batch mean. Also the accelerometer's wake-up threshold (rounded up to a
+            multiple of 31.25 mg). Measured on the tray mount: idle 15-25 mg, the gentlest
+            wash phase (fill/soak) 50-90 mg.
+
+    config BUCKET_THRESHOLD
+        int "Vibrating seconds in the last 120 for Running"
+        default 15
+
+    config STOP_DELAY_MIN
+        int "Minutes below the Running threshold before Stopped"
+        default 5
+        help
+            Long enough to ride out pauses inside a wash without a false "done". The
+            longest measured pause was about 1.5 minutes.
+
+    config ENV_REPORT_INTERVAL_MIN
+        int "Minutes between temperature, humidity and battery reports"
+        default 15
+
+    config LAUNDRY_DIAG_RAW
+        bool "Stream every accelerometer sample to the console (diagnostics)"
+        default n
+        help
+            Streams from boot and never goes back to wake-up mode, printing
+            A,<ms>,<x>,<y>,<z> per sample (mg) and B,<ms>,<n>,<peak>,<active>,<running>
+            per FIFO batch. About 1 KB/s. For recording a wash to tune the thresholds.
+
+endmenu
