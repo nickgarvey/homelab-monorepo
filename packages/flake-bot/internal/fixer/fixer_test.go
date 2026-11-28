@@ -1,6 +1,7 @@
 package fixer
 
 import (
+	"archive/tar"
 	"context"
 	"errors"
 	"os"
@@ -97,6 +98,47 @@ func TestHostRefusesSymlinkedJob(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(h.In, "task.md")))
 	require.NoError(t, os.Symlink("/etc/shadow", filepath.Join(h.In, "task.md")))
 	require.ErrorContains(t, h.RunOnce(context.Background()), "not a regular file")
+}
+
+func TestCacheRoundTrip(t *testing.T) {
+	d := t.TempDir()
+	src := filepath.Join(d, "cache")
+	require.NoError(t, os.MkdirAll(filepath.Join(src, "tarball-cache-v2", "objects"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(src, "eval-cache-v6"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(src, "fetcher-cache-v4.sqlite"), []byte("db"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(src, "tarball-cache-v2", "objects", "ab"), []byte("obj"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(src, "eval-cache-v6", "x.sqlite"), []byte("eval"), 0o644))
+	require.NoError(t, os.Symlink("/etc/shadow", filepath.Join(src, "tarball-cache-v2", "link")))
+	tarPath := filepath.Join(d, "c.tar")
+	require.NoError(t, packCache(src, tarPath))
+
+	dst := filepath.Join(d, "out")
+	require.NoError(t, unpackCache(tarPath, dst, os.Getuid(), os.Getgid()))
+	b, err := os.ReadFile(filepath.Join(dst, "tarball-cache-v2", "objects", "ab"))
+	require.NoError(t, err)
+	require.Equal(t, "obj", string(b))
+	_, err = os.Stat(filepath.Join(dst, "fetcher-cache-v4.sqlite"))
+	require.NoError(t, err)
+	_, err = os.Lstat(filepath.Join(dst, "eval-cache-v6"))
+	require.True(t, os.IsNotExist(err), "the eval cache stays behind")
+	_, err = os.Lstat(filepath.Join(dst, "tarball-cache-v2", "link"))
+	require.True(t, os.IsNotExist(err), "symlinks are not packed")
+}
+
+func TestUnpackCacheRefusesEscapes(t *testing.T) {
+	d := t.TempDir()
+	tarPath := filepath.Join(d, "evil.tar")
+	f, err := os.Create(tarPath)
+	require.NoError(t, err)
+	tw := tar.NewWriter(f)
+	require.NoError(t, tw.WriteHeader(&tar.Header{Name: "../escaped", Typeflag: tar.TypeReg, Mode: 0o644, Size: 1}))
+	_, err = tw.Write([]byte("x"))
+	require.NoError(t, err)
+	require.NoError(t, tw.Close())
+	require.NoError(t, f.Close())
+	require.ErrorContains(t, unpackCache(tarPath, filepath.Join(d, "dst"), os.Getuid(), os.Getgid()), "escapes")
+	_, err = os.Lstat(filepath.Join(d, "escaped"))
+	require.True(t, os.IsNotExist(err))
 }
 
 func TestHandBackCopiesPlainFilesOnly(t *testing.T) {

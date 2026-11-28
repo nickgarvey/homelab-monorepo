@@ -104,10 +104,13 @@ in
   };
 
   # The binary caches for the VM's nix: CONNECT to port 443 of those hosts
-  # only, for the VM only.
+  # only, for the VM only. It listens on every address because the tap's
+  # exists only while the VM runs; the firewall opens the port on the tap
+  # alone, and Allow admits the guest's address alone.
   services.tinyproxy = {
     enable = true;
     settings = {
+      Listen = "0.0.0.0";
       Port = proxyPort;
       Allow = guestIP;
       ConnectPort = 443;
@@ -165,6 +168,8 @@ in
         "--in" jobIn
         "--out" jobOut
         "--in-owner" "flake-bot"
+        # Packed into in/ for the guest's nix: copied, never shared.
+        "--nix-cache" "${state}/cache/nix"
       ];
       # Also when the start timeout kills the wait.
       ExecStopPost = "${config.systemd.package}/bin/systemctl stop microvm@${name}.service";

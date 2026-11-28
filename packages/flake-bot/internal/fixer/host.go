@@ -31,7 +31,10 @@ type Host struct {
 	In, Out string
 	// InOwner owns In, so the worker can replace it next time.
 	InOwner string
-	Poll    time.Duration
+	// NixCache is the worker's nix cache directory, packed into In for the
+	// guest (it is never shared with the VM, and nothing comes back).
+	NixCache string
+	Poll     time.Duration
 }
 
 func (h *Host) unit() string { return "microvm@" + h.VM + ".service" }
@@ -55,6 +58,14 @@ func (h *Host) RunOnce(ctx context.Context) error {
 	}
 	if err := h.dumpDB(ctx); err != nil {
 		return err
+	}
+	if h.NixCache != "" {
+		if err := packCache(h.NixCache, filepath.Join(h.In, "nix-cache.tar")); err != nil {
+			return err
+		}
+		if err := h.giveIn("nix-cache.tar"); err != nil {
+			return err
+		}
 	}
 
 	if _, err := h.Run.Run(ctx, bot.Cmd{Name: h.Systemctl, Args: []string{"start", h.unit()}}); err != nil {
@@ -97,14 +108,20 @@ func (h *Host) dumpDB(ctx context.Context) error {
 	if err := os.Rename(tmp, filepath.Join(h.In, "store-db")); err != nil {
 		return err
 	}
-	if h.InOwner != "" {
-		u, err := user.Lookup(h.InOwner)
-		if err != nil {
-			return err
-		}
-		uid, _ := strconv.Atoi(u.Uid)
-		gid, _ := strconv.Atoi(u.Gid)
-		return os.Chown(filepath.Join(h.In, "store-db"), uid, gid)
+	return h.giveIn("store-db")
+}
+
+// giveIn hands a file this root process wrote in In to InOwner, so the
+// worker can replace it next time.
+func (h *Host) giveIn(name string) error {
+	if h.InOwner == "" {
+		return nil
 	}
-	return nil
+	u, err := user.Lookup(h.InOwner)
+	if err != nil {
+		return err
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	gid, _ := strconv.Atoi(u.Gid)
+	return os.Lchown(filepath.Join(h.In, name), uid, gid)
 }

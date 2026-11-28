@@ -45,6 +45,7 @@ func main() {
 		fs.StringVar(&h.In, "in", "/var/lib/flake-bot/fixer/in", "Job input (the worker's)")
 		fs.StringVar(&h.Out, "out", "/var/lib/flake-bot/fixer/out", "Job output (made afresh)")
 		fs.StringVar(&h.InOwner, "in-owner", "flake-bot", "Owner of the job input")
+		fs.StringVar(&h.NixCache, "nix-cache", "", "The worker's nix cache directory, packed for the guest")
 		fs.DurationVar(&h.Poll, "poll", 5*time.Second, "How often the VM's state is checked")
 		_ = fs.Parse(args)
 		err = h.RunOnce(ctx)

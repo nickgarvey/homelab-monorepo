@@ -70,6 +70,20 @@ func (g *Guest) RunOnce(ctx context.Context) error {
 			return err
 		}
 	}
+	// The worker's fetcher caches, so nix evaluates the flake without the
+	// network. A copy: nothing here goes back to the host.
+	if tarPath := filepath.Join(g.In, "nix-cache.tar"); fileExists(tarPath) {
+		cache := filepath.Join(g.Work, ".cache")
+		if err := os.MkdirAll(cache, 0o755); err != nil {
+			return err
+		}
+		if err := os.Chown(cache, int(cred.Uid), int(cred.Gid)); err != nil {
+			return err
+		}
+		if err := unpackCache(tarPath, filepath.Join(cache, "nix"), int(cred.Uid), int(cred.Gid)); err != nil {
+			return fmt.Errorf("nix cache: %w", err)
+		}
+	}
 	for src, dst := range map[string]string{g.PiModels: "models.json", g.PiSettings: "settings.json"} {
 		b, err := os.ReadFile(src)
 		if err != nil {
@@ -118,6 +132,11 @@ func (g *Guest) RunOnce(ctx context.Context) error {
 	_, err = as(bot.Cmd{Dir: repo, Name: g.Git, Args: []string{"format-patch", "--quiet",
 		"--output-directory", filepath.Join(result, "patches"), strings.TrimSpace(string(start)) + "..HEAD"}})
 	return err
+}
+
+func fileExists(p string) bool {
+	fi, err := os.Lstat(p)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 func (g *Guest) credential() (*syscall.Credential, error) {
