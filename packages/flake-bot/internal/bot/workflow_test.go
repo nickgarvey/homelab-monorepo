@@ -35,6 +35,7 @@ func TestUpdateRunLands(t *testing.T) {
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", OldBranch: "old", Head: "head", Inputs: []string{"nixpkgs"}}, nil)
 	env.OnActivity(a.Build, mock.Anything, BuildRequest{Worktree: UpdateWorktree, Rev: "head"}).Return(okBuild("head"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, []string{"/nix/store/t"}).Return(nil)
+	env.OnActivity(a.MakeReview, mock.Anything, ReviewRequest{Base: "base", Head: "head"}).Return(Review{Base: "base", Head: "head"}, nil)
 	env.OnActivity(a.Land, mock.Anything, LandRequest{Base: "base", Head: "head"}).Return(LandResult{Landed: true}, nil)
 	env.ExecuteWorkflow(UpdateRun)
 	require.NoError(t, env.GetWorkflowError())

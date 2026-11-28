@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -31,6 +32,8 @@ func TestUpdateRunFixerFixes(t *testing.T) {
 	})).Return(FixResult{Head: "fixed", Commits: []Commit{{"fixed", "talos: drop foo"}}}, nil)
 	env.OnActivity(a.Build, mock.Anything, BuildRequest{Worktree: FixWorktree, Rev: "fixed"}).Return(okBuild("fixed"), nil)
 	env.OnActivity(a.SetBranch, mock.Anything, "fixed").Return(nil)
+	env.OnActivity(a.MakeReview, mock.Anything, mock.Anything).Return(Review{Commits: []Commit{{"fixed", "talos: drop foo"}}, Diff: "diff"}, nil)
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow(SignalApproval, Approval{Approve: true}) }, time.Hour)
 	env.OnActivity(a.Land, mock.Anything, LandRequest{Base: "base", Head: "fixed"}).Return(LandResult{Landed: true}, nil)
 	env.ExecuteWorkflow(UpdateRun)
 	require.NoError(t, env.GetWorkflowError())
@@ -92,6 +95,8 @@ func TestUpdateRunFixerRedoesConflict(t *testing.T) {
 	env.OnActivity(a.Build, mock.Anything, BuildRequest{Worktree: FixWorktree, Rev: "redone"}).Return(okBuild("redone"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(a.SetBranch, mock.Anything, "redone").Return(nil)
+	env.OnActivity(a.MakeReview, mock.Anything, mock.Anything).Return(Review{Commits: []Commit{{"redone", "redo fix a"}}}, nil)
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow(SignalApproval, Approval{Approve: true}) }, time.Hour)
 	env.OnActivity(a.Land, mock.Anything, LandRequest{Base: "base", Head: "redone"}).Return(LandResult{Landed: true}, nil)
 	env.ExecuteWorkflow(UpdateRun)
 	require.NoError(t, env.GetWorkflowError())

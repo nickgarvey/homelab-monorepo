@@ -73,6 +73,24 @@ attempts all fail fails with `FixFailed`; one litellm refused for the budget, wi
 run's result. The worker runs without a fixer when `--fixer-unit` is empty; the run
 then fails with `BuildFailed` or `PatchConflict`.
 
+## Approval
+
+Only the lock update lands on `dev` by itself. A run that builds with anything else
+on top (the fixer's commits, or patches carried from an earlier run) waits for you,
+for up to 7 days; the Schedule skips daily runs meanwhile. `FlakeBotAwaitingApproval`
+fires while one waits.
+
+- See what waits: the run's `status` query in the Temporal UI (namespace
+  `flake-bot`), which shows the commits and their diff, the lock update left out.
+- Approve: signal `approval` with `{"Approve": true}` (and an optional `"Note"`), from
+  the UI's Send a Signal or with
+  `temporal workflow signal --namespace flake-bot --workflow-id <id> --name approval --input '{"Approve":true}'`.
+  The run lands, unless `dev` moved meanwhile; then the next run carries the commits
+  and asks again.
+- Reject: `{"Approve": false}`. `flake-update` goes back to `dev`, and the next run
+  starts over.
+- No answer in 7 days: the run fails with `ApprovalTimeout`.
+
 ## Manifest
 
 `s3://flake-bot/manifest.json` on RGW (`https://rgw.home.garvey.sh/flake-bot/manifest.json`,

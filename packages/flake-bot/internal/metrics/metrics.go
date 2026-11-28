@@ -47,7 +47,11 @@ type Source func(ctx context.Context, workflow string) (State, error)
 // is exported for a workflow with no run yet (a plain gauge would say 1970).
 type Collector struct {
 	lastSuccess, lastClose, failed, failedTargets *prometheus.GaugeVec
+	awaiting                                      prometheus.Gauge
 }
+
+// AwaitingSource counts the UpdateRuns waiting for the user's approval.
+type AwaitingSource func(ctx context.Context) (int, error)
 
 // New makes the gauges and registers them with reg.
 func New(reg prometheus.Registerer) *Collector {
@@ -68,8 +72,12 @@ func New(reg prometheus.Registerer) *Collector {
 			Name: "homelab_flake_bot_last_run_failed_targets",
 			Help: "Targets (hosts and checks) the newest closed run of the workflow could not build.",
 		}, []string{"workflow"}),
+		awaiting: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "homelab_flake_bot_awaiting_approval",
+			Help: "UpdateRuns waiting for the user to approve or reject commits besides the lock update.",
+		}),
 	}
-	reg.MustRegister(c.lastSuccess, c.lastClose, c.failed, c.failedTargets)
+	reg.MustRegister(c.lastSuccess, c.lastClose, c.failed, c.failedTargets, c.awaiting)
 	return c
 }
 
@@ -93,7 +101,7 @@ func (c *Collector) Set(workflow string, s State) {
 // Run refreshes the gauges from src every interval until ctx ends. On an
 // error it keeps a workflow's previous values: its last-success timestamp
 // then ages and alerts.
-func (c *Collector) Run(ctx context.Context, src Source, interval time.Duration) {
+func (c *Collector) Run(ctx context.Context, src Source, awaiting AwaitingSource, interval time.Duration) {
 	for {
 		for _, w := range Workflows {
 			s, err := src(ctx, w)
@@ -103,11 +111,44 @@ func (c *Collector) Run(ctx context.Context, src Source, interval time.Duration)
 			}
 			c.Set(w, s)
 		}
+		if n, err := awaiting(ctx); err != nil {
+			slog.Error("metrics: runs awaiting approval", "error", err)
+		} else {
+			c.awaiting.Set(float64(n))
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(interval):
 		}
+	}
+}
+
+// TemporalAwaiting asks each running UpdateRun whether it awaits approval.
+func TemporalAwaiting(tc client.Client, namespace string) AwaitingSource {
+	return func(ctx context.Context) (int, error) {
+		resp, err := tc.ListWorkflow(ctx, &workflowservice.ListWorkflowExecutionsRequest{
+			Namespace: namespace, PageSize: 20,
+			Query: "WorkflowType = 'UpdateRun' AND ExecutionStatus = 'Running'",
+		})
+		if err != nil {
+			return 0, err
+		}
+		n := 0
+		for _, e := range resp.Executions {
+			v, err := tc.QueryWorkflow(ctx, e.Execution.WorkflowId, e.Execution.RunId, bot.QueryStatus)
+			if err != nil {
+				return 0, err
+			}
+			var s bot.Status
+			if err := v.Get(&s); err != nil {
+				return 0, err
+			}
+			if s.AwaitingApproval {
+				n++
+			}
+		}
+		return n, nil
 	}
 }
 

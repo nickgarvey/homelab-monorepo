@@ -22,6 +22,9 @@ func TestCollector(t *testing.T) {
 	c.Set("DevBuild", State{})
 
 	require.NoError(t, testutil.GatherAndCompare(reg, strings.NewReader(`
+# HELP homelab_flake_bot_awaiting_approval UpdateRuns waiting for the user to approve or reject commits besides the lock update.
+# TYPE homelab_flake_bot_awaiting_approval gauge
+homelab_flake_bot_awaiting_approval 0
 # HELP homelab_flake_bot_last_run_failed 1 if the newest closed run of the workflow failed, labelled with why.
 # TYPE homelab_flake_bot_last_run_failed gauge
 homelab_flake_bot_last_run_failed{reason="BuildFailed",workflow="UpdateRun"} 1

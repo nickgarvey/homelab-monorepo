@@ -163,7 +163,7 @@ func run(c *config) error {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	col := metrics.New(reg)
-	go col.Run(ctx, metrics.TemporalSource(tc, c.temporal.Namespace), c.metricsInterval)
+	go col.Run(ctx, metrics.TemporalSource(tc, c.temporal.Namespace), metrics.TemporalAwaiting(tc, c.temporal.Namespace), c.metricsInterval)
 	go func() {
 		mux := http.NewServeMux()
 		mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
