@@ -239,10 +239,17 @@ in
       users.users.fixer = { isNormalUser = true; home = "/work"; createHome = true; };
 
       # The host's store, valid here too, before the daemon starts.
+      # An early unit (no default dependencies): ordered before the daemon's
+      # socket, it may not also wait for basic.target, which comes after
+      # sockets.target.
       systemd.services.flake-fixer-load-db = {
-        wantedBy = [ "multi-user.target" ];
-        before = [ "nix-daemon.service" "nix-daemon.socket" ];
-        unitConfig.RequiresMountsFor = "/job/in";
+        wantedBy = [ "sockets.target" ];
+        before = [ "nix-daemon.service" "nix-daemon.socket" "sockets.target" "shutdown.target" ];
+        conflicts = [ "shutdown.target" ];
+        unitConfig = {
+          DefaultDependencies = false;
+          RequiresMountsFor = "/job/in";
+        };
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
