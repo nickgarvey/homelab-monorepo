@@ -1,0 +1,171 @@
+# Umbriel compositor config, installed as ~/.config/umbriel/config.toml by
+# modules/home/ngarvey.nix. Each host's [output."..."] tables
+# (homelab.umbriel.outputs) are appended at build time, and the result must
+# pass `umbriel config validate`, so a bad config fails the build.
+# Umbriel reloads this file when a deploy replaces it.
+#
+# Reference: https://docs.noctalia.dev/umbriel/ and `umbriel config schema`.
+#
+# The binds below are Hyper (Ctrl+Alt+Shift+Super) and Meh (Ctrl+Alt+Shift)
+# chords, which kanata's home-row layer produces (modules/desktop/kanata-linux.cfg).
+
+[general]
+# noctalia is not listed: it runs as noctalia.service, bound to
+# graphical-session.target (modules/desktop/umbriel.nix).
+autostart = ["helium"]
+xwayland = true
+
+[input.keyboard]
+numlock_toggle = true
+
+[input.touchpad]
+tap = true
+natural_scroll = true
+
+[layout]
+mode = "scrolling"
+gap = 16
+extent_presets = [0.333, 0.5, 0.667]
+
+[layout.scrolling]
+default_extent_fraction = 0.5
+center_focused = "never"
+
+[appearance]
+border_width = 4
+
+[colors.border]
+focused = "#7FC8FFFF"
+unfocused = "#505050FF"
+
+[appearance.blur]
+radius = 3
+
+# ==============================================================================
+# Window rules
+
+[[window_rule]]
+match.app_id = "^dev.noctalia.Noctalia$"
+default_floating = true
+default_floating_size_px = { width = 1020, height = 900 }
+
+[[window_rule]]
+match.app_id = "^dev.noctalia.UmbrielSharePicker$"
+default_floating = true
+default_floating_size_px = { width = 800, height = 600 }
+
+[[window_rule]]
+match.title = "^(Picture-in-Picture|Picture in picture)$"
+default_floating = true
+
+# Video windows get VRR on outputs whose policy allows it (talos's monitor
+# uses vrr = "fullscreen"; mpv asks for it whenever it is focused).
+[[window_rule]]
+match.app_id = "^mpv$"
+vrr = "always"
+
+# ITGmania is played on the TV, so open it there, fullscreen. If that output
+# is not connected the rule falls back to the focused one, so this is inert on
+# the laptop alone. The dance pad needs the big screen.
+[[window_rule]]
+match.app_id = "^ITGmania$"
+default_output = "LG Electronics LG TV SSCR2 0x01010101"
+default_fullscreen = true
+
+# ==============================================================================
+# Layer rules: blur noctalia's surfaces.
+
+[[layer_rule]]
+match.namespace = "^noctalia-(bar-[^\"]+|notification|dock|panel|attached-panel|osd|desktop-widget-[^\"]*)$"
+blur = true
+blur_ignore_alpha = 0.5
+blur_popups = true
+
+[[layer_rule]]
+match.namespace = "^noctalia-(notification|dock|panel|attached-panel|osd)$"
+blur_optimized = false
+
+# ==============================================================================
+# Keybinds. Defining this table replaces Umbriel's built-in bind set.
+
+[keybinds]
+
+# Applications and session
+"Ctrl+Alt+Shift+Super+T" = { action = "spawn ghostty", repeat = false }
+"Ctrl+Alt+Shift+Super+B" = { action = "spawn helium", repeat = false }
+"Ctrl+Alt+Shift+Super+D" = { action = "spawn noctalia msg panel-toggle launcher", repeat = false }
+"Ctrl+Alt+Shift+Super+Q" = { action = "window-close", repeat = false }
+"Ctrl+Alt+Shift+Super+Slash" = { action = "cheatsheet-toggle", repeat = false }
+"Ctrl+Alt+Shift+Super+O" = { action = "overview-toggle", repeat = false }
+"Ctrl+Alt+Shift+Super+P" = { action = "dpms-off", repeat = false }
+# Clipboard history (noctalia's own; kept off Ctrl+Shift+C so that still
+# reaches apps such as ghostty).
+"Mod+V" = { action = "spawn noctalia msg panel-toggle clipboard", repeat = false }
+# Escape hatch for apps that inhibit compositor shortcuts (remote desktop, KVM).
+"Mod+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true, repeat = false }
+
+# Media, volume and brightness keys, routed through noctalia so its OSDs show.
+"XF86AudioRaiseVolume" = { action = "spawn noctalia msg volume-up", allow_when_locked = true }
+"XF86AudioLowerVolume" = { action = "spawn noctalia msg volume-down", allow_when_locked = true }
+"XF86AudioMute" = { action = "spawn noctalia msg volume-mute", allow_when_locked = true, repeat = false }
+"XF86AudioMicMute" = { action = "spawn noctalia msg mic-mute", allow_when_locked = true, repeat = false }
+"XF86AudioPlay" = { action = "spawn noctalia msg media toggle", allow_when_locked = true, repeat = false }
+"XF86AudioStop" = { action = "spawn noctalia msg media stop", allow_when_locked = true, repeat = false }
+"XF86AudioPrev" = { action = "spawn noctalia msg media previous", allow_when_locked = true }
+"XF86AudioNext" = { action = "spawn noctalia msg media next", allow_when_locked = true }
+"XF86MonBrightnessUp" = { action = "spawn noctalia msg brightness-up", allow_when_locked = true }
+"XF86MonBrightnessDown" = { action = "spawn noctalia msg brightness-down", allow_when_locked = true }
+
+# Screenshots (noctalia; saved per [shell.screenshot] in its config).
+"Print" = { action = "spawn noctalia msg screenshot-region", repeat = false }
+"Ctrl+Print" = { action = "spawn noctalia msg screenshot-fullscreen", repeat = false }
+"Alt+Print" = { action = "spawn noctalia msg screenshot-window", repeat = false }
+"Ctrl+Alt+Shift+Super+S" = { action = "spawn noctalia msg screenshot-region", repeat = false }
+"Ctrl+Alt+Shift+S" = { action = "spawn noctalia msg screenshot-window", repeat = false }
+
+# Hyper moves focus.
+"Ctrl+Alt+Shift+Super+H" = "window-focus-left"
+"Ctrl+Alt+Shift+Super+J" = "window-focus-down"
+"Ctrl+Alt+Shift+Super+K" = "window-focus-up"
+"Ctrl+Alt+Shift+Super+L" = "window-focus-right"
+"Ctrl+Alt+Shift+Super+U" = "workspace-next"
+"Ctrl+Alt+Shift+Super+I" = "workspace-previous"
+
+# Meh reorders and moves windows.
+"Ctrl+Alt+Shift+H" = "column-move-left"
+"Ctrl+Alt+Shift+J" = "window-move-down"
+"Ctrl+Alt+Shift+K" = "window-move-up"
+"Ctrl+Alt+Shift+L" = "column-move-right"
+"Ctrl+Alt+Shift+U" = "column-move-to-workspace-next"
+"Ctrl+Alt+Shift+I" = "column-move-to-workspace-previous"
+
+# Workspaces by index.
+"Ctrl+Alt+Shift+Super+1" = "workspace-switch 1"
+"Ctrl+Alt+Shift+Super+2" = "workspace-switch 2"
+"Ctrl+Alt+Shift+Super+3" = "workspace-switch 3"
+"Ctrl+Alt+Shift+Super+4" = "workspace-switch 4"
+"Ctrl+Alt+Shift+Super+5" = "workspace-switch 5"
+"Ctrl+Alt+Shift+Super+6" = "workspace-switch 6"
+"Ctrl+Alt+Shift+Super+7" = "workspace-switch 7"
+"Ctrl+Alt+Shift+Super+8" = "workspace-switch 8"
+"Ctrl+Alt+Shift+Super+9" = "workspace-switch 9"
+"Ctrl+Alt+Shift+1" = "column-move-to-workspace 1"
+"Ctrl+Alt+Shift+2" = "column-move-to-workspace 2"
+"Ctrl+Alt+Shift+3" = "column-move-to-workspace 3"
+"Ctrl+Alt+Shift+4" = "column-move-to-workspace 4"
+"Ctrl+Alt+Shift+5" = "column-move-to-workspace 5"
+"Ctrl+Alt+Shift+6" = "column-move-to-workspace 6"
+"Ctrl+Alt+Shift+7" = "column-move-to-workspace 7"
+"Ctrl+Alt+Shift+8" = "column-move-to-workspace 8"
+"Ctrl+Alt+Shift+9" = "column-move-to-workspace 9"
+
+# Sizing and window state.
+"Ctrl+Alt+Shift+Super+R" = "window-cycle-primary-extent"
+"Ctrl+Alt+Shift+Super+F" = { action = "window-toggle-maximize", repeat = false }
+"Ctrl+Alt+Shift+Super+M" = { action = "window-toggle-maximize-to-edges", repeat = false }
+"Ctrl+Alt+Shift+F" = { action = "window-toggle-fullscreen", repeat = false }
+"Ctrl+Alt+Shift+Super+C" = "column-center"
+"Mod+Shift+Minus" = "window-modify-secondary-extent -0.1"
+"Mod+Shift+Equal" = "window-modify-secondary-extent +0.1"
+"Ctrl+Alt+Shift+Super+Y" = { action = "window-toggle-floating", repeat = false }
+"Ctrl+Alt+Shift+Y" = { action = "window-focus-switch-floating", repeat = false }

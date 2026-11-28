@@ -10,48 +10,14 @@ let
   codex = inputs.codex-cli-nix.packages.${pkgs.stdenv.hostPlatform.system}.default;
   agent-issue-tracker = pkgs.callPackage ../../packages/agent-issue-tracker { };
 
-  # Waybar kanata button (modules/home/dotfiles/waybar/config.jsonc, custom/kanata). The
-  # status script prints the button state, greyed out ("nohomerow") while Right Ctrl has
-  # switched kanata to the layer without home-row mods. Kanata logs each layer change as a
-  # "(deflayer <name>" journal line; with none since the service started, it is on its
-  # first layer, qwerty-homerow (modules/desktop/kanata-linux.cfg). The restart script marks the button
-  # "restarting" (yellow) and pokes waybar via SIGRTMIN+8 (the module's
-  # "signal": 8) so the colour changes immediately rather than on the next poll.
-  kanataRestartMarker = ''"''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kanata-restarting"'';
-  kanata-waybar-status = pkgs.writeShellApplication {
-    name = "kanata-waybar-status";
-    runtimeInputs = [ pkgs.systemd pkgs.coreutils ];
-    text = ''
-      state=$(systemctl is-active kanata-keyboard.service || true)
-      if [ -e ${kanataRestartMarker} ] || [[ $state =~ ^(activating|deactivating|reloading)$ ]]; then
-        class=restarting tooltip="kanata restarting…"
-      elif [ "$state" = active ]; then
-        layer=$(journalctl -u kanata-keyboard.service -I -g '^\(deflayer ' -n 1 -o cat -q || true)
-        if [ "$layer" = "(deflayer qwerty-nohomerow" ]; then
-          class=nohomerow tooltip="home row mods OFF (Right Ctrl toggles; click to restart kanata)"
-        else
-          class=active tooltip="home row mods on (click to restart kanata)"
-        fi
-      else
-        class=failed tooltip="kanata $state (click to restart)"
-      fi
-      printf '{"text": "⌨", "class": "%s", "tooltip": "%s"}\n' "$class" "$tooltip"
-    '';
-  };
+  # Restart kanata and wait (up to 10s) for it to come back up. Run it from a terminal;
+  # sudo -n relies on the passwordless sudo the workstation users have.
   kanata-restart = pkgs.writeShellApplication {
     name = "kanata-restart";
-    runtimeInputs = [ pkgs.systemd pkgs.procps pkgs.coreutils ];
+    runtimeInputs = [ pkgs.systemd pkgs.coreutils ];
     text = ''
-      marker=${kanataRestartMarker}
-      refresh() { pkill -RTMIN+8 waybar || true; }
-      trap 'rm -f "$marker"; refresh' EXIT
-      touch "$marker"
-      refresh
       /run/wrappers/bin/sudo -n ${pkgs.systemd}/bin/systemctl restart kanata-keyboard.service
-      # Wait for kanata to come back up (up to 10s), and keep the button
-      # yellow for at least a second so a fast restart is still visible.
-      sleep 1
-      for _ in $(seq 18); do
+      for _ in $(seq 20); do
         systemctl is-active --quiet kanata-keyboard.service && break
         sleep 0.5
       done
@@ -225,7 +191,7 @@ in
     };
   };
 
-  environment.systemPackages = [ kanata-waybar-status kanata-restart ];
+  environment.systemPackages = [ kanata-restart ];
 
   systemd.services.kanata-keyboard.serviceConfig = {
     Restart = "on-failure";

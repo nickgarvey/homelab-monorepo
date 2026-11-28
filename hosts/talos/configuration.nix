@@ -4,7 +4,7 @@
   imports = [
     ./hardware-configuration.nix
     ../../modules/desktop/common-workstation.nix
-    ../../modules/desktop/niri.nix
+    ../../modules/desktop/umbriel.nix
     ../../modules/desktop/openscad.nix
     ../../modules/desktop/openbao-ssh-cert.nix
     ../../modules/llms/thinkrail.nix
@@ -47,7 +47,7 @@
   # the NixOS module wires CDI only, it installs no nvidia OCI runtime.
   hardware.nvidia-container-toolkit.enable = true;
 
-  # The RTX 5090 drives the display. xserver itself stays off (niri is a
+  # The RTX 5090 drives the display. xserver itself stays off (Umbriel is a
   # Wayland compositor) — this only selects the DRM driver.
   services.xserver.videoDrivers = [ "nvidia" ];
 
@@ -61,13 +61,13 @@
   # ~/local-drive on CephFS (modules/services/cephfs-mount.nix).
   homelab.cephfs.enable = true;
 
-  homelab.niri.outputs = ''
-    output "ASUSTek COMPUTER INC XG27UQDMS W3LMAV000673" {
-        mode "3840x2160@240.000"
-        scale 1.5
-        position x=0 y=0
-        variable-refresh-rate
-    }
+  homelab.umbriel.outputs = ''
+    [output."ASUSTek COMPUTER INC XG27UQDMS W3LMAV000673"]
+    mode = "3840x2160@240"
+    scale = 1.5
+    position = [0, 0]
+    # VRR while a window is fullscreen, or whenever a window rule asks for it.
+    vrr = "fullscreen"
   '';
 
   # talos builds every host's closure, some from source (ceph, vector). With

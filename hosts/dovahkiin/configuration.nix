@@ -4,7 +4,7 @@
   imports = [
     ./hardware-configuration.nix
     ../../modules/desktop/common-workstation.nix
-    ../../modules/desktop/niri.nix
+    ../../modules/desktop/umbriel.nix
     ../../modules/networking/network-manager.nix
     ../../modules/desktop/upower-overlay.nix
   ];
@@ -27,18 +27,14 @@
   # Framework 13 internal panel (13.5" 2880x1920). Pin scale 2.0.
   # The LG TV defaults to its EDID-preferred 3840x2160@60; pin 120 explicitly,
   # which is the highest mode it offers. It reports no VRR support.
-  homelab.niri.outputs = ''
-    output "eDP-1" {
-        scale 2.0
-    }
+  homelab.umbriel.outputs = ''
+    [output.eDP-1]
+    scale = 2.0
 
-    output "LG Electronics LG TV SSCR2 0x01010101" {
-        mode "3840x2160@120.000"
-        scale 1.0
-    }
+    [output."LG Electronics LG TV SSCR2 0x01010101"]
+    mode = "3840x2160@120"
+    scale = 1.0
   '';
-
-  homelab.niri.hasBattery = true;
 
   services.fwupd.enable = true;
 

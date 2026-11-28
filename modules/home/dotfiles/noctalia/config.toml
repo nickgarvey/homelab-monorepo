@@ -1,0 +1,39 @@
+# noctalia shell config, installed as ~/.config/noctalia/config.toml by
+# modules/home/ngarvey.nix and checked with `noctalia config validate` at build
+# time. noctalia reloads it when a deploy replaces the file.
+#
+# Only settings that differ from noctalia's defaults are here; see them all
+# with `noctalia config export full`. Changes made in the settings UI go to
+# ~/.local/state/noctalia/settings.toml, which overrides this file. Copy any
+# you want to keep into this file, then delete that one.
+#
+# Reference: https://docs.noctalia.dev/noctalia/configuration/
+
+[shell]
+# The config lives in the repo, so skip the first-run wizard.
+setup_wizard_enabled = false
+
+[shell.screenshot]
+directory = "~/Pictures/Screenshots"
+filename_pattern = "Screenshot from %Y-%m-%d %H-%M-%S"
+append_mode_suffix = false
+
+[theme]
+mode = "dark"
+
+[bar.default]
+start = ["launcher", "workspaces", "active_window"]
+center = ["clock"]
+end = [
+    "media",
+    "tray",
+    "notifications",
+    "clipboard",
+    "network",
+    "bluetooth",
+    "volume",
+    "brightness",
+    "battery",
+    "control-center",
+    "session",
+]

@@ -1,0 +1,70 @@
+# The Umbriel Wayland compositor session, with the noctalia shell (bar, launcher, notifications, clipboard history).
+
+{ config, lib, pkgs, ... }:
+
+{
+  options.homelab.umbriel.outputs = lib.mkOption {
+    type = lib.types.lines;
+    default = "";
+    description = ''
+      Host-specific Umbriel `[output."..."]` tables in TOML, appended to the
+      shared modules/home/dotfiles/umbriel/config.toml at build time, so each
+      workstation pins its own monitor mode and scale. Name outputs by
+      connector (`eDP-1`) or by the "<make> <model> <serial>" identity that
+      `umbriel outputs` prints.
+    '';
+  };
+
+  config = {
+    # Umbriel brings its session units (start-umbriel -> umbriel.service ->
+    # umbriel-session.target -> graphical-session.target), its portal, and
+    # XWayland (the package puts Xwayland on its PATH).
+    programs.umbriel.enable = true;
+
+    # noctalia runs as a user service bound to graphical-session.target, so
+    # systemd restarts it if it crashes. recommendedServices stays off:
+    # NetworkManager comes from modules/networking/network-manager.nix, and
+    # bluetooth is enabled per host.
+    programs.noctalia = {
+      enable = true;
+      systemd.enable = true;
+    };
+
+    # Battery and charging state for noctalia's battery widget.
+    services.upower.enable = true;
+
+    # Secret Service for helium's saved passwords and noctalia's clipboard
+    # history key (storage.key_source = "secret-service").
+    services.gnome.gnome-keyring.enable = true;
+
+    environment.systemPackages = with pkgs; [
+      pavucontrol         # PulseAudio volume/mixer GUI
+      gnome-themes-extra  # provides the Adwaita-dark GTK theme (dark mode)
+    ];
+
+    # Dark mode. Chromium-based apps (helium) and libadwaita/GTK4 read the
+    # color-scheme preference via the XDG portal (xdg-desktop-portal-gtk's
+    # Settings interface), which is backed by this dconf key; gtk-theme +
+    # GTK_THEME cover older GTK3 apps.
+    programs.dconf = {
+      enable = true;
+      profiles.user.databases = [{
+        settings."org/gnome/desktop/interface" = {
+          color-scheme = "prefer-dark";
+          gtk-theme = "Adwaita-dark";
+        };
+      }];
+    };
+    environment.sessionVariables.GTK_THEME = "Adwaita:dark";
+
+    # greetd + tuigreet: a minimal text login on the monitor that launches
+    # Umbriel. Only one DM can own seat0.
+    services.greetd = {
+      enable = true;
+      settings.default_session = {
+        command = "${pkgs.tuigreet}/bin/tuigreet --time --remember --cmd start-umbriel";
+        user = "greeter";
+      };
+    };
+  };
+}

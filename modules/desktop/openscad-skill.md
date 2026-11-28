@@ -66,16 +66,16 @@ setsid -f orca-slicer "$(realpath <name>.3mf)" >/dev/null 2>&1 </dev/null
 ```
 
 Pass an absolute path: OrcaSlicer changes its working directory at startup, so a
-relative path fails with "Unable to open the file". After a few seconds, `niri msg
+relative path fails with "Unable to open the file". After a few seconds, `umbriel
 windows` should list a window titled `<name> - OrcaSlicer`. A title of `Untitled -
 OrcaSlicer` means the load failed; the reason is in the newest file under
 `~/.config/OrcaSlicer/log/`.
 
 Keep one OrcaSlicer window per part. Once the new one has loaded, close the window
-that holds the previous iteration, by its id from `niri msg windows`:
+that holds the previous iteration, by its id from `umbriel windows`:
 
 ```sh
-niri msg action close-window --id <id>
+umbriel msg window-close <id>
 ```
 
 Close only windows this session opened. Do not look for the process instead: `pgrep -x
