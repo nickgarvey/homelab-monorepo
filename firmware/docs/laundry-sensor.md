@@ -1,3 +1,8 @@
+
+The defaults come from a recorded wash (board in the printed tray, stuck to the washer): idle
+15-25 mg, gentlest phase 50-90 mg, longest pause inside the wash about 1.5 minutes. To record
+another, flash `.#laundry-sensor-diag`, which streams every sample to the console as
+`A,<ms>,<x>,<y>,<z>` (mg) plus `B,<ms>,<n>,<peak>,<active>,<running>` per batch.
 # Laundry Sensor
 
 Battery-powered washer sensor on the board in `hardware/laundry-sensor/`: reports Running or
@@ -77,9 +82,9 @@ data for tuning the thresholds against a real wash.
 
 | Setting | Default |
 |---|---|
-| `CONFIG_VIBRATION_THRESHOLD_MG` | 90 |
+| `CONFIG_VIBRATION_THRESHOLD_MG` | 45 |
 | `CONFIG_BUCKET_THRESHOLD` | 15 (of 120 s) |
-| `CONFIG_STOP_DELAY_MIN` | 10 |
+| `CONFIG_STOP_DELAY_MIN` | 5 |
 | `CONFIG_ENV_REPORT_INTERVAL_MIN` | 15 |
 
 ## Matter

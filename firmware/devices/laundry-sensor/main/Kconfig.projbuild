@@ -29,11 +29,12 @@ menu "Laundry Sensor"
 
     config VIBRATION_THRESHOLD_MG
         int "Vibration threshold (mg)"
-        default 90
+        default 45
         help
             A batch of samples counts as vibrating if any sample is at least this far from
             the batch mean. Also the accelerometer's wake-up threshold (rounded up to a
-            multiple of 31.25 mg).
+            multiple of 31.25 mg). Measured on the tray mount: idle 15-25 mg, the gentlest
+            wash phase (fill/soak) 50-90 mg.
 
     config BUCKET_THRESHOLD
         int "Vibrating seconds in the last 120 for Running"
@@ -41,9 +42,10 @@ menu "Laundry Sensor"
 
     config STOP_DELAY_MIN
         int "Minutes below the Running threshold before Stopped"
-        default 10
+        default 5
         help
-            Long enough to ride out fill and soak pauses without a false "done".
+            Long enough to ride out pauses inside a wash without a false "done". The
+            longest measured pause was about 1.5 minutes.
 
     config ENV_REPORT_INTERVAL_MIN
         int "Minutes between temperature, humidity and battery reports"
