@@ -1,6 +1,7 @@
-# journalator: reads the WoW addon Journalator's SavedVariables (its
-# compressed log archives and per-item statistics) and prints them as JSON
-# lines or a summary. Imported by packages/outputs.nix.
+# journalator: reads WoW addons' SavedVariables (Journalator's compressed log
+# archives and per-item statistics, Auctionator's price scans, posting history
+# and vendor prices) and prints them as JSON lines or a summary. Imported by
+# packages/outputs.nix.
 { nixpkgs, system }:
 let
   pkgs = import nixpkgs { inherit system; };

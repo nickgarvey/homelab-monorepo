@@ -1,6 +1,7 @@
-// journalator reads the SavedVariables of the WoW addon Journalator: the
-// compressed log archives in Journalator.lua and the per-item totals in
-// Journalator_Statistics.lua.
+// journalator reads WoW addons' SavedVariables: Journalator's compressed log
+// archives (Journalator.lua) and per-item totals
+// (Journalator_Statistics.lua), and Auctionator's price scans, posting
+// history and vendor prices (Auctionator.lua, see auctionator.go).
 package main
 
 import (
@@ -26,6 +27,9 @@ Commands:
   summary  entries per section with their time range, and auction house totals
   raw      each decoded archive record as one JSON line, untouched
   stats    Journalator_Statistics.lua, one JSON line per item and realm
+  auctionator COMMAND
+           Auctionator.lua: price scans, posting history and vendor prices;
+           see journalator auctionator --help
 
 path is a SavedVariables file, a SavedVariables directory, or a WoW
 directory to search under WTF/Account/*/SavedVariables. Without one,
@@ -57,6 +61,11 @@ func run(args []string, stdout io.Writer) error {
 		return nil
 	}
 	cmd, args := args[0], args[1:]
+	if cmd == "auctionator" {
+		w := bufio.NewWriter(stdout)
+		defer w.Flush()
+		return runAuctionator(args, w, time.Now())
+	}
 	opts, err := parseFlags(cmd, args, time.Now())
 	if err != nil {
 		return err
@@ -99,16 +108,9 @@ func parseFlags(cmd string, args []string, now time.Time) (options, error) {
 	fs.SetOutput(io.Discard)
 	section := fs.String("section", "", "")
 	since := fs.String("since", "", "")
-	var rest []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return opts, fmt.Errorf("%v\n\n%s", err, usage)
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		rest = append(rest, fs.Arg(0))
-		args = fs.Args()[1:]
+	rest, err := parseInterspersed(fs, args)
+	if err != nil {
+		return opts, fmt.Errorf("%v\n\n%s", err, usage)
 	}
 	if len(rest) > 1 {
 		return opts, fmt.Errorf("one path at most, got %q", rest)

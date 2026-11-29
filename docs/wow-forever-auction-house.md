@@ -95,12 +95,54 @@ price goes ahead of you.
 | Our collector: the WoW Forever MCP's auction tools, plus DuckDB over `s3://wow-ah` | Every listing of every snapshot with its `auction_id`, so partial fills, disappearances and stack depth | Starts 2026-11-29 04:26 UTC |
 | The forever-ah MCP (forever-ah.com) | 14-day hourly or daily lowest and median per house (`us-110`, `us-116`, …); `sold_per_day_estimate`; 14-day `market_value`; lowest price on every house | Its sales estimate probably counts cancellations as sales |
 | Game data: the WoW Forever MCP's game tools, plus DuckDB over `s3://wow-gamedata` | What items are for: recipes, quests, drops, vendors (see "Game data") | forever-db has no reagents; vendor prices are rare |
+| The user's Auctionator scans: `journalator auctionator`, on talos | Per item, the minimum price and units available at the user's last in-game scan, and the low and high minimum for each day of the last few weeks | Only the house the user scanned, which the file does not record; saved only after /reload or logout |
 
 Use ours for everything: what is listed now, listing-level behaviour,
 whether a price gap is normal or a spike (the hourly floor over the days we
 have), and demand (`item_demand`'s units gone). Use forever-ah only when a
 question needs history from before our collector started, and ask the user
 first. Where our data covers too short a window to judge, say so.
+
+### The user's Auctionator scans
+
+The Auctionator addon scans the auction house in game when the user asks it
+to, and keeps the results in its SavedVariables, `Auctionator.lua`, on talos.
+`journalator auctionator` (`nix run .#journalator -- auctionator --help`)
+reads it:
+
+- `scan-info`: when the file was saved, and per realm the number of items
+  and the newest scan day, with how many items were seen that day;
+- `prices [--items 10560,9061] [--day latest|today|N|DATE]`: per item, the
+  minimum unit price at the last scan that saw it, and the chosen day's units
+  available and low and high minimum;
+- `history ITEM`: the same, per day, for one item;
+- `posts` and `vendor`: the user's posting history and Auctionator's vendor
+  price cache.
+
+What a scan is:
+
+- It is current to the minute it ran, where our collector is up to an hour
+  old (Blizzard publishes about hourly).
+- It holds only the cheapest unit price and the total units of each item,
+  not the listings. A day's low and high are the lowest and highest of the
+  minimums that day's scans saw, not a price range of the listings.
+- It covers one house: the one the user stood at. The database is keyed by
+  ruleset and the character's faction (`PvP Alliance`), not by house, so a
+  scan at Blackwater (116) by an Alliance character lands in the same table
+  as one at the Alliance house (110). Ask the user where they scanned.
+- WoW writes SavedVariables only on /reload or logout. Until then the file
+  holds the previous save; `scan-info` shows when it was saved.
+- Scan day N is the date 2020-01-01 + N days in the game client's time zone.
+  Auctionator fixes the day when it loads, so a scan made after midnight
+  without a /reload is filed under the day before.
+- Gear with a random suffix is kept under `gr:<id>:<suffix>` as well as under
+  the plain item id; `--items <id>` matches both.
+
+The two complement each other. A fresh scan is the price to buy at right
+now, on the house the user is at, so use it for buy-side prices just before
+a purchase. Our collector covers every house every hour, with each listing,
+so use it for the other house, for history and depth, and for demand.
+
 
 For bulk work, copy the bucket locally. Skip `raw/`, which is most of the
 size.
