@@ -1,0 +1,46 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: wow-gamedata-alerts
+  namespace: prometheus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+    prometheus: prometheus
+spec:
+  groups:
+    - name: wow-gamedata
+      rules:
+        # wow-gamedata (packages/wow-gamedata) checks forever-db's "latest"
+        # release every 15 minutes: a HEAD on github.com, plus the GitHub API
+        # when the asset moves and every 6 hours.
+        - alert: WowGamedataCheckFailing
+          expr: time() - max(wowgd_last_check_success_seconds) > 3600 or absent(wowgd_last_check_success_seconds)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "wow-gamedata has not checked forever-db's release without error for over an hour"
+            description: "status.json in the wow-gamedata bucket has last_error. Look at `kubectl -n wow-gamedata logs deploy/wow-gamedata`: a 404 on the HEAD for longer than a few minutes means forever-db's release moved or was renamed; 403s from the API mean the 60-an-hour unauthenticated limit, shared by everything behind the NAT64, ran out (wowgd_github_ratelimit_remaining); errors writing to RGW mean the bucket or its role. With no metrics at all, Prometheus cannot scrape it."
+
+        # The gate refuses a release whose meta.build is older, that does
+        # not decode, or loses more than 10% of any table's entries. The
+        # previous version keeps being served.
+        - alert: WowGamedataReleaseRejected
+          expr: max(wowgd_gate_rejected) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "wow-gamedata refused forever-db's newest release and is serving an older one"
+            description: "status.json in the wow-gamedata bucket has rejected.reason and the version; the release is kept under raw/<version>/ for a look. A table that forever-db shrank on purpose will be refused by every later release too, until the gate or the current version changes. wowgd_gate_failures_total counts every refusal."
+
+        # forever-db publishes only when its data changed, usually once or
+        # several times a day.
+        - alert: WowGamedataVersionOld
+          expr: time() - max(wowgd_current_version_published_seconds) > 7 * 86400
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "The game data wow-gamedata serves was published {{ $value | humanizeDuration }} ago"
+            description: "Either forever-db has stopped publishing (check https://github.com/foreverfraddons/forever-db/releases) or wow-gamedata is not taking new releases (WowGamedataCheckFailing, WowGamedataReleaseRejected, status.json in the bucket)."
