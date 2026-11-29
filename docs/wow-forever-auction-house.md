@@ -264,24 +264,60 @@ class); `game_search` and `game_item` are forever-db's.
 
 ## Arbitrage method
 
-1. **Find gaps.** In our latest snapshot, take each item's lowest unit price
-   on both houses. The net gain is the destination price × (1 − cut) minus
-   the buy price.
-2. **Drop one-listing gaps.** Keep items with several listings at the
-   destination and some listings gone between snapshots.
-3. **Check the gap is normal.** Look at the destination's hourly floor in our
-   snapshots ([Hourly floor of chosen items](#hourly-floor-of-chosen-items))
-   and its units gone (`item_demand`). Drop gaps that exist only since a
-   reset, and compare prices taken at the same time of day and week (see
-   "Prices move through the day, but common goods have no weekly cycle"). If our data is too short to
-   tell, say so; use forever-ah's 14-day history only after asking.
-4. **Find who buys it.** Run `item_demand` on each survivor (uses, sources,
-   and units gone on both houses), and `game_item` for details such as the
-   required level and the vendors. Check whether the buyers are faction-only:
-   a quest or recipe for one faction keeps demand on that faction's house.
-5. **Check the deposit.** Multiply the vendor sell price by the destination's
-   deposit rate. Prefer items whose deposit is near zero, so they can be
-   relisted cheaply until they sell.
+This method chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit for
+110 → 116 on 2026-11-29. The user bought them on 110, listed them at the
+recommended 116 prices, and all three sold within hours. The same day, an
+earlier method priced Greater Magic Essence and Blue Power Crystal from the
+current asks right after a reset, and nothing sold (see "Markets get reset").
+The difference is in steps 2–4.
+
+1. **Screen with the query**
+   [Cross-house flips with real buys](#cross-house-flips-with-real-buys). It
+   applies steps 2–4 to every commodity at once. Gear and writs are auctions,
+   and a partial fill can't happen to a single item, so judge those by hand
+   with `item_demand` and the relist check in step 3.
+2. **Price the sale at the destination's lowest floor since it settled, not
+   at the current ask.** Take the minimum of the hourly floors over the hours
+   since any reset, and require the highest of them to be within about 35% of
+   that minimum. A price that jumped (Goblin Rocket Fuel went from 26s to
+   35.7s at 08:00) is priced from before the jump. An item that pays only at
+   the jumped price is dropped.
+3. **Count only real buys as demand.** A commodity partly bought between two
+   snapshots, with the same auction id and a smaller quantity, is a sale.
+   Listings that vanish whole may be cancels, expiries or one seller's
+   repricing. Require at least 3 partial fills, in at least 4 different hours.
+   For auctions, a listing last seen at MEDIUM time left has mostly expired,
+   and 5–8 listings vanishing while 5–8 appear at the same price in one hour
+   is a relist.
+4. **Price the buy by walking the source's listings** for the quantity
+   wanted, not from the single cheapest listing, and require at least 1.5s
+   net per unit at the sale price from step 2: price × (1 − cut) − buy.
+5. **Check the vendors.** If a vendor sells the item (`gd_vendors`; ignore
+   "Mister Graphed, Agent of the Black Market"), the AH price holds only
+   while the vendor is out of stock, especially if the vendor is in the
+   destination's town. Bronze Tube (8s at engineering vendors, one of them in
+   Booty Bay) and Dust of Deterioration (1s at poison vendors) were dropped
+   for this reason.
+6. **Size each buy to demand.** Buy no more than the destination's real buys
+   in a day, minus what is already listed ahead of you at the floor. First
+   Aid Kit had about 28 units bought on 116 in a day and 108 listed, so the
+   cap was about 20.
+7. **Find who buys it.** Run `item_demand` and `game_item` on the survivors.
+   Demand that only Horde has (Horde quests, Horde-only recipes) is a reason
+   an item stays dear on 116; demand that only Alliance has keeps it on 110.
+8. **Check the deposit, and choose the listing length.** Deposit = the vendor
+   sell price × the destination's rate. Where the 24h deposit is large
+   (Unstable Trigger: 30s on 116), list for 2h (2.5s) and repost; where it is
+   near zero, list for 24h.
+9. **Re-check just before buying.** Prices move within the hour. Have the
+   user scan the source house, `/reload`, and read the scan
+   (`journalator auctionator prices --items …`). Drop anything whose buy
+   price has risen past the limit, or whose cheap listings are gone (Orange
+   Dye went from 5.5s back to 10s within an hour on 2026-11-29). The
+   destination still comes from the collector, unless the user scans there.
+
+The listing rules that go with it are in "Which listing sells first": match
+the floor on commodities, and undercut slightly on auctions.
 
 ## Queries
 
@@ -300,6 +336,57 @@ JOIN items i ON i.item_id = b.item_id
 WHERE s.lo * 0.85 > b.lo AND s.n >= 3
 ORDER BY net DESC;
 ```
+
+### Cross-house flips with real buys
+
+Steps 2–4 of the [Arbitrage method](#arbitrage-method) for every commodity,
+buying on 110 and selling on 116. Set `since` to the first hour after the
+last reset, or to the start of the window you trust. To go the other way,
+swap the houses and use a 0.95 cut. The sale price is `min116` (the lowest
+settled floor). `buys` is partly bought units, with `fills` events in
+`hours` different hours. `buy` is the average unit price of the cheapest
+20 units on 110. `dep2h` is the 2h deposit on 116 in copper.
+
+```sql
+SET VARIABLE since = TIMESTAMPTZ '2026-11-29 08:00:00+00';
+CREATE TEMP TABLE c AS SELECT house, snapshot_time, auction_id, item_id, unit_price, quantity
+  FROM listings WHERE kind = 'commodities' AND house IN (110, 116);
+CREATE TEMP TABLE snaps AS
+  SELECT house, snapshot_time, lead(snapshot_time) OVER (PARTITION BY house ORDER BY snapshot_time) AS nxt
+  FROM (SELECT DISTINCT house, snapshot_time FROM c);
+-- real buys on 116: listings whose quantity went down between two snapshots
+CREATE TEMP TABLE buys AS
+  SELECT a.item_id, sum(a.quantity - b.quantity) AS buys, count(*) AS fills,
+         count(DISTINCT a.snapshot_time) AS hours
+  FROM c a JOIN snaps s ON s.house = a.house AND s.snapshot_time = a.snapshot_time AND s.nxt IS NOT NULL
+  JOIN c b ON b.house = a.house AND b.snapshot_time = s.nxt AND b.auction_id = a.auction_id
+  WHERE a.house = 116 AND b.quantity < a.quantity GROUP BY 1;
+-- 116 floors since the market settled
+CREATE TEMP TABLE sell AS
+  SELECT item_id, min(lo) AS min116, max(lo) AS max116, arg_max(lo, snapshot_time) AS now116
+  FROM (SELECT item_id, snapshot_time, min(unit_price) AS lo FROM c
+        WHERE house = 116 AND snapshot_time >= getvariable('since') GROUP BY ALL)
+  GROUP BY 1;
+-- buy cost on 110: walk the latest listings for 20 units
+CREATE TEMP TABLE buy AS
+  WITH l AS (SELECT item_id, unit_price, quantity,
+                    sum(quantity) OVER (PARTITION BY item_id ORDER BY unit_price ROWS UNBOUNDED PRECEDING) AS cum
+             FROM latest WHERE house = 110 AND kind = 'commodities')
+  SELECT item_id, sum(unit_price * least(quantity, greatest(0, 20 - (cum - quantity)))) / least(20, max(cum)) AS buy,
+         max(cum) AS avail
+  FROM l WHERE cum - quantity < 20 GROUP BY 1;
+SELECT i.name, item_id, round(b.buy) AS buy, s.min116, s.max116, s.now116,
+       round(s.min116 * 0.85 - b.buy) AS net, r.buys, r.fills, r.hours,
+       round(i.sell_price * 0.25) AS dep2h
+FROM sell s JOIN buy b USING (item_id) JOIN buys r USING (item_id) JOIN items i USING (item_id)
+WHERE s.max116 <= s.min116 * 1.35
+  AND s.min116 * 0.85 - b.buy >= 150
+  AND r.fills >= 3 AND r.hours >= 4
+ORDER BY (s.min116 * 0.85 - b.buy) * least(r.buys, 200) DESC;
+```
+
+Then apply steps 5–9 to the top rows by hand: the vendors, the size, who
+buys it, the deposit, and a fresh scan.
 
 ### Hourly floor of chosen items
 
