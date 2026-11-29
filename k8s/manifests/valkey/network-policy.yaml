@@ -1,0 +1,66 @@
+# Who may reach the Valkey node pods. The namespace is excluded from
+# manifests/cilium/pod-ingress-default-deny.yaml, whose allow-from-cluster
+# would otherwise widen this to every pod. Flows from the operator's docs
+# (docs/valkeycluster.md, "Network policies"): node to node on 6379 and the
+# cluster bus 16379, the operator on 6379, clients on 6379 (cluster clients
+# follow MOVED redirects to the node pods, so they need this even through
+# the Service), and talos by address for dev code.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: valkey-nodes
+  namespace: valkey
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "Valkey nodes: each other, the operator, named client namespaces and talos only"
+  endpointSelector:
+    matchLabels:
+      valkey.io/cluster: valkey
+      app.kubernetes.io/component: valkey-node
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: valkey
+            valkey.io/cluster: valkey
+            app.kubernetes.io/component: valkey-node
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+            - port: "16379"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: valkey-operator-system
+            app.kubernetes.io/name: valkey-operator
+            control-plane: controller-manager
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+    # Clients: the WoW auction collector (manifests/mcp-wow-ah).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-wow-ah
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+    # talos (modules/networking/lan-hosts.nix), for dev code using the
+    # cluster protocol: it follows MOVED redirects to the node pods' IPs,
+    # which a kubectl port-forward cannot carry. Clients still log in as
+    # their ACL user.
+    - fromCIDR:
+        - 2001:470:482f::5/128
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+    # kubelet probes, from the pod's own node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP

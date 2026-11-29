@@ -26,10 +26,11 @@ on top of a component (issuers, StorageClasses, policies) live in
 | spire | chart, `spire/chart.env`; see `manifests/spire/README.md` | 0.31.0 (SPIRE 1.16.0) | `kubectl apply -f vendor/spire/spire.yaml` |
 | secrets-store-csi-driver | chart, `secrets-store-csi-driver/chart.env`; mounts pod secrets from OpenBao (docs/openbao.md, "Pod secrets") | 1.6.2 | `kubectl apply -f vendor/secrets-store-csi-driver/secrets-store-csi-driver.yaml` |
 | openbao-csi-provider | chart (`openbao`, CSI provider only), `openbao-csi-provider/chart.env`, plus `kustomization.yaml` (no token-minting ClusterRole); apply after the driver | 0.30.8 (provider 2.0.3) | `kubectl apply -k vendor/openbao-csi-provider` |
+| valkey-operator | chart, `valkey-operator/chart.env`; see `manifests/valkey/README.md`. Upstream calls it not ready for production | 0.9.0 (operator v0.9.0) | `kubectl apply --server-side -f vendor/valkey-operator/valkey-operator.yaml` |
 
 Notes on the apply commands:
 
-- **prometheus-operator** and **cloudnative-pg** need `--server-side`: their CRDs
+- **prometheus-operator**, **cloudnative-pg** and **valkey-operator** need `--server-side`: their CRDs
   are too big for the `last-applied-configuration` annotation that client-side
   apply writes.
 - **plugin-barman-cloud** goes after cloudnative-pg and cert-manager (it creates

@@ -1,0 +1,16 @@
+# Values for the valkey-operator chart (version in chart.env), rendered by
+# scripts/render-chart.sh; see vendor/README.md.
+#
+# The operator is valkey-io/valkey-operator, whose README says it is "not
+# ready for production use" and its v1alpha1 API may change; accepted for
+# the Valkey in manifests/valkey/ (ait nix-kgIKT.9). Read the release notes
+# before every upgrade: CRDs go first, with --server-side.
+
+# The cluster services run on fus/ro/dah.
+nodeSelector:
+  kubernetes.io/os: linux
+  node-role.kubernetes.io/control-plane: "true"
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule

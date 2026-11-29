@@ -28,6 +28,8 @@
 # - mcp-anki: manifests/mcp-anki/network-policy.yaml (likewise)
 # - mcp-pages: manifests/mcp-pages/network-policy.yaml (likewise)
 # - mcp-diabetes: manifests/mcp-diabetes/network-policy.yaml (likewise)
+# - valkey: manifests/valkey/network-policy.yaml (Valkey nodes, reachable from
+#   named client namespaces only)
 #
 # Rollback: kubectl delete ciliumclusterwidenetworkpolicy pod-ingress-default-deny
 apiVersion: cilium.io/v2
@@ -48,6 +50,7 @@ spec:
           - mcp-anki
           - mcp-pages
           - mcp-diabetes
+          - valkey
       - key: k8s:openshell.ai/managed-by
         operator: DoesNotExist
   ingress:

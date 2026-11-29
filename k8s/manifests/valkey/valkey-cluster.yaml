@@ -1,0 +1,45 @@
+# The shared Valkey, run by the valkey-io operator (vendor/valkey-operator):
+# one shard, a primary and one replica, in cluster mode (clients use the
+# cluster protocol even with one shard). First user: the shared Battle.net
+# rate limiter (ait nix-kgIKT.10). A lost counter would reset that budget,
+# so data is persisted (RDB plus append-only file) on ceph-rbd.
+#
+# Each client is an ACL user with its password in the Secret valkey-users
+# (secrets/k8s/valkey/valkey-users.yaml), key = user name. The Valkey
+# `default` user is left undeclared, so the operator turns it off.
+apiVersion: valkey.io/v1alpha1
+kind: ValkeyCluster
+metadata:
+  name: valkey
+  namespace: valkey
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  shards: 1
+  replicasPerShard: 1
+  persistence:
+    size: 1Gi
+    storageClassName: ceph-rbd
+    reclaimPolicy: Retain
+  config:
+    appendonly: "yes"
+  # Nothing scrapes it yet; network-policy.yaml would need a rule for 9121.
+  exporter:
+    enabled: false
+  acl:
+    users:
+      # The WoW auction collector and its dev tools (packages/wow-ah):
+      # plain counters under the {bnet} hash tag (INCR, EXPIRE, MGET, TIME,
+      # MULTI/EXEC; no scripts).
+      - name: wow-ah
+        password:
+          secret:
+            name: valkey-users
+            keys: [wow-ah]
+        commands:
+          allow: ["@read", "@write", "@transaction", "@connection", "@fast",
+                  "cluster|slots", "cluster|shards", "cluster|nodes", "cluster|info",
+                  "readonly", "readwrite"]
+          deny: ["@admin", "@dangerous", "@scripting"]
+        keys:
+          readWrite: ["{bnet}*"]
