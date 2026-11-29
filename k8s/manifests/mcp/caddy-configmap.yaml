@@ -55,6 +55,7 @@ data:
       import module anki mcp-anki.mcp-anki.svc.cluster.local:8000
       import module pages mcp-pages.mcp-pages.svc.cluster.local:8000
       import module diabetes mcp-diabetes.mcp-diabetes.svc.cluster.local:8000
+      import module wow-ah mcp-wow-ah.mcp-wow-ah.svc.cluster.local:8000
 
       handle {
         respond 404

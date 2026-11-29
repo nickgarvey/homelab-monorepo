@@ -1,0 +1,124 @@
+# The WoW auction MCP server (packages/wow-ah, cmd/wow-ah-mcp): read-only
+# tools for Claude over what the collector saved in the RGW bucket wow-ah.
+# No state of its own (it caches parsed snapshots in memory).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-wow-ah
+  namespace: mcp-wow-ah
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcp-wow-ah
+  template:
+    metadata:
+      labels:
+        app: mcp-wow-ah
+        app.kubernetes.io/managed-by: ngarvey-homelab
+    spec:
+      serviceAccountName: mcp-wow-ah
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # A native sidecar keeping the JWT-SVID (spiffe-helper-configmap.yaml);
+        # its startup probe holds the server back until the file exists.
+        - name: spiffe-helper
+          image: ghcr.io/spiffe/spiffe-helper:0.11.0
+          restartPolicy: Always
+          args: ["-config", "/etc/spiffe-helper/helper.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: spiffe-workload-api
+              mountPath: /spiffe-workload-api
+              readOnly: true
+            - name: spiffe-helper-config
+              mountPath: /etc/spiffe-helper
+              readOnly: true
+            - name: rgw-token
+              mountPath: /run/rgw-token
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: 8081
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8081
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: mcp
+          # packages/wow-ah: the tag is the store hash of the image's contents.
+          image: oci.garvey.sh/wow-ah-mcp:zq13mfg3fgybcs5yjgd8sn32j7wdivqn
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: BUCKET
+              value: wow-ah
+            - name: MCP_ALLOWED_HOSTS
+              value: mcp.home.garvey.sh,localhost:*,127.0.0.1:*
+            # S3 credentials: RGW STS trades the JWT-SVID for temporary keys
+            # of the read-only role wow-ah-mcp (modules/services/rgw-roles.nix).
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: /run/rgw-token/jwt_svid.token
+            - name: AWS_ROLE_ARN
+              value: arn:aws:iam::RGW77873637642885287:role/nix-managed/wow-ah-mcp
+            - name: AWS_ROLE_SESSION_NAME
+              value: mcp-wow-ah
+            - name: AWS_ENDPOINT_URL_STS
+              value: https://rgw.home.garvey.sh
+            - name: AWS_ENDPOINT_URL_S3
+              value: https://rgw.home.garvey.sh
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: rgw-token
+              mountPath: /run/rgw-token
+              readOnly: true
+          # Up to 48 parsed snapshots are cached; the largest is ~180k rows.
+          resources:
+            requests:
+              cpu: 10m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true
+        - name: spiffe-helper-config
+          configMap:
+            name: wow-ah-collector-spiffe-helper
+        - name: rgw-token
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

@@ -16,7 +16,7 @@ set -u
 
 GATEWAY="${GATEWAY:-[2001:470:482f:2::5013]}"
 PORT="${PORT:-443}"
-MODULES=(notes anki pages diabetes)
+MODULES=(notes anki pages diabetes wow-ah)
 
 curl_opts=(-sS --max-time 15
   --resolve "mcp.home.garvey.sh:${PORT}:${GATEWAY}")

@@ -1,3 +1,7 @@
+| `mcp-service-account.yaml` | ServiceAccount `mcp-wow-ah`, the identity the read-only RGW role `wow-ah-mcp` trusts |
+| `mcp-deployment.yaml` | The MCP server (`cmd/wow-ah-mcp`), read-only, no state |
+| `mcp-service.yaml` | ClusterIP :8000, reached only by the gateway |
+| `mcp-network-policy.yaml` | Ingress from the MCP gateway only; egress to RGW and DNS |
 # mcp-wow-ah
 
 Our own copy of the WoW Forever auction house data: a collector that saves
@@ -40,6 +44,29 @@ Dev runs on talos write to a local directory (talos's key is read-only)
 but use the real Battle.net and the shared Valkey budget:
 `BLOB_DIR=... VALKEY_SOURCE_IP=2001:470:482f::5 VALKEY_ADDRS=... wow-ah-collector`
 (see the header of `packages/wow-ah/cmd/wow-ah-collector/main.go`).
+
+## Deploy the MCP server (from `k8s/`)
+
+The server is at `https://mcp.home.garvey.sh/wow-ah/mcp` behind the gateway in
+`manifests/mcp` (module `wow-ah`, Authelia client `claude-wow-ah`). Its tools,
+read-only and data only: `status`, `search_items`, `item`, `snapshots`,
+`listings`, `item_listings` (`packages/wow-ah/internal/mcpserver`). The
+namespace is excluded from the cluster-wide default deny; each pod's own
+policy is its default deny.
+
+```sh
+nix build .#wow-ah-mcp-image
+skopeo copy docker-archive:result docker://oci.garvey.sh/wow-ah-mcp:<tag>   # tag in mcp-deployment.yaml
+kubectl apply -f manifests/mcp-wow-ah/
+kubectl apply -f manifests/cilium/pod-ingress-default-deny.yaml
+kubectl apply -f manifests/mcp/caddy-configmap.yaml       # the gateway reloads within a minute
+kubectl apply -f manifests/authelia/configmap.yaml
+kubectl -n authelia rollout restart deploy/authelia       # it reads its config only at start
+bash manifests/mcp/smoke-test.sh
+```
+
+Then add the connector on claude.ai with the URL above; sign-in goes through
+Authelia.
 
 ## The bucket
 

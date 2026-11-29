@@ -12,8 +12,8 @@ It serves one name, with the certificate `mcp-gateway-tls`:
   token with `401` and `WWW-Authenticate: Bearer resource_metadata="…"`, and
   forwards only requests carrying an Authelia JWT access token whose audience is
   that module's URL. Modules: `notes` (namespace `mcp-notes`), `anki`
-  (namespace `mcp-anki`), `pages` (namespace `mcp-pages`) and `diabetes`
-  (namespace `mcp-diabetes`).
+  (namespace `mcp-anki`), `pages` (namespace `mcp-pages`), `diabetes`
+  (namespace `mcp-diabetes`) and `wow-ah` (namespace `mcp-wow-ah`).
 
 Anthropic's servers reach Authelia (`auth.home.garvey.sh`) for discovery and
 tokens through the HAProxy SNI router (`manifests/ipv4-gateway`), which passes
