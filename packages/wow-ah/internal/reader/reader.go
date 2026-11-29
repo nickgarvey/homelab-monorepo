@@ -1,6 +1,7 @@
 // Package reader reads what the collector saved (keys in internal/snapshot
-// and internal/items) for the MCP server: the collector's status, the list of
-// snapshots, a snapshot's listings, and item details. It never writes.
+// and internal/items) for internal/query, behind the MCP server and the HTTP
+// API: the collector's status, the list of snapshots, a snapshot's listings,
+// and item details. It never writes.
 package reader
 
 import (
@@ -94,10 +95,10 @@ func (r *Reader) Snapshots(ctx context.Context, house int, kind string, from, to
 	const maxDays = 62
 	from, to = from.UTC(), to.UTC()
 	if to.Before(from) {
-		return nil, fmt.Errorf("the range ends before it starts")
+		return nil, Invalid("the range ends before it starts")
 	}
 	if to.Sub(from) > maxDays*24*time.Hour {
-		return nil, fmt.Errorf("the range is longer than %d days; use DuckDB for bulk analysis", maxDays)
+		return nil, Invalid("the range is longer than %d days; use DuckDB for bulk analysis", maxDays)
 	}
 	var out []Snapshot
 	for d := from.Truncate(24 * time.Hour); !d.After(to); d = d.Add(24 * time.Hour) {
@@ -137,7 +138,7 @@ func (r *Reader) Latest(ctx context.Context, house int, kind string) (*Snapshot,
 			return &snaps[len(snaps)-1], nil
 		}
 	}
-	return nil, fmt.Errorf("no %s snapshot of house %d in the last week", kind, house)
+	return nil, NotFound("no %s snapshot of house %d in the last week", kind, house)
 }
 
 // Items is the current version of every item, reread when new item files

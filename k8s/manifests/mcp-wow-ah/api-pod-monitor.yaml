@@ -1,0 +1,17 @@
+# Prometheus scrapes the API's /metrics (wowah_api_*: requests by route and
+# status, latency, the snapshot cache's size and decodes).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: wow-ah-api
+  namespace: mcp-wow-ah
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  selector:
+    matchLabels:
+      app: wow-ah-api
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 60s

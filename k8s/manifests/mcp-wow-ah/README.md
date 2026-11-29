@@ -1,24 +1,28 @@
-| `mcp-service-account.yaml` | ServiceAccount `mcp-wow-ah`, the identity the read-only RGW role `wow-ah-mcp` trusts |
-| `mcp-deployment.yaml` | The MCP server (`cmd/wow-ah-mcp`), read-only, no state |
-| `mcp-service.yaml` | ClusterIP :8000, reached only by the gateway |
-| `mcp-network-policy.yaml` | Ingress from the MCP gateway only; egress to RGW and DNS |
 # mcp-wow-ah
 
 Our own copy of the WoW Forever auction house data: a collector that saves
 every listing of every US auction house from the Battle.net API, about hourly,
 with the details of every listed item and every crafting recipe, into the Ceph
-RGW bucket `wow-ah`, kept forever, and an MCP server that reads it. Design
-and task list: ait epic nix-kgIKT (recipes: nix-QXYA4).
+RGW bucket `wow-ah`, kept forever, and an MCP server and an HTTP API that read
+it. Design and task list: ait epic nix-kgIKT (recipes and the API: nix-QXYA4).
 
 | File | What it holds |
 |---|---|
 | `namespace.yaml` | Namespace `mcp-wow-ah` |
 | `collector-secrets.yaml` | ServiceAccount `wow-ah-collector` and its OpenBao mount: Battle.net client ID and secret, Valkey password |
-| `spiffe-helper-configmap.yaml` | The sidecar that keeps the JWT-SVID RGW trades for the collector role's credentials |
+| `spiffe-helper-configmap.yaml` | The sidecar that keeps the JWT-SVID RGW trades for the pod role's credentials (every pod here uses it) |
 | `collector-deployment.yaml` | The collector (`packages/wow-ah`), one replica, `Recreate` |
 | `collector-network-policy.yaml` | Egress to DNS, Battle.net, RGW and Valkey only; ingress from Prometheus and probes |
 | `collector-pod-monitor.yaml` | Prometheus scrapes `/metrics`; alerts in `manifests/prometheus/rules/wow-ah.yaml` |
 | `../../secrets/openbao/mcp-wow-ah/wow-ah-collector.yaml` | The secrets' values |
+| `mcp-service-account.yaml` | ServiceAccount `mcp-wow-ah`, the identity the read-only RGW role `wow-ah-mcp` trusts; the MCP server and the API run as it |
+| `mcp-deployment.yaml` | The MCP server (`cmd/wow-ah-mcp`), read-only, no state |
+| `mcp-service.yaml` | ClusterIP :8000, reached only by the gateway |
+| `mcp-network-policy.yaml` | Ingress from the MCP gateway only; egress to RGW and DNS |
+| `api-deployment.yaml` | The auction HTTP API (`cmd/wow-ah-api`), read-only, no state |
+| `api-service.yaml` | ClusterIP :8080, `wow-ah-api.mcp-wow-ah.svc.cluster.local` |
+| `api-network-policy.yaml` | Ingress from namespace `mcp-wow-forever`, Prometheus and probes only; egress to RGW and DNS |
+| `api-pod-monitor.yaml` | Prometheus scrapes the API's `/metrics` (`wowah_api_*`) |
 
 ## Deploy the collector (from `k8s/`)
 
@@ -78,6 +82,68 @@ bash manifests/mcp/smoke-test.sh
 Then add the connector on claude.ai with the URL above; sign-in goes through
 Authelia.
 
+## The auction API
+
+`cmd/wow-ah-api` serves the MCP tools' queries as read-only JSON on :8080, for
+the WoW Forever MCP front end in namespace `mcp-wow-forever` (ait nix-QXYA4).
+It has no authentication of its own: its network policy admits only that
+namespace and Prometheus. The queries, with their defaults, caps and result
+types, are `packages/wow-ah/internal/query`, which the MCP tools call too, so
+an endpoint returns the same JSON as its tool for the same arguments (the key
+order differs: the MCP SDK sorts the keys).
+
+| Endpoint | Tool | Query parameters |
+|---|---|---|
+| `GET /status` | `status` | none |
+| `GET /search/items` | `search_items` | `query` (required), `limit` (default 20, max 100) |
+| `GET /items/{id}` | `item` | none |
+| `GET /houses/{house}/snapshots` | `snapshots` | `kind` (`auctions` or `commodities`; default both), `from`, `to` (RFC 3339; default `to` now and `from` 24 hours before it; at most 62 days) |
+| `GET /houses/{house}/listings` | `listings` | `kind`, `item_id`, `at` (RFC 3339; default the latest snapshot), `limit` (per kind, default 100, max 1000) |
+| `GET /items/{id}/listings` | `item_listings` | `houses` (repeated or comma-separated; default every house), `from`, `to` (at most 14 days), `max_rows` (default 2000, max 10000) |
+
+The parameters have the tool arguments' names; the path's `{id}` and
+`{house}` are `item_id` and `house`. Errors are `{"error": "..."}`: 400 for a
+bad value or an unknown parameter, 404 for an item with no stored details, a
+house the collector does not poll (not in `/status`), or no snapshot in the
+week looked at, 500 for the bucket's errors. An item with no listings in the
+range is not an error for `/items/{id}/listings`: some listed items have no
+stored details, so an empty `snapshots` is the answer. `/healthz` and
+`/metrics` are on the same port.
+
+Environment: `BUCKET` (default `wow-ah`) with the AWS SDK's S3 and STS
+variables, or `BLOB_DIR` for a local copy of the bucket; `LISTEN` (default
+`[::]:8080`); `CACHE_MB` (decoded snapshot cache, default 384) and the Go
+runtime's `GOMEMLIMIT`, set as for the MCP server.
+
+Deploy (from `k8s/`):
+
+```sh
+nix build .#wow-ah-api-image
+skopeo copy docker-archive:result docker://oci.garvey.sh/wow-ah-api:<tag>   # tag in api-deployment.yaml
+kubectl apply -f manifests/mcp-wow-ah/api-deployment.yaml -f manifests/mcp-wow-ah/api-service.yaml \
+  -f manifests/mcp-wow-ah/api-network-policy.yaml -f manifests/mcp-wow-ah/api-pod-monitor.yaml
+kubectl -n mcp-wow-ah rollout status deploy/wow-ah-api
+```
+
+The image tag is `nix eval --raw .#wow-ah-api-image.imageTag`. It runs as
+ServiceAccount `mcp-wow-ah` with the MCP server's read-only role `wow-ah-mcp`,
+so it needs no new RGW role. `kubectl port-forward` reaches a pod without
+going through its network policy, so the API and the MCP server can be
+compared side by side:
+
+```sh
+kubectl -n mcp-wow-ah port-forward deploy/wow-ah-api 18080:8080 &
+kubectl -n mcp-wow-ah port-forward deploy/mcp-wow-ah 18000:8000 &
+curl -s 'localhost:18080/houses/116/listings?item_id=3712' | jq -S . > api.json
+curl -s localhost:18000/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"listings","arguments":{"house":116,"item_id":3712}}}' |
+  jq -r '.result.content[0].text' | jq -S . > mcp.json
+diff api.json mcp.json && echo same
+```
+
+Run locally against a copy of the bucket (see "Bulk analysis" for `aws s3 sync`):
+`BLOB_DIR=~/wow-ah LISTEN=127.0.0.1:8080 nix run .#wow-ah-api`.
+
 ## The bucket
 
 `wow-ah` is in the RGW account `k8s` (`RGW77873637642885287`), which owns it,
@@ -89,7 +155,7 @@ Access:
 | Who | How | May |
 |---|---|---|
 | The collector | STS role `wow-ah-collector` (`modules/services/rgw-roles.nix`), ServiceAccount `wow-ah-collector` | read, list, add objects; never delete |
-| The MCP server | STS role `wow-ah-mcp`, ServiceAccount `mcp-wow-ah` | read, list |
+| The MCP server and the auction API | STS role `wow-ah-mcp`, ServiceAccount `mcp-wow-ah` | read, list |
 | The game data service, for `recipes/` | STS role `wow-gamedata-wow-ah`, ServiceAccount `wow-gamedata` in namespace `wow-gamedata` (`manifests/wow-gamedata/README.md`) | read, list |
 | talos, for bulk analysis | RGW user `wow-ah-read`, key in `~/.aws/credentials` as profile `wow-ah`, nowhere else | read, list |
 

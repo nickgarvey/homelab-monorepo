@@ -15,7 +15,7 @@ import (
 	"github.com/parquet-go/parquet-go"
 )
 
-// Row is one listing as the MCP tools return it, kept compact in memory: no
+// Row is one listing as the tools and API return it, kept compact in memory: no
 // pointers or strings, ~48 bytes, so the largest snapshot (~170k rows) is
 // ~8 MB. Absent prices are -1. The snapshot's time and kind are its
 // Snapshot's, not repeated per row.

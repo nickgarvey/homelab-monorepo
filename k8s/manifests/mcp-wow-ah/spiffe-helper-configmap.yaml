@@ -2,9 +2,9 @@
 # /run/rgw-token/jwt_svid.token, renewing it before it expires (TTL 1h). The
 # AWS SDK trades it for temporary credentials of the pod's RGW role with RGW's
 # STS (AssumeRoleWithWebIdentity), re-reading the file each time it does. Used
-# by both the collector (role wow-ah-collector, create-only) and the MCP server
-# (role wow-ah-mcp, read-only): the config names no identity, the pod's
-# ServiceAccount does.
+# by the collector (role wow-ah-collector, create-only), and by the MCP server
+# and the auction API (both role wow-ah-mcp, read-only): the config names no
+# identity, the pod's ServiceAccount does.
 apiVersion: v1
 kind: ConfigMap
 metadata:

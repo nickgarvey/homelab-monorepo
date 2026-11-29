@@ -28,8 +28,10 @@
 # - mcp-anki: manifests/mcp-anki/network-policy.yaml (likewise)
 # - mcp-pages: manifests/mcp-pages/network-policy.yaml (likewise)
 # - mcp-diabetes: manifests/mcp-diabetes/network-policy.yaml (likewise)
-# - mcp-wow-ah: manifests/mcp-wow-ah/mcp-network-policy.yaml (likewise) and
+# - mcp-wow-ah: manifests/mcp-wow-ah/mcp-network-policy.yaml (likewise),
 #   collector-network-policy.yaml (the collector: Prometheus and probes only)
+#   and api-network-policy.yaml (auth-less auction API, reachable from
+#   mcp-wow-forever and Prometheus only)
 # - wow-gamedata: manifests/wow-gamedata/network-policy.yaml (auth-less API,
 #   reachable from mcp-wow-forever and Prometheus only)
 # - valkey: manifests/valkey/network-policy.yaml (Valkey nodes, reachable from

@@ -247,7 +247,8 @@ in
       # The WoW Forever auction collector (k8s/manifests/mcp-wow-ah) adds
       # snapshots to the bucket `wow-ah`, kept forever, so it may not delete.
       wow-ah-collector = { namespace = "mcp-wow-ah"; serviceAccount = "wow-ah-collector"; bucketPrefix = "wow-ah"; access = "create"; };
-      # The WoW auction MCP server (k8s/manifests/mcp-wow-ah) reads them.
+      # The WoW auction MCP server and the auction API
+      # (k8s/manifests/mcp-wow-ah) read them, both as ServiceAccount mcp-wow-ah.
       wow-ah-mcp = { namespace = "mcp-wow-ah"; serviceAccount = "mcp-wow-ah"; bucketPrefix = "wow-ah"; access = "readonly"; };
       # The WoW Forever game data service (k8s/manifests/wow-gamedata) adds
       # forever-db releases and their Parquet tables to the bucket
