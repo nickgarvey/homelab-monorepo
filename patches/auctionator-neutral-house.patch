@@ -18,9 +18,17 @@ faction>" ("PvP Alliance"), fixed at login, so a scan at Blackwater by an
 Alliance character lands in the Alliance-house table. This adds one file
 that, while a neutral auctioneer is open (UnitFactionGroup("npc") is neither
 Alliance nor Horde), points Auctionator.Database at "<ruleset> Neutral"
-instead, and points it back at the faction table once the auctioneer closes
-and the scan's write ticker has finished. Every auctioneer visit prints which
-table prices go to, with the auctioneer's NPC id and faction.
+instead. Every auctioneer visit prints which table prices go to, with the
+auctioneer's NPC id and faction.
+
+A scan writes its prices after the auctioneer may have closed: the summary
+scan waits on item data, and the full scan processes in batches, merges, and
+then writes from DatabaseMixin:ProcessScan's ticker. So the file wraps
+DatabaseMixin.ProcessScan, AuctionatorIncrementalScanFrameMixin.AddPrices and
+AuctionatorFullScanFrameMixin.CacheScanData to track scan work in flight, and
+restores the faction table only once all of it has written (work older than
+60 s no longer counts). If a wrapped function is missing, the file prints a
+warning and does nothing.
 
 Paths are relative to the Auctionator addon folder (patch -p1 -d .../Auctionator).
 
@@ -35,12 +43,13 @@ diff -ruN a/Source_ModernAH/Variables/Manifest.xml b/Source_ModernAH/Variables/M
 diff -ruN a/Source_ModernAH/Variables/NeutralHouse.lua b/Source_ModernAH/Variables/NeutralHouse.lua
 --- a/Source_ModernAH/Variables/NeutralHouse.lua
 +++ b/Source_ModernAH/Variables/NeutralHouse.lua
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,205 @@
 +-- Local patch (homelab-monorepo patches/auctionator-neutral-house.patch):
 +-- in WoW Forever, keep prices scanned at a neutral auction house (Blackwater,
 +-- Booty Bay) in their own table, "<ruleset> Neutral", instead of the
 +-- character's faction table. The price database is swapped while a neutral
-+-- auctioneer is open and restored when it closes.
++-- auctioneer is open, and restored once it has closed and every scan started
++-- there has finished writing.
 +
 +if not Auctionator.Constants.IsForever then
 +  return
@@ -48,12 +57,28 @@ diff -ruN a/Source_ModernAH/Variables/NeutralHouse.lua b/Source_ModernAH/Variabl
 +
 +local LibCBOR = LibStub("LibCBOR-1.0")
 +
++-- Give up waiting for scans after this many seconds, and restore anyway.
++local RESTORE_TIMEOUT = 60
++
 +-- The faction table InitializeDatabase loaded, kept here while the neutral
 +-- table is in use.
 +local factionDB
 +-- Bumped on every auctioneer show, so a pending restore from an earlier visit
 +-- gives up.
 +local generation = 0
++-- Scan work received from the server that has not reached ProcessScan yet,
++-- each with the time it started: summary-scan result batches waiting on item
++-- data, and a full scan between its replicate data arriving and its
++-- ProcessScan call. Work older than RESTORE_TIMEOUT no longer counts, so a
++-- batch whose callback never fires can't hold up later visits.
++local pendingBatches = {}
++local fullScanStarted
++-- Depth of summary-scan batch callbacks running now; ProcessScan called
++-- inside one belongs to that summary scan, not to a full scan.
++local inBatchCallback = 0
++-- False when this Auctionator version lacks a function the patch wraps; the
++-- swap is then disabled rather than risk writing to the wrong table.
++local hooked = false
 +
 +local function NeutralKey()
 +  local root = Auctionator.State.CurrentRealm
@@ -91,32 +116,93 @@ diff -ruN a/Source_ModernAH/Variables/NeutralHouse.lua b/Source_ModernAH/Variabl
 +  return id or "?"
 +end
 +
++-- ProcessScan writes from a ticker over several frames, and starts only
++-- after the scan's earlier stages (item data loads, the full scan's batches
++-- and merge) finish, which can be after the auctioneer closes.
++do
++  local processScan = Auctionator.DatabaseMixin.ProcessScan
++  function Auctionator.DatabaseMixin:ProcessScan(...)
++    if inBatchCallback == 0 then
++      fullScanStarted = nil
++    end
++    return processScan(self, ...)
++  end
++end
++
++local function HookScanFrames()
++  local incremental = AuctionatorIncrementalScanFrameMixin
++  local full = AuctionatorFullScanFrameMixin
++  if not (incremental and incremental.AddPrices and full and full.CacheScanData) then
++    Auctionator.Utilities.Message("neutral house patch: scan functions not found, patch disabled")
++    return
++  end
++
++  local addPrices = incremental.AddPrices
++  function incremental:AddPrices(results, callback)
++    local token = {}
++    pendingBatches[token] = GetTime()
++    return addPrices(self, results, function(...)
++      inBatchCallback = inBatchCallback + 1
++      local ok, err = pcall(callback, ...)
++      inBatchCallback = inBatchCallback - 1
++      pendingBatches[token] = nil
++      if not ok then
++        error(err, 0)
++      end
++    end)
++  end
++
++  local cacheScanData = full.CacheScanData
++  function full:CacheScanData(...)
++    fullScanStarted = GetTime()
++    return cacheScanData(self, ...)
++  end
++
++  hooked = true
++end
++
++local function Recent(started)
++  return started ~= nil and GetTime() - started < RESTORE_TIMEOUT
++end
++
++local function Busy()
++  if Recent(fullScanStarted) then
++    return true
++  end
++  for token, started in pairs(pendingBatches) do
++    if Recent(started) then
++      return true
++    end
++    pendingBatches[token] = nil
++  end
++  local ticker = Auctionator.Database.ticker
++  return ticker ~= nil and ticker.IsCancelled ~= nil and not ticker:IsCancelled()
++end
++
 +local function Restore()
 +  Auctionator.Database.db = factionDB
 +  factionDB = nil
 +end
 +
-+-- ProcessScan writes a scan's prices from a ticker over several frames, so
-+-- the faction table comes back only once that ticker has finished.
-+local function ScanRunning()
-+  local ticker = Auctionator.Database.ticker
-+  return ticker ~= nil and ticker.IsCancelled ~= nil and not ticker:IsCancelled()
-+end
-+
-+local function RestoreWhenIdle(gen)
++local function RestoreWhenIdle(gen, deadline)
 +  if gen ~= generation or factionDB == nil then
 +    return
 +  end
-+  if ScanRunning() then
-+    C_Timer.After(0.2, function() RestoreWhenIdle(gen) end)
-+    return
++  if Busy() then
++    if GetTime() < deadline then
++      C_Timer.After(0.2, function() RestoreWhenIdle(gen, deadline) end)
++      return
++    end
++    Auctionator.Utilities.Message("neutral house patch: a scan was still processing after "
++      .. RESTORE_TIMEOUT .. "s; switching back to the faction table anyway")
 +  end
 +  Restore()
 +end
 +
 +local function OnAuctioneerShow()
 +  generation = generation + 1
-+  if Auctionator.Database == nil or Auctionator.Config.Get(Auctionator.Config.Options.NO_PRICE_DATABASE) then
++  if not hooked or Auctionator.Database == nil
++      or Auctionator.Config.Get(Auctionator.Config.Options.NO_PRICE_DATABASE) then
 +    return
 +  end
 +  local npcFaction = UnitFactionGroup("npc")
@@ -138,15 +224,23 @@ diff -ruN a/Source_ModernAH/Variables/NeutralHouse.lua b/Source_ModernAH/Variabl
 +
 +local function OnAuctioneerHide()
 +  if factionDB ~= nil and Auctionator.Database ~= nil then
-+    RestoreWhenIdle(generation)
++    RestoreWhenIdle(generation, GetTime() + RESTORE_TIMEOUT)
 +  end
 +end
 +
 +local frame = CreateFrame("Frame")
++frame:RegisterEvent("ADDON_LOADED")
 +frame:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
 +frame:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
-+frame:SetScript("OnEvent", function(_, eventName, paneType)
-+  if paneType ~= Enum.PlayerInteractionType.Auctioneer then
++frame:SetScript("OnEvent", function(_, eventName, arg)
++  if eventName == "ADDON_LOADED" then
++    if arg == "Auctionator" then
++      HookScanFrames()
++      frame:UnregisterEvent("ADDON_LOADED")
++    end
++    return
++  end
++  if arg ~= Enum.PlayerInteractionType.Auctioneer then
 +    return
 +  end
 +  if eventName == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
