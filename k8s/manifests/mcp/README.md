@@ -13,8 +13,7 @@ It serves one name, with the certificate `mcp-gateway-tls`:
   forwards only requests carrying an Authelia JWT access token whose audience is
   that module's URL. Modules: `notes` (namespace `mcp-notes`), `anki`
   (namespace `mcp-anki`), `pages` (namespace `mcp-pages`), `diabetes`
-  (namespace `mcp-diabetes`), `wow-ah` (namespace `mcp-wow-ah`) and
-  `wow-forever` (namespace `mcp-wow-forever`).
+  (namespace `mcp-diabetes`) and `wow-forever` (namespace `mcp-wow-forever`).
 
 Anthropic's servers reach Authelia (`auth.home.garvey.sh`) for discovery and
 tokens through the HAProxy SNI router (`manifests/ipv4-gateway`), which passes
@@ -48,5 +47,5 @@ deploy/mcp-gateway -c reload` shows each reload. To restart by hand, bump the
 `./smoke-test.sh` from the LAN checks the metadata, the 401 handshake, that
 forged and query-string tokens are refused.
 With `NOTES_TOKEN` / `ANKI_TOKEN` / `PAGES_TOKEN` / `DIABETES_TOKEN` /
-`WOW_AH_TOKEN` / `WOW_FOREVER_TOKEN` set to real access tokens it also checks
+`WOW_FOREVER_TOKEN` set to real access tokens it also checks
 pass-through and that each token is refused by every other module.

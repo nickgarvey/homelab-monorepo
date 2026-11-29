@@ -1,9 +1,9 @@
-# The auction HTTP API (packages/wow-ah, cmd/wow-ah-api): the MCP tools' queries
-# as read-only JSON over what the collector saved in the RGW bucket wow-ah, for
-# the WoW Forever MCP front end (namespace mcp-wow-forever). It runs as the
-# MCP server's ServiceAccount, so it reads the bucket with the same read-only
-# role, and shares the spiffe-helper config. No state of its own (it caches
-# decoded snapshots in memory).
+# The auction HTTP API (packages/wow-ah, cmd/wow-ah-api): read-only JSON over
+# what the collector saved in the RGW bucket wow-ah, for the WoW Forever MCP
+# front end (namespace mcp-wow-forever). It runs as ServiceAccount mcp-wow-ah
+# (api-service-account.yaml), which the read-only RGW role wow-ah-mcp trusts,
+# and shares the collector's spiffe-helper config. No state of its own (it
+# caches decoded snapshots in memory).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -71,7 +71,7 @@ spec:
       containers:
         - name: api
           # packages/wow-ah: the tag is the store hash of the image's contents.
-          image: oci.garvey.sh/wow-ah-api:j0yg2lx50sjlvm5xky9js9vpi1d7b0c2
+          image: oci.garvey.sh/wow-ah-api:lxz7qs39v0ml7ldfk4sq03sdn957m94j
           ports:
             - containerPort: 8080
               name: http

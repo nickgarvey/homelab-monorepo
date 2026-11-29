@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"homelab/wow-ah/internal/blob"
 	"homelab/wow-ah/internal/httpapi"
 	"homelab/wow-ah/internal/mcpserver"
@@ -167,13 +169,15 @@ func jsonOf(t *testing.T, v any) string {
 	return string(b)
 }
 
-// The six auction tools are the old MCP's: the same definitions, and the
+// The six auction tools, answered over the auction API, are the same as the
+// tools answered in process by internal/query: the same definitions, and the
 // same output or error for the same arguments.
-func TestAuctionToolsSameAsOldMCP(t *testing.T) {
+func TestAuctionToolsSameAsInProcess(t *testing.T) {
 	clock := func() time.Time { return querytest.Now }
-	old := serve(t, mcpserver.Handler(mcpserver.New(&mcpserver.Server{
-		R: &reader.Reader{Blob: querytest.Fixture(t), Now: clock}, Now: clock}), "/mcp", []string{"127.0.0.1:*"}))
-	nu := front(t, querytest.Fixture(t), querytest.Now, nil)
+	in := mcp.NewServer(&mcp.Implementation{Name: "in-process", Version: "0"}, nil)
+	mcpserver.AddAuctionTools(in, &query.Service{R: &reader.Reader{Blob: querytest.Fixture(t), Now: clock}, Now: clock})
+	inProc := serve(t, mcpserver.Handler(in, "/mcp", []string{"127.0.0.1:*"}))
+	viaAPI := front(t, querytest.Fixture(t), querytest.Now, nil)
 
 	defs := func(c rpc) map[string]any {
 		out := map[string]any{}
@@ -183,13 +187,13 @@ func TestAuctionToolsSameAsOldMCP(t *testing.T) {
 		}
 		return out
 	}
-	od, nd := defs(old), defs(nu)
+	od, nd := defs(inProc), defs(viaAPI)
 	if len(od) != 6 {
-		t.Fatalf("old tools %v", od)
+		t.Fatalf("in-process tools %v", od)
 	}
 	for name, d := range od {
 		if !reflect.DeepEqual(d, nd[name]) {
-			t.Errorf("tool %s:\n old %s\n new %s", name, jsonOf(t, d), jsonOf(t, nd[name]))
+			t.Errorf("tool %s:\n in process %s\n via API    %s", name, jsonOf(t, d), jsonOf(t, nd[name]))
 		}
 	}
 	var names []string
@@ -226,10 +230,10 @@ func TestAuctionToolsSameAsOldMCP(t *testing.T) {
 		{"item_listings", map[string]any{"item_id": 2605, "from": "2026-11-01T00:00:00Z"}},
 		{"item_listings", map[string]any{"item_id": 0}},
 	} {
-		ow, oe := old.tool(c.tool, c.args)
-		nw, ne := nu.tool(c.tool, c.args)
+		ow, oe := inProc.tool(c.tool, c.args)
+		nw, ne := viaAPI.tool(c.tool, c.args)
 		if oe != ne || !reflect.DeepEqual(ow, nw) {
-			t.Errorf("%s %v:\n old %s %q\n new %s %q", c.tool, c.args, jsonOf(t, ow), oe, jsonOf(t, nw), ne)
+			t.Errorf("%s %v:\n in process %s %q\n via API    %s %q", c.tool, c.args, jsonOf(t, ow), oe, jsonOf(t, nw), ne)
 		}
 	}
 }

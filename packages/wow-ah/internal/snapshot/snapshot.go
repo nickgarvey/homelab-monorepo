@@ -137,7 +137,7 @@ func Parquet[T any](rows []T) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// ReadParquet decodes what Parquet wrote (tests, the MCP server).
+// ReadParquet decodes what Parquet wrote (tests, internal/reader).
 func ReadParquet[T any](b []byte) ([]T, error) {
 	return parquet.Read[T](bytes.NewReader(b), int64(len(b)))
 }

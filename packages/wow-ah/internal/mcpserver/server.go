@@ -1,10 +1,10 @@
-// Package mcpserver is the WoW auction MCP server: read-only tools over what
-// the collector saved. Data only, no analysis: the tools return the
-// collector's status, item details, the list of snapshots, and listings as
-// stored (ait nix-kgIKT.6). The queries themselves, with their limits and
-// result types, are internal/query's, shared with the HTTP API. The WoW
-// Forever front end (internal/forevermcp) adds the same six tools with
-// AddAuctionTools, answered by the HTTP API.
+// Package mcpserver holds the WoW auction MCP tools and the HTTP handler of
+// the WoW Forever MCP front end (internal/forevermcp). AddAuctionTools adds
+// the six read-only auction tools (status, search_items, item, snapshots,
+// listings, item_listings) to a server, answered by the front end's client of
+// the auction HTTP API or, in tests, by internal/query directly; both return
+// the same results. Data only, no analysis: the tools return the collector's
+// status, item details, the list of snapshots, and listings as stored.
 package mcpserver
 
 import (
@@ -12,43 +12,16 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"homelab/wow-ah/internal/query"
-	"homelab/wow-ah/internal/reader"
 )
-
-const instructions = `World of Warcraft: Forever auction house data from the homelab's own collector:
-every listing of every US auction house, saved about hourly as Blizzard publishes
-it, and kept forever. Read-only, and data only: these tools return what was
-stored, without estimates or analysis.
-
-Houses are numbers; ` + "`status`" + ` lists them with names. The user's are 116 (Booty Bay,
-"Blackwater Auction House", neutral) and 110 (their Alliance house).
-
-Prices are copper (1g = 100s = 10000c); each comes with a formatted form.
-"auctions" are items listed one by one (buyout and bid are for the whole
-stack, unit_price is buyout / quantity); "commodities" are stackable goods
-with a unit price. Every time is UTC with an age; say how old a snapshot is,
-and call ` + "`status`" + ` when freshness matters (a house is stale after 2 hours
-without a new snapshot).
-
-For anything over many snapshots or houses, the data is also in Parquet for
-DuckDB (k8s/manifests/mcp-wow-ah/README.md, "Bulk analysis").`
 
 func boolPtr(b bool) *bool { return &b }
 
 // ReadOnly annotates every tool: none changes anything.
 var ReadOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false), IdempotentHint: true}
-
-type Server struct {
-	R   *reader.Reader
-	Now func() time.Time
-}
-
-func (s *Server) q() *query.Service { return &query.Service{R: s.R, Now: s.Now} }
 
 // Tool adapts a query to an MCP tool handler: its result is the tool's
 // structured output, and its error the tool's error.
@@ -61,9 +34,9 @@ func Tool[In, Out any](f func(context.Context, In) (Out, error)) mcp.ToolHandler
 
 type NoArgs struct{}
 
-// Auctions is the six queries the auction tools call: internal/query's
-// Service, or the WoW Forever front end's client of the auction HTTP API
-// (internal/forevermcp), which returns the same results.
+// Auctions is the six queries the auction tools call: the WoW Forever front
+// end's client of the auction HTTP API (internal/forevermcp), or
+// internal/query's Service, which returns the same results.
 type Auctions interface {
 	Status(context.Context) (query.StatusOut, error)
 	SearchItems(context.Context, query.SearchIn) (query.SearchOut, error)
@@ -71,14 +44,6 @@ type Auctions interface {
 	Snapshots(context.Context, query.SnapshotsIn) (query.SnapshotsOut, error)
 	Listings(context.Context, query.ListingsIn) (query.ListingsOut, error)
 	ItemListings(context.Context, query.ItemListingsIn) (query.ItemListingsOut, error)
-}
-
-// New builds the MCP server with its tools.
-func New(s *Server) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "wow-ah", Title: "WoW Forever auction houses", Version: "0.1.0"},
-		&mcp.ServerOptions{Instructions: instructions})
-	AddAuctionTools(srv, s.q())
-	return srv
 }
 
 // AddAuctionTools adds the six auction tools, answered by q.

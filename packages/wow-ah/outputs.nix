@@ -1,8 +1,8 @@
-# The wow-ah Go module (WoW Forever auction collector, its MCP server, the
-# auction HTTP API, the WoW Forever MCP front end and the shared Battle.net
-# rate limiter) and the images of the collector, the MCP server and the API,
-# which k8s/manifests/mcp-wow-ah runs, and of the front end
-# (k8s/manifests/mcp-wow-forever). Imported by packages/outputs.nix.
+# The wow-ah Go module (WoW Forever auction collector, the auction HTTP API,
+# the WoW Forever MCP front end and the shared Battle.net rate limiter) and
+# the images of the collector and the API, which k8s/manifests/mcp-wow-ah
+# runs, and of the front end (k8s/manifests/mcp-wow-forever). Imported by
+# packages/outputs.nix.
 { nixpkgs, system }:
 let
   pkgs = import nixpkgs { inherit system; };
@@ -37,22 +37,8 @@ in
     };
   };
 
-  # The MCP server (k8s/manifests/mcp-wow-ah), pushed as
-  # oci.garvey.sh/wow-ah-mcp:<tag>. Same package, its other binary.
-  mcp-image = pkgs.dockerTools.buildLayeredImage {
-    name = "wow-ah-mcp";
-    tag = builtins.substring 11 32 root.outPath;
-    contents = root;
-    config = {
-      Entrypoint = [ "/bin/wow-ah-mcp" ];
-      User = "65532:65532";
-      Env = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt" ];
-      ExposedPorts."8000/tcp" = { };
-    };
-  };
-
   # The auction HTTP API (k8s/manifests/mcp-wow-ah, api-*.yaml), pushed as
-  # oci.garvey.sh/wow-ah-api:<tag>. Same package, its third binary.
+  # oci.garvey.sh/wow-ah-api:<tag>. Same package, its second binary.
   api-image = pkgs.dockerTools.buildLayeredImage {
     name = "wow-ah-api";
     tag = builtins.substring 11 32 root.outPath;
@@ -66,7 +52,7 @@ in
   };
 
   # The WoW Forever MCP front end (k8s/manifests/mcp-wow-forever), pushed as
-  # oci.garvey.sh/wow-forever-mcp:<tag>. Same package, its fourth binary.
+  # oci.garvey.sh/wow-forever-mcp:<tag>. Same package, its third binary.
   forever-mcp-image = pkgs.dockerTools.buildLayeredImage {
     name = "wow-forever-mcp";
     tag = builtins.substring 11 32 root.outPath;

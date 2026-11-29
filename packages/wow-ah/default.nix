@@ -1,7 +1,7 @@
-# The wow-ah Go module: the WoW Forever auction collector, the MCP server and
-# the HTTP API over its bucket, the WoW Forever MCP front end (over that API
-# and the game data API), and the Battle.net rate limiter shared through
-# Valkey (ait epics nix-kgIKT, nix-QXYA4). buildGoModule runs `go test ./...`;
+# The wow-ah Go module: the WoW Forever auction collector, the HTTP API over
+# its bucket, the WoW Forever MCP front end (over that API and the game data
+# API), and the Battle.net rate limiter shared through Valkey (ait epics
+# nix-kgIKT, nix-QXYA4). buildGoModule runs `go test ./...`;
 # valkey-server is on PATH so the limiter's tests run against a real one.
 # Built by ./outputs.nix.
 { buildGoModule, valkey }:

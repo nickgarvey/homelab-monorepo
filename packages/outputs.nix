@@ -160,7 +160,6 @@ in
     glkvm-cert-install = glkvm-cert.install;
     wow-ah-collector = wow-ah.package;
     wow-ah-collector-image = wow-ah.image;
-    wow-ah-mcp-image = wow-ah.mcp-image;
     wow-ah-api = wow-ah.api;
     wow-ah-api-image = wow-ah.api-image;
     wow-forever-mcp = wow-ah.forever-mcp;

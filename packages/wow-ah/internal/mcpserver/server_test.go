@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"homelab/wow-ah/internal/query"
 	"homelab/wow-ah/internal/query/querytest"
 	"homelab/wow-ah/internal/reader"
 )
@@ -58,8 +61,17 @@ func (c rpcClient) tool(name string, args map[string]any, wantErr bool) map[stri
 	return sc
 }
 
+// newServer has the auction tools answered in process by internal/query over
+// the fixture, at querytest.Now.
+func newServer(t *testing.T) *mcp.Server {
+	clock := func() time.Time { return querytest.Now }
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	AddAuctionTools(srv, &query.Service{R: &reader.Reader{Blob: querytest.Fixture(t), Now: clock}, Now: clock})
+	return srv
+}
+
 func newClient(t *testing.T) rpcClient {
-	srv := New(&Server{R: &reader.Reader{Blob: querytest.Fixture(t), Now: func() time.Time { return querytest.Now }}, Now: func() time.Time { return querytest.Now }})
+	srv := newServer(t)
 	ts := httptest.NewServer(Handler(srv, "/mcp", []string{"127.0.0.1:*"}))
 	t.Cleanup(ts.Close)
 	c := rpcClient{t: t, url: ts.URL}
@@ -170,7 +182,7 @@ func TestItemListings(t *testing.T) {
 }
 
 func TestHostCheck(t *testing.T) {
-	srv := New(&Server{R: &reader.Reader{Blob: querytest.Fixture(t)}})
+	srv := newServer(t)
 	h := Handler(srv, "/mcp", []string{"mcp.home.garvey.sh"})
 	req := httptest.NewRequest(http.MethodPost, "http://evil.example/mcp", strings.NewReader("{}"))
 	w := httptest.NewRecorder()

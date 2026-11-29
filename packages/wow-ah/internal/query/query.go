@@ -1,9 +1,10 @@
-// Package query is the logic behind both the MCP tools (internal/mcpserver)
-// and the HTTP API (internal/httpapi): the six queries over what the
-// collector saved (internal/reader), with their argument checks, defaults
-// and caps, and the shape of their results. Data only, no analysis. Both
-// front ends marshal the same result types, so the same arguments give the
-// same JSON.
+// Package query is the logic behind the auction HTTP API (internal/httpapi):
+// the six queries over what the collector saved (internal/reader), with
+// their argument checks, defaults and caps, and the shape of their results.
+// Data only, no analysis. The API marshals these result types and the WoW
+// Forever front end (internal/forevermcp) decodes its bodies into them, so
+// the auction MCP tools (internal/mcpserver) give the same JSON whether they
+// call the API or this package directly.
 //
 // Errors caused by the arguments match reader.ErrInvalid or
 // reader.ErrNotFound (errors.Is); others are the store's.

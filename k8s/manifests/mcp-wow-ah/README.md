@@ -3,8 +3,13 @@
 Our own copy of the WoW Forever auction house data: a collector that saves
 every listing of every US auction house from the Battle.net API, about hourly,
 with the details of every listed item and every crafting recipe, into the Ceph
-RGW bucket `wow-ah`, kept forever, and an MCP server and an HTTP API that read
-it. Design and task list: ait epic nix-kgIKT (recipes and the API: nix-QXYA4).
+RGW bucket `wow-ah`, kept forever, and an HTTP API that reads it for the WoW
+Forever MCP (`manifests/mcp-wow-forever`). Design and task list: ait epic
+nix-kgIKT (recipes, the API and the MCP: nix-QXYA4).
+
+The namespace is excluded from the cluster-wide default deny
+(`manifests/cilium/pod-ingress-default-deny.yaml`); each pod's own policy is
+its default deny.
 
 | File | What it holds |
 |---|---|
@@ -15,10 +20,7 @@ it. Design and task list: ait epic nix-kgIKT (recipes and the API: nix-QXYA4).
 | `collector-network-policy.yaml` | Egress to DNS, Battle.net, RGW and Valkey only; ingress from Prometheus and probes |
 | `collector-pod-monitor.yaml` | Prometheus scrapes `/metrics`; alerts in `manifests/prometheus/rules/wow-ah.yaml` |
 | `../../secrets/openbao/mcp-wow-ah/wow-ah-collector.yaml` | The secrets' values |
-| `mcp-service-account.yaml` | ServiceAccount `mcp-wow-ah`, the identity the read-only RGW role `wow-ah-mcp` trusts; the MCP server and the API run as it |
-| `mcp-deployment.yaml` | The MCP server (`cmd/wow-ah-mcp`), read-only, no state |
-| `mcp-service.yaml` | ClusterIP :8000, reached only by the gateway |
-| `mcp-network-policy.yaml` | Ingress from the MCP gateway only; egress to RGW and DNS |
+| `api-service-account.yaml` | ServiceAccount `mcp-wow-ah`, the identity the read-only RGW role `wow-ah-mcp` trusts; the API runs as it |
 | `api-deployment.yaml` | The auction HTTP API (`cmd/wow-ah-api`), read-only, no state |
 | `api-service.yaml` | ClusterIP :8080, `wow-ah-api.mcp-wow-ah.svc.cluster.local` |
 | `api-network-policy.yaml` | Ingress from namespace `mcp-wow-forever`, Prometheus and probes only; egress to RGW and DNS |
@@ -59,37 +61,15 @@ but use the real Battle.net and the shared Valkey budget:
 `BLOB_DIR=... VALKEY_SOURCE_IP=2001:470:482f::5 VALKEY_ADDRS=... wow-ah-collector`
 (see the header of `packages/wow-ah/cmd/wow-ah-collector/main.go`).
 
-## Deploy the MCP server (from `k8s/`)
-
-The server is at `https://mcp.home.garvey.sh/wow-ah/mcp` behind the gateway in
-`manifests/mcp` (module `wow-ah`, Authelia client `claude-wow-ah`). Its tools,
-read-only and data only: `status`, `search_items`, `item`, `snapshots`,
-`listings`, `item_listings` (`packages/wow-ah/internal/mcpserver`). The
-namespace is excluded from the cluster-wide default deny; each pod's own
-policy is its default deny.
-
-```sh
-nix build .#wow-ah-mcp-image
-skopeo copy docker-archive:result docker://oci.garvey.sh/wow-ah-mcp:<tag>   # tag in mcp-deployment.yaml
-kubectl apply -f manifests/mcp-wow-ah/
-kubectl apply -f manifests/cilium/pod-ingress-default-deny.yaml
-kubectl apply -f manifests/mcp/caddy-configmap.yaml       # the gateway reloads within a minute
-kubectl apply -f manifests/authelia/configmap.yaml
-kubectl -n authelia rollout restart deploy/authelia       # it reads its config only at start
-bash manifests/mcp/smoke-test.sh
-```
-
-Then add the connector on claude.ai with the URL above; sign-in goes through
-Authelia.
-
 ## The auction API
 
-`cmd/wow-ah-api` serves the MCP tools' queries as read-only JSON on :8080, for
-the WoW Forever MCP front end in namespace `mcp-wow-forever` (ait nix-QXYA4).
+`cmd/wow-ah-api` serves the auction data as read-only JSON on :8080, for the
+WoW Forever MCP front end in namespace `mcp-wow-forever` (ait nix-QXYA4).
 It has no authentication of its own: its network policy admits only that
 namespace and Prometheus. The queries, with their defaults, caps and result
-types, are `packages/wow-ah/internal/query`, which the MCP tools call too, so
-an endpoint returns the same JSON as its tool for the same arguments (the key
+types, are `packages/wow-ah/internal/query`. The front end's six auction
+tools (`packages/wow-ah/internal/mcpserver`) pass the bodies through, so an
+endpoint returns the same JSON as its tool for the same arguments (the key
 order differs: the MCP SDK sorts the keys).
 
 | Endpoint | Tool | Query parameters |
@@ -113,7 +93,7 @@ stored details, so an empty `snapshots` is the answer. `/healthz` and
 Environment: `BUCKET` (default `wow-ah`) with the AWS SDK's S3 and STS
 variables, or `BLOB_DIR` for a local copy of the bucket; `LISTEN` (default
 `[::]:8080`); `CACHE_MB` (decoded snapshot cache, default 384) and the Go
-runtime's `GOMEMLIMIT`, set as for the MCP server.
+runtime's `GOMEMLIMIT`.
 
 Deploy (from `k8s/`):
 
@@ -126,14 +106,14 @@ kubectl -n mcp-wow-ah rollout status deploy/wow-ah-api
 ```
 
 The image tag is `nix eval --raw .#wow-ah-api-image.imageTag`. It runs as
-ServiceAccount `mcp-wow-ah` with the MCP server's read-only role `wow-ah-mcp`,
-so it needs no new RGW role. `kubectl port-forward` reaches a pod without
-going through its network policy, so the API and the MCP server can be
-compared side by side:
+ServiceAccount `mcp-wow-ah` (`api-service-account.yaml`) with the read-only
+RGW role `wow-ah-mcp`. `kubectl port-forward` reaches a pod without going
+through its network policy, so the API and the WoW Forever MCP's matching
+tool can be compared side by side:
 
 ```sh
 kubectl -n mcp-wow-ah port-forward deploy/wow-ah-api 18080:8080 &
-kubectl -n mcp-wow-ah port-forward deploy/mcp-wow-ah 18000:8000 &
+kubectl -n mcp-wow-forever port-forward deploy/mcp-wow-forever 18000:8000 &
 curl -s 'localhost:18080/houses/116/listings?item_id=3712' | jq -S . > api.json
 curl -s localhost:18000/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"listings","arguments":{"house":116,"item_id":3712}}}' |
@@ -155,7 +135,7 @@ Access:
 | Who | How | May |
 |---|---|---|
 | The collector | STS role `wow-ah-collector` (`modules/services/rgw-roles.nix`), ServiceAccount `wow-ah-collector` | read, list, add objects; never delete |
-| The MCP server and the auction API | STS role `wow-ah-mcp`, ServiceAccount `mcp-wow-ah` | read, list |
+| The auction API | STS role `wow-ah-mcp`, ServiceAccount `mcp-wow-ah` | read, list |
 | The game data service, for `recipes/` | STS role `wow-gamedata-wow-ah`, ServiceAccount `wow-gamedata` in namespace `wow-gamedata` (`manifests/wow-gamedata/README.md`) | read, list |
 | talos, for bulk analysis | RGW user `wow-ah-read`, key in `~/.aws/credentials` as profile `wow-ah`, nowhere else | read, list |
 

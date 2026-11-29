@@ -18,8 +18,8 @@ import (
 const maxBody = 64 << 20
 
 // APIError is an API's answer to a bad request (400) or a missing thing
-// (404). Its message is the API's own, which for the auction API is the
-// message the old MCP's tools gave for the same arguments.
+// (404). Its message is the API's own, which for the auction API is
+// internal/query's error for the same arguments.
 type APIError struct {
 	Code int
 	Msg  string

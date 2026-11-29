@@ -26,7 +26,7 @@ Read-only and data only.
 
 | Tool | Source | What it gives |
 |---|---|---|
-| `status`, `search_items`, `item`, `snapshots`, `listings`, `item_listings` | auction API | The old `wow-ah` MCP's six tools: the same names, schemas, descriptions and results |
+| `status`, `search_items`, `item`, `snapshots`, `listings`, `item_listings` | auction API | The auction data (`packages/wow-ah/internal/mcpserver`): the collector's status, item details, snapshots and listings; each returns the same JSON as its auction API endpoint |
 | `game_item` | game data API `/items/{id}` | An item from forever-db: sources, uses, what a recipe item teaches |
 | `npc` | `/npcs/{id}` | Level, zones, spawns, what it sells and drops, its quests |
 | `quest` | `/quests/{id}` | Givers, enders, objectives, rewards |

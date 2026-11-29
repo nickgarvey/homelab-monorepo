@@ -1,6 +1,6 @@
 // wow-ah-api serves the WoW Forever auction data the collector saves in the
-// RGW bucket wow-ah as a read-only JSON API (internal/httpapi), the same
-// queries as the MCP tools of wow-ah-mcp, for the WoW Forever MCP front end
+// RGW bucket wow-ah as a read-only JSON API (internal/httpapi), the queries
+// behind the WoW Forever MCP front end's auction tools
 // (k8s/manifests/mcp-wow-ah, api-*.yaml). It has no authentication of its
 // own; its network policy admits only the front end and Prometheus.
 //

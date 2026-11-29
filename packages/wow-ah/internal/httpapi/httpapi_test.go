@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"homelab/wow-ah/internal/mcpserver"
@@ -45,7 +46,7 @@ func get(t *testing.T, base, path string) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// mcpTool calls a tool on the MCP server over the same fixture and returns
+// mcpTool calls a tool of an MCP server over the same fixture and returns
 // its text content (the JSON of its structured output) and isError.
 func mcpTool(t *testing.T, base, name string, args map[string]any) (string, bool) {
 	t.Helper()
@@ -80,7 +81,8 @@ func mcpTool(t *testing.T, base, name string, args map[string]any) (string, bool
 // output alphabetically when it checks it against the output schema.)
 func TestSameAsMCP(t *testing.T) {
 	api, _ := newAPI(t)
-	srv := mcpserver.New(&mcpserver.Server{R: &reader.Reader{Blob: querytest.Fixture(t), Now: clock}, Now: clock})
+	srv := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "test", Version: "0"}, nil)
+	mcpserver.AddAuctionTools(srv, &query.Service{R: &reader.Reader{Blob: querytest.Fixture(t), Now: clock}, Now: clock})
 	mcp := httptest.NewServer(mcpserver.Handler(srv, "/mcp", []string{"127.0.0.1:*"}))
 	t.Cleanup(mcp.Close)
 

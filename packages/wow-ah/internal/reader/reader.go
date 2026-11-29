@@ -1,6 +1,6 @@
 // Package reader reads what the collector saved (keys in internal/snapshot
-// and internal/items) for internal/query, behind the MCP server and the HTTP
-// API: the collector's status, the list of snapshots, a snapshot's listings,
+// and internal/items) for internal/query, behind the auction HTTP API: the
+// collector's status, the list of snapshots, a snapshot's listings,
 // and item details. It never writes.
 package reader
 
