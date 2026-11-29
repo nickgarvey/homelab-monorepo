@@ -1,4 +1,4 @@
-# Restore tools for the Ceph backups on one storage node: `ceph-restore` (an RBD volume back from a snapshot) and `ceph-restore-kopia` (kopia connected to the repository).
+# Restore tools for the Ceph backups on the storage nodes: `ceph-restore` (an RBD volume back from a snapshot) and `ceph-restore-kopia` (kopia connected to the repository).
 #
 # The backups themselves are made by the ceph-backup worker on k3s
 # (k8s/manifests/ceph-backup, packages/ceph-backup-worker) into the Kopia

@@ -1,7 +1,7 @@
-// Package backup is the CephBackup workflow and its activities: a port of
-// the bash job in modules/services/ceph-backup.nix, item for item. The
-// activities shell out to rbd, ceph, rados, mount, rclone and kopia, and keep
-// that job's mount paths and Kopia sources, so snapshot history continues.
+// Package backup is the CephBackup workflow and its activities. The
+// activities shell out to rbd, ceph, rados, mount, rclone and kopia. Their
+// mount paths and Kopia sources are those of the bash job that made the
+// repository's earliest snapshots, so the snapshot history is one series.
 package backup
 
 import (
@@ -59,6 +59,10 @@ type Config struct {
 	// KopiaParallel caps the files Kopia uploads at once (0: Kopia's
 	// default), which bounds its memory on a first full copy.
 	KopiaParallel int
+
+	// SkipBuckets are RGW buckets left out of the inventory: never backed
+	// up, and absent from the metrics, so no alert covers them.
+	SkipBuckets []string
 }
 
 // cephArgs are the global options of rbd, ceph and rados.

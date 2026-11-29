@@ -1,10 +1,10 @@
 # ceph-backup-worker
 
 A Temporal worker that backs up everything stored in Ceph to the Kopia
-repository on Garage and copies that repository to Storj. It is a port of the
-bash job in `modules/services/ceph-backup.nix`, item for item: same mount
-paths, Kopia sources, tags and `root@ceph-backup` identity, so snapshot
-history continues. Recovery is unchanged: `docs/ceph-backup.md`.
+repository on Garage and copies that repository to Storj. Its mount paths,
+Kopia sources, tags and `root@ceph-backup` identity are those of the bash job
+that made the repository's earliest snapshots, so the snapshot history is one
+series. Recovery: `docs/ceph-backup.md`.
 
 Built here:
 
@@ -33,7 +33,7 @@ Workflow `CephBackup` (`internal/backup/workflow.go`):
    mappings on this node, clones and snapshots in every RBD pool), connects to
    the repository, sets the global policy, and lists the items: `rbd` (every
    image in every pool with the rbd application, ceph-csi ones named by PVC),
-   `rgw-metadata`, `rgw` (every bucket, from the admin-ops API), `cephfs`
+   `rgw-metadata`, `rgw` (every bucket, from the admin-ops API, except those named by `--skip-bucket`), `cephfs`
    (every filesystem), and `pool` items it cannot back up (unknown
    applications, RBD namespaces, pools the cephx key has no caps on).
 2. For each item, one at a time: `BackupRBD` / `BackupRGWMetadata` /

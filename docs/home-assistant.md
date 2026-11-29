@@ -68,13 +68,13 @@ remove it when done:
 ### From the Ceph backup (RGW or the bucket gone)
 
 The bucket's objects are in the Kopia repository, tagged `bucket:homeassistant-backup`.
-On joor:
+On joor, zah or frul:
 
     sudo ceph-restore-kopia snapshot list --all --tags bucket:homeassistant-backup
     sudo ceph-restore-kopia snapshot restore <snapshot-id>/<ts>.tar.zst /var/tmp/<ts>.tar.zst
 
-Then unpack as in the previous section. Without joor, or without Garage, see
-"From a machine other than joor" and "Off-site copy on Storj" in
+Then unpack as in the previous section. Without the Ceph nodes, or without
+Garage, see "From a machine other than the Ceph nodes" and "Off-site copy on Storj" in
 `docs/ceph-backup.md`.
 
 ### Checking a backup without touching the live state
@@ -102,7 +102,7 @@ These steps were done by hand and are recorded here so they can be redone.
      Set it with `aws iam put-user-policy` as a temporary account-root user, then
      remove that user.
    The backup job itself uses the STS role `homeassistant-backup`
-   (`modules/services/rgw-roles.nix`, deployed on joor) with lydia's SPIFFE
+   (`modules/services/rgw-roles.nix`, on the Ceph nodes) with lydia's SPIFFE
    identity, whose entry is in `k8s/manifests/spire/host-entries.yaml`.
 3. The bucket and its 30-day lifecycle rule, created with a temporary key of
    that user (as in the restore above):
