@@ -4,6 +4,38 @@ The WoW Forever game data service: it downloads forever-db releases into the
 Ceph RGW bucket `wow-gamedata`, keeps every version, and serves the current
 one. Design and task list: ait epic nix-QXYA4.
 
+| File | What it holds |
+|---|---|
+| `namespace.yaml` | Namespace `wow-gamedata` |
+| `service-account.yaml` | ServiceAccount `wow-gamedata`, the identity both RGW roles trust |
+| `spiffe-helper-configmap.yaml` | The sidecar that keeps the JWT-SVID RGW trades for the roles' credentials |
+| `deployment.yaml` | The service (`packages/wow-gamedata`), one replica, `Recreate` |
+| `service.yaml` | ClusterIP :8080 |
+| `network-policy.yaml` | Ingress from `mcp-wow-forever` and Prometheus; egress to DNS, GitHub and RGW |
+| `pod-monitor.yaml` | Prometheus scrapes `/metrics`; alerts in `manifests/prometheus/rules/wow-gamedata.yaml` |
+
+## Deploy (from `k8s/`)
+
+```sh
+nix build .#wow-gamedata-image
+skopeo copy docker-archive:result docker://oci.garvey.sh/wow-gamedata:<tag>   # tag in deployment.yaml
+kubectl apply -f manifests/wow-gamedata/ -f manifests/prometheus/rules/wow-gamedata.yaml   -f manifests/cilium/pod-ingress-default-deny.yaml
+kubectl -n wow-gamedata logs -f deploy/wow-gamedata
+```
+
+The image tag is `nix eval --raw .#wow-gamedata-image.imageTag`. The pod has
+no shell; to see the API without the front end,
+`kubectl -n wow-gamedata port-forward deploy/wow-gamedata 8080` (kubelet
+traffic is allowed on 8080) and `curl localhost:8080/status`.
+
+The service checks forever-db every 15 minutes (`CHECK_INTERVAL`), downloads a
+new release, gates it (no table below 90% of the current version's entries,
+meta.build not older), writes its Parquet tables and then flips
+`current.json`; the API reloads within `RELOAD_INTERVAL` (1 min). A refused
+release is in `status.json` (`rejected`) and raises
+`WowGamedataReleaseRejected`; to accept it anyway, the gate or `current.json`
+has to change.
+
 ## The bucket
 
 `wow-gamedata` is in the RGW account `k8s` (`RGW77873637642885287`), which

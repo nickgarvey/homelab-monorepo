@@ -30,6 +30,8 @@
 # - mcp-diabetes: manifests/mcp-diabetes/network-policy.yaml (likewise)
 # - mcp-wow-ah: manifests/mcp-wow-ah/mcp-network-policy.yaml (likewise) and
 #   collector-network-policy.yaml (the collector: Prometheus and probes only)
+# - wow-gamedata: manifests/wow-gamedata/network-policy.yaml (auth-less API,
+#   reachable from mcp-wow-forever and Prometheus only)
 # - valkey: manifests/valkey/network-policy.yaml (Valkey nodes, reachable from
 #   named client namespaces only)
 #
@@ -53,6 +55,7 @@ spec:
           - mcp-pages
           - mcp-diabetes
           - mcp-wow-ah
+          - wow-gamedata
           - valkey
       - key: k8s:openshell.ai/managed-by
         operator: DoesNotExist

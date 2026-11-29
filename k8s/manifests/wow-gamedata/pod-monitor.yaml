@@ -1,0 +1,17 @@
+# Prometheus scrapes /metrics (wowgd_*), which the rules in
+# manifests/prometheus/rules/wow-gamedata.yaml alert on.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: wow-gamedata
+  namespace: wow-gamedata
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  selector:
+    matchLabels:
+      app: wow-gamedata
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 60s
