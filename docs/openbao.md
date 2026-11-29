@@ -52,32 +52,35 @@ deploy is the fix.
 
 ## Admin login
 
+The commands below are `homelab-secrets` (`packages/homelab-secrets`), in the default
+dev shell (`nix develop`) and as `nix run .#homelab-secrets --`. It runs from anywhere
+in the repo and brings its own `sops`, `kubectl` and `tofu`.
+
 ```sh
-nix shell nixpkgs#openssl nixpkgs#curl nixpkgs#jq -c bash pki/openbao/login.sh > /dev/null  # prints a token
-export BAO_ADDR=https://openbao.home.garvey.sh:8200 BAO_TOKEN=$(bash pki/openbao/login.sh)
+homelab-secrets login > /dev/null   # prints a token
+export BAO_ADDR=https://openbao.home.garvey.sh:8200 BAO_TOKEN=$(homelab-secrets login)
 ```
 
-`login.sh` signs a one-minute JWT (RS256) with `~/.ssh/id_rsa`, the talos SSH key,
+`homelab-secrets login` signs a one-minute JWT (RS256) with `~/.ssh/id_rsa`, the talos SSH key,
 and exchanges it at `auth/jwt/login` for a one-hour `admin` token. The JWT auth
 method pins two public keys (`pki/openbao/*.pub.pem`): the talos key, and an
 offline key kept in `secrets/openbao-admin.yaml` (recipients: the user and the
 paper key). Without talos:
 
 ```sh
-bash pki/openbao/login.sh <(sops decrypt --extract '["offline_admin_key"]' secrets/openbao-admin.yaml)
+sops decrypt --extract '["offline_admin_key"]' secrets/openbao-admin.yaml | homelab-secrets login --key -
 ```
 
 ## Configuration changes
 
 ```sh
-nix shell nixpkgs#opentofu nixpkgs#sops nixpkgs#openssl nixpkgs#curl nixpkgs#jq \
-  -c bash pki/openbao/tofu.sh plan     # or apply
+homelab-secrets tofu plan     # or apply
 ```
 
-`tofu.sh` decrypts the state passphrase from `secrets/openbao-admin.yaml`, logs in
-with `login.sh` unless `VAULT_TOKEN` is set, and runs OpenTofu. The state
-(`pki/openbao/terraform.tfstate`) is committed, encrypted. Run `tofu init` once in
-a fresh checkout. OpenBao stores PEM keys without their trailing newline, hence the
+`homelab-secrets tofu` decrypts the state passphrase from `secrets/openbao-admin.yaml`,
+logs in unless `VAULT_TOKEN` is set, and runs OpenTofu in `pki/openbao`, running
+`tofu init` first in a fresh checkout. The state (`pki/openbao/terraform.tfstate`)
+is committed, encrypted; commit it after an apply. OpenBao stores PEM keys without their trailing newline, hence the
 `trimspace` in `main.tf`.
 
 ## Pod secrets
@@ -101,7 +104,7 @@ secrets:                       # encrypted
 ```
 
 `main.tf` makes a role and a policy for every namespace/serviceAccount pair it finds
-in those files, so a new app needs a `tofu.sh apply` before its pods can log in.
+in those files, so a new app needs a `homelab-secrets tofu apply` before its pods can log in.
 
 Pods get them as files from the Secrets Store CSI driver and `openbao-csi-provider`
 (`k8s/vendor/secrets-store-csi-driver`, `k8s/vendor/openbao-csi-provider`). At
@@ -150,20 +153,19 @@ CloudNativePG, csi-smb) stay k8s Secrets: they are sops-encrypted `v1/Secret` ma
 `k8s/secrets/k8s/<namespace>/<name>.yaml`, also encrypted to the user and the paper
 key only. Secrets nothing in the cluster reads, only used by hand (the Jellyfin SSO
 plugin's client secret), are plain sops files in `k8s/secrets/manual/`, which
-`push-secrets.sh` leaves alone.
+`homelab-secrets push` leaves alone.
 
-To add or change a secret, edit the file with `sops`, then from `k8s/`:
+To add or change a secret, edit the file with `sops`, then:
 
 ```sh
-nix shell nixpkgs#sops nixpkgs#openssl nixpkgs#curl nixpkgs#jq nixpkgs#kubectl \
-  -c bash scripts/push-secrets.sh [--dry-run] [<file>...]   # no file: all of them
+homelab-secrets push [--dry-run] [<file>...]   # no file: all of them
 ```
 
 It writes an entry from `secrets/openbao/` to KV only when its value differs (so KV
 versions record real changes), applies the files in `secrets/k8s/` with `kubectl apply --server-side` (client-side
 apply would copy the values into the last-applied-configuration annotation), and
 prints paths, never values. KV entries a file no longer names are reported, not
-deleted. A new namespace/serviceAccount also needs `tofu.sh apply` for its role,
+deleted. A new namespace/serviceAccount also needs `homelab-secrets tofu apply` for its role,
 and pods read changed values only after a restart (`kubectl rollout restart`).
 
 ## Recovery without talos
@@ -214,7 +216,7 @@ bao operator raft snapshot restore -force <file>.snap
 ```
 
 After the restore the node holds the snapshot's data, including its auth methods,
-so `login.sh` works against it. Tested on 2026-10-25 with a throwaway node on talos.
+so `homelab-secrets login` works against it. Tested on 2026-10-25 with a throwaway node on talos.
 Re-grow by starting the other nodes empty: `retry_join` brings them in.
 
 ## SSH certificates
@@ -226,7 +228,7 @@ principals; the `ngarvey` role signs for `ngarvey` only, for 8 hours.
 
 On talos, `modules/desktop/openbao-ssh-cert.nix` keeps
 `~/.local/state/openbao-ssh/deploy` (a key in no `authorized_keys`) signed: an hourly
-user timer renews once fewer than 2 hours remain, logging in with `login.sh`. The
+user timer renews once fewer than 2 hours remain, logging in with `homelab-secrets login`. The
 system ssh config offers that key first and `~/.ssh/id_rsa` second, so deploys and
 logins use the certificate, and fall back to `id_rsa` (the break-glass key, still in
 `authorized_keys`) when the certificate has expired and OpenBao is unreachable.

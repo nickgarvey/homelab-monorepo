@@ -8,7 +8,7 @@
 # loads every ~/.ssh key that has a .pub beside it, certificate included, and the
 # agent would keep each expired certificate as one more identity to offer first,
 # until sshd's MaxAuthTries ran out.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, inputs, ... }:
 let
   addr = "https://openbao.home.garvey.sh:8200";
   builderKey = "/var/lib/nix-builder-ssh/id_ed25519";
@@ -40,7 +40,7 @@ let
   };
   refresh = pkgs.writeShellApplication {
     name = "openbao-ssh-cert";
-    runtimeInputs = with pkgs; [ bash openssh openssl curl jq coreutils gnused ];
+    runtimeInputs = with pkgs; [ openssh curl jq coreutils gnused ];
     text = ''
       dir=$HOME/.local/state/openbao-ssh
       key=$dir/deploy
@@ -54,7 +54,7 @@ let
           exit 0
         fi
       fi
-      token=$(BAO_ADDR=${addr} bash ${../../pki/openbao/login.sh})
+      token=$(BAO_ADDR=${addr} ${lib.getExe inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.homelab-secrets} login)
       jq -n --arg k "$(cat "$key.pub")" '{public_key: $k, valid_principals: "ngarvey"}' \
         | curl -fsS -H "X-Vault-Token: $token" --data @- ${addr}/v1/ssh-user/sign/ngarvey \
         | jq -er '.data.signed_key | rtrimstr("\n")' > "$key-cert.pub.tmp"

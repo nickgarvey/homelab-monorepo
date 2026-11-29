@@ -51,5 +51,5 @@ identity by adding a policy (and its name to the ClusterRole there).
 
 Apply order: `vendor/cert-manager/cert-manager.yaml`, then
 `kubectl apply -f vendor/cert-manager-approver-policy/cert-manager-approver-policy.yaml`,
-then `bash scripts/push-secrets.sh secrets/k8s/cert-manager/rfc2136-tsig.yaml` (the TSIG
+then `homelab-secrets push secrets/k8s/cert-manager/rfc2136-tsig.yaml` (the TSIG
 key) and `kubectl apply -f manifests/cert-manager/`.

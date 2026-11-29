@@ -13,7 +13,7 @@ Vector idiom: a source, a VRL `remap`, and a `log_to_metric` transform.
 | `configmap.yaml` | The Vector config; every metric is defined here. |
 | `deployment.yaml` | `timberio/vector`, the version the hosts run. `--watch-config` reloads the config when the ConfigMap changes. |
 | `pod-monitor.yaml` | Prometheus scrapes `:9598` every 60s. |
-| `secrets/openbao/metrics-collector/metrics-collector.yaml` | Credentials for the APIs that need one (sops; pushed to OpenBao by `scripts/push-secrets.sh`). |
+| `secrets/openbao/metrics-collector/metrics-collector.yaml` | Credentials for the APIs that need one (sops; pushed to OpenBao by `homelab-secrets push`). |
 | `secret-provider-class.yaml` | The ServiceAccount, and the SecretProviderClass that mounts those credentials from OpenBao for Vector's `directory` secret backend (docs/openbao.md, "Pod secrets"). |
 
 When a poll fails, Vector keeps serving the last values until the sink's
@@ -68,13 +68,13 @@ The cluster is IPv6-only. For a target without an AAAA record, such as api.githu
 From `k8s/`:
 
 ```sh
-bash scripts/push-secrets.sh secrets/openbao/metrics-collector/metrics-collector.yaml
+homelab-secrets push secrets/openbao/metrics-collector/metrics-collector.yaml
 kubectl apply -f manifests/metrics-collector/namespace.yaml
 kubectl apply -f manifests/metrics-collector/
 ```
 
 The values must be in OpenBao before the pod starts (it fails to mount
-otherwise), and the role must exist (`pki/openbao/tofu.sh apply`). Vector reads
+otherwise), and the role must exist (`homelab-secrets tofu apply`). Vector reads
 secrets only at startup, so after changing one,
 `kubectl -n metrics-collector rollout restart deploy/metrics-collector`.
 

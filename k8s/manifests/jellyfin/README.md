@@ -28,7 +28,7 @@ accounts keep working beside it.
 
 Add them to `users_database.yml` in `secrets/openbao/authelia/authelia.yaml`
 with the group `jellyfin-users`, push it
-(`bash scripts/push-secrets.sh secrets/openbao/authelia/authelia.yaml`) and
+(`homelab-secrets push secrets/openbao/authelia/authelia.yaml`) and
 restart Authelia.
 
 ### Devices without a browser login (TVs, Jellyfin Media Player)
