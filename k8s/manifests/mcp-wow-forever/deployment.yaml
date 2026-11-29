@@ -1,0 +1,64 @@
+# The WoW Forever MCP server (packages/wow-ah, cmd/wow-forever-mcp): read-only
+# tools for Claude over the auction API (manifests/mcp-wow-ah, api-*.yaml)
+# and the game data API (manifests/wow-gamedata). It holds no data and no
+# state.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-wow-forever
+  namespace: mcp-wow-forever
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcp-wow-forever
+  template:
+    metadata:
+      labels:
+        app: mcp-wow-forever
+        app.kubernetes.io/managed-by: ngarvey-homelab
+    spec:
+      serviceAccountName: mcp-wow-forever
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          # packages/wow-ah: the tag is the store hash of the image's contents.
+          image: oci.garvey.sh/wow-forever-mcp:23xkb3292adsy3b585b5spxxciybx6sd
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: AUCTION_API
+              value: http://wow-ah-api.mcp-wow-ah.svc:8080
+            - name: GAMEDATA_API
+              value: http://wow-gamedata.wow-gamedata.svc:8080
+            - name: MCP_ALLOWED_HOSTS
+              value: mcp.home.garvey.sh,localhost:*,127.0.0.1:*
+            # 80% of the limit: the largest responses (item_demand's
+            # item_listings pages) are a few MB each.
+            - name: GOMEMLIMIT
+              value: 200MiB
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi

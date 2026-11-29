@@ -163,6 +163,8 @@ in
     wow-ah-mcp-image = wow-ah.mcp-image;
     wow-ah-api = wow-ah.api;
     wow-ah-api-image = wow-ah.api-image;
+    wow-forever-mcp = wow-ah.forever-mcp;
+    wow-forever-mcp-image = wow-ah.forever-mcp-image;
     wow-gamedata = wow-gamedata.package;
     wow-gamedata-image = wow-gamedata.image;
     homelab-secrets = homelab-secrets.package;

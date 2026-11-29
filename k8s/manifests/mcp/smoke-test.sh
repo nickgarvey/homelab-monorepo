@@ -10,6 +10,7 @@
 # token is refused by every module but its own:
 #
 #   NOTES_TOKEN=<jwt> ANKI_TOKEN=<jwt> PAGES_TOKEN=<jwt> DIABETES_TOKEN=<jwt> WOW_AH_TOKEN=<jwt> \
+#   WOW_FOREVER_TOKEN=<jwt> \
 #     k8s/manifests/mcp/smoke-test.sh
 #
 # Needs curl, jq and openssl.
@@ -17,7 +18,7 @@ set -u
 
 GATEWAY="${GATEWAY:-[2001:470:482f:2::5013]}"
 PORT="${PORT:-443}"
-MODULES=(notes anki pages diabetes wow-ah)
+MODULES=(notes anki pages diabetes wow-ah wow-forever)
 
 curl_opts=(-sS --max-time 15
   --resolve "mcp.home.garvey.sh:${PORT}:${GATEWAY}")
@@ -84,7 +85,7 @@ check "mcp: unknown module -> 404" "$(status "$mcp/nope/mcp")" 404
 # Real tokens, from ticket nix-xcFoC.5's Authelia clients.
 for m in "${MODULES[@]}"; do
   var="${m^^}_TOKEN"
-  var="${var//-/_}"   # wow-ah -> WOW_AH_TOKEN
+  var="${var//-/_}"   # wow-forever -> WOW_FOREVER_TOKEN
   token="${!var:-}"
   [ -z "$token" ] && { echo "skip $m: pass-through ($var unset)"; continue; }
   s=$(mcp_post "$m" -H "Authorization: Bearer $token")

@@ -1,0 +1,55 @@
+# The MCP server has no authentication of its own (the gateway checks
+# tokens), so only the gateway may reach it, and it may reach only the two
+# APIs and DNS. The namespace is excluded from
+# manifests/cilium/pod-ingress-default-deny.yaml, whose allow-from-cluster
+# would otherwise widen this. The APIs' own policies admit this namespace.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mcp-wow-forever
+  namespace: mcp-wow-forever
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "MCP server: ingress from the MCP gateway only; egress to the auction and game data APIs and DNS only"
+  endpointSelector:
+    matchLabels:
+      app: mcp-wow-forever
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp
+            app: mcp-gateway
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+    # kubelet probes, from this pod's own node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-wow-ah
+            app: wow-ah-api
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: wow-gamedata
+            app: wow-gamedata
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
