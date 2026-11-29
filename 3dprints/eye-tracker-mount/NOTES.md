@@ -38,8 +38,9 @@ joined by a bar below the tab carrying:
 
 ## Camera tilt shims (`camera-shim.scad`)
 - With the 6 mm lenses (about 23° vertical field of view) the mount's 18° tilt aimed the cameras
-  at the chin and neck. A shim screwed onto each camera block adds tilt; the plate has a
-  labelled pair at 15°, 20° and 25° (33°, 38° and 43° in total).
+  at the chin and neck. A ruler held at the eye (2026-11-28, eye ~53 cm from the monitor) put the
+  eye ~29° above the camera axis, and the axis close to level rather than 18° up. A shim screwed
+  onto each camera block adds tilt; the plate has a labelled pair at 25°, 30° and 35°.
 - The shim drops onto the block's four standoffs (pockets on its underside). Two M2 x 6 screws go
   down through the hollow posts at one diagonal into the block's inserts; drive them before
   the camera goes on. The camera screws into two new M2*H4 inserts in the shim's standoffs at

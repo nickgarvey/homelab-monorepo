@@ -11,7 +11,7 @@ include <BOSL2/std.scad>
 $fa = 2; $fs = 0.4;
 
 // --- Shim ---
-delta      = 20;     // extra tilt up, on top of the mount's own 18°
+delta      = 30;     // extra tilt up, added to the camera block's own
 size       = 37;     // footprint (square), covers the block's 7 mm standoffs on a 28 mm square
 t_min      = 3;      // thickness at the thin (top) edge
 under      = 1;      // underside pockets that locate the shim on the block's standoffs
@@ -80,7 +80,7 @@ module shim(d = delta, label = true) {
 }
 
 // A pair of each angle, flat side down (z = 0 is the bed).
-angles = [15, 20, 25];
+angles = [25, 30, 35];
 module plate() {
     for (i = [0 : len(angles) - 1], j = [0, 1])
         translate([j * (size + 6), i * (size + 6), under]) shim(angles[i]);
