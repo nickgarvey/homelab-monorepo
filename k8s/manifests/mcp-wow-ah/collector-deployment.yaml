@@ -1,0 +1,157 @@
+# The WoW Forever auction collector (packages/wow-ah, cmd/wow-ah-collector):
+# every 5 minutes it polls every US auction house with If-Modified-Since and
+# saves each new snapshot, and the details of every item listed, into the RGW
+# bucket wow-ah. Every Battle.net request counts against the budget shared
+# through Valkey (manifests/valkey). It is the bucket's only writer, so
+# exactly one runs: Recreate, never two side by side.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wow-ah-collector
+  namespace: mcp-wow-ah
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: wow-ah-collector
+  template:
+    metadata:
+      labels:
+        app: wow-ah-collector
+        app.kubernetes.io/managed-by: ngarvey-homelab
+    spec:
+      serviceAccountName: wow-ah-collector
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # A native sidecar (restartPolicy Always): it starts before the
+        # collector and keeps running. Its startup probe passes once the
+        # JWT-SVID file is written, so the collector never starts without one.
+        - name: spiffe-helper
+          image: ghcr.io/spiffe/spiffe-helper:0.11.0
+          restartPolicy: Always
+          args: ["-config", "/etc/spiffe-helper/helper.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: spiffe-workload-api
+              mountPath: /spiffe-workload-api
+              readOnly: true
+            - name: spiffe-helper-config
+              mountPath: /etc/spiffe-helper
+              readOnly: true
+            - name: rgw-token
+              mountPath: /run/rgw-token
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: 8081
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8081
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: collector
+          # packages/wow-ah: the tag is the store hash of the image's contents.
+          image: oci.garvey.sh/wow-ah-collector:zz392v58jwfgs33aqykkivagxni1215d
+          ports:
+            - containerPort: 8080
+              name: metrics
+          env:
+            - name: BUCKET
+              value: wow-ah
+            - name: BNET_REGION
+              value: us
+            - name: BNET_SECRETS_DIR
+              value: /run/secrets/wow-ah
+            # The headless Service resolves to the node pods; the cluster
+            # client discovers the topology from either.
+            - name: VALKEY_ADDRS
+              value: valkey-valkey.valkey.svc.cluster.local:6379
+            - name: VALKEY_USERNAME
+              value: wow-ah
+            - name: VALKEY_PASSWORD_FILE
+              value: /run/secrets/wow-ah/valkey-password
+            - name: POLL_INTERVAL
+              value: 5m
+            - name: ITEM_RATE
+              value: "3"
+            # S3 credentials: RGW STS trades the JWT-SVID for temporary keys
+            # of the role wow-ah-collector (modules/services/rgw-roles.nix).
+            # No AWS_ACCESS_KEY_ID: static keys win over web identity.
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: /run/rgw-token/jwt_svid.token
+            - name: AWS_ROLE_ARN
+              value: arn:aws:iam::RGW77873637642885287:role/nix-managed/wow-ah-collector
+            - name: AWS_ROLE_SESSION_NAME
+              value: wow-ah-collector
+            - name: AWS_ENDPOINT_URL_STS
+              value: https://rgw.home.garvey.sh
+            - name: AWS_ENDPOINT_URL_S3
+              value: https://rgw.home.garvey.sh
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/wow-ah
+              readOnly: true
+            - name: rgw-token
+              mountPath: /run/rgw-token
+              readOnly: true
+          # One snapshot is parsed and encoded at a time; the largest house
+          # (~180k listings, 17 MB of JSON) is the peak.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        # From OpenBao (collector-secrets.yaml).
+        - name: secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: wow-ah-collector
+        # The SPIRE agent's Workload API socket.
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true
+        - name: spiffe-helper-config
+          configMap:
+            name: wow-ah-collector-spiffe-helper
+        - name: rgw-token
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

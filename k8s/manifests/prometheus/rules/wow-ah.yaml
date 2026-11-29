@@ -22,3 +22,24 @@ spec:
           annotations:
             summary: "The wow-ah bucket holds {{ $value | humanize }}B, over 100 GB"
             description: "Every snapshot is kept forever by design; this is the size the user asked to be told about. Decide whether to keep growing, shrink the Parquet, or prune. status.json in the bucket has bucket_bytes and when it was measured. See k8s/manifests/mcp-wow-ah/README.md."
+
+        # A house that stops updating loses data: Blizzard serves only the
+        # latest snapshot. Houses update hourly; stale means 2 hours without
+        # a new one (the collector's threshold).
+        - alert: WowAhSnapshotsStale
+          expr: max(wowah_stale_snapshots) > 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $value }} WoW auction house/kind pairs have no new snapshot for over 2 hours"
+            description: "status.json in the wow-ah bucket lists them under stale. One house going quiet can be Blizzard; all of them is the collector (check its logs, 429s in wowah_bnet_requests_total, the shared Valkey). See k8s/manifests/mcp-wow-ah/README.md."
+
+        - alert: WowAhCollectorNoSuccess
+          expr: time() - max(wowah_last_success_seconds) > 3600 or absent(wowah_last_success_seconds)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The WoW auction collector has not finished a cycle without error for over an hour"
+            description: "Cycles run every 5 minutes. Check `kubectl -n mcp-wow-ah logs deploy/wow-ah-collector`; a 429 pauses every caller, and an unreachable Valkey stops all Battle.net requests. With no metrics at all, Prometheus cannot scrape it."

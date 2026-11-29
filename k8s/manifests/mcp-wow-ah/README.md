@@ -5,6 +5,42 @@ every listing of every US auction house from the Battle.net API, about hourly,
 into the Ceph RGW bucket `wow-ah`, kept forever, and an MCP server that reads
 it. Design and task list: ait epic nix-kgIKT.
 
+| File | What it holds |
+|---|---|
+| `namespace.yaml` | Namespace `mcp-wow-ah` |
+| `collector-secrets.yaml` | ServiceAccount `wow-ah-collector` and its OpenBao mount: Battle.net client ID and secret, Valkey password |
+| `spiffe-helper-configmap.yaml` | The sidecar that keeps the JWT-SVID RGW trades for the collector role's credentials |
+| `collector-deployment.yaml` | The collector (`packages/wow-ah`), one replica, `Recreate` |
+| `collector-network-policy.yaml` | Egress to DNS, Battle.net, RGW and Valkey only; ingress from Prometheus and probes |
+| `collector-pod-monitor.yaml` | Prometheus scrapes `/metrics`; alerts in `manifests/prometheus/rules/wow-ah.yaml` |
+| `../../secrets/openbao/mcp-wow-ah/wow-ah-collector.yaml` | The secrets' values |
+
+## Deploy the collector (from `k8s/`)
+
+```sh
+nix build .#wow-ah-collector-image
+skopeo copy docker-archive:result docker://oci.garvey.sh/wow-ah-collector:<tag>   # tag in collector-deployment.yaml
+(cd .. && pki/openbao/tofu.sh apply)   # OpenBao role mcp-wow-ah.wow-ah-collector
+nix shell nixpkgs#sops -c bash scripts/push-secrets.sh secrets/openbao/mcp-wow-ah/wow-ah-collector.yaml
+kubectl apply -f manifests/mcp-wow-ah/ -f manifests/prometheus/rules/wow-ah.yaml
+kubectl -n mcp-wow-ah logs -f deploy/wow-ah-collector
+```
+
+The image tag is `nix eval --raw .#wow-ah-collector-image.imageTag`. The
+shared Valkey's network policy (`manifests/valkey/network-policy.yaml`)
+already lets this namespace in.
+
+What a healthy collector shows: `status.json` in the bucket with `ok: true`
+and no `stale` pairs; `wowah_bnet_requests_total` mostly 304s; the item
+backlog (`wowah_items_pending`) falling by about 600 per cycle on the first
+run (about 7,650 items, an hour). The first cycle also measures the bucket
+(`wowah_bucket_bytes`), then once a day.
+
+Dev runs on talos write to a local directory (talos's key is read-only)
+but use the real Battle.net and the shared Valkey budget:
+`BLOB_DIR=... VALKEY_SOURCE_IP=2001:470:482f::5 VALKEY_ADDRS=... wow-ah-collector`
+(see the header of `packages/wow-ah/cmd/wow-ah-collector/main.go`).
+
 ## The bucket
 
 `wow-ah` is in the RGW account `k8s` (`RGW77873637642885287`), which owns it,

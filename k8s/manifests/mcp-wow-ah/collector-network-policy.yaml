@@ -1,0 +1,79 @@
+# The collector's traffic. Egress is limited to what it needs: DNS, the
+# Battle.net API and OAuth (IPv4-only, reached as DNS64 addresses through the
+# router's NAT64, which toFQDNs follows), RGW, and the Valkey nodes. Ingress:
+# Prometheus scraping /metrics, and kubelet probes. While the namespace is not
+# excluded from manifests/cilium/pod-ingress-default-deny.yaml, that policy
+# also lets in the rest of the cluster; /metrics has nothing secret.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: wow-ah-collector
+  namespace: mcp-wow-ah
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "Collector: egress to DNS, Battle.net, RGW and Valkey only; ingress from Prometheus and probes"
+  endpointSelector:
+    matchLabels:
+      app: wow-ah-collector
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: prometheus
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # kubelet probes, from this pod's own node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+            - port: "8081"
+              protocol: TCP
+  egress:
+    # DNS through Cilium's DNS proxy, which is what lets toFQDNs below learn
+    # the addresses those names resolve to.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: us.api.blizzard.com
+        - matchName: oauth.battle.net
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # https://rgw.home.garvey.sh (S3 and STS): RGW runs on joor, zah and frul,
+    # which are k3s nodes, so Cilium sees them as host / remote-node.
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # The shared Valkey (manifests/valkey); a cluster client dials the node
+    # pods directly.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: valkey
+            valkey.io/cluster: valkey
+            app.kubernetes.io/component: valkey-node
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
