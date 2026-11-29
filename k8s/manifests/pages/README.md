@@ -17,7 +17,7 @@ Authelia's session cookie covers it.
 - **Credentials:** none stored. The spiffe-helper sidecar keeps the pod's
   JWT-SVID in a file, and Caddy's S3 client trades it with RGW's STS for
   temporary keys of the read-only role `pages` (`modules/services/rgw-roles.nix`,
-  deployed on joor).
+  on the Ceph nodes).
 - **The bucket is not public.** An anonymous request to RGW for it gets 403,
   so the only way to read a page is through this Caddy and Authelia.
 - **Reachable from the internet** over IPv4: WAN :443 goes through the HAProxy

@@ -27,18 +27,18 @@ not backed up; they are in k8s/.
 ## What recovery needs
 
 - The Kopia repository password and the Garage key: `secrets/ceph-backup.yaml`,
-  decryptable by ngarvey and joor.
+  decryptable by ngarvey, joor, zah and frul.
 - Network access to `garage.home.garvey.sh`, or, for the off-site copy, the
   Storj access grant in the same file and IPv4 (below).
-- `kopia`. joor has everything wired up (`ceph-restore`, `ceph-restore-kopia`,
-  `rclone`, from `modules/services/ceph-restore.nix`); any other machine can
-  connect by hand (below).
+- `kopia`. joor, zah and frul have everything wired up (`ceph-restore`,
+  `ceph-restore-kopia`, `rclone`, from `modules/services/ceph-restore.nix`);
+  any other machine can connect by hand (below).
 
 Nothing here depends on Ceph or Kubernetes still working.
 
 ## Look at the backups
 
-On joor:
+On joor, zah or frul:
 
     sudo ceph-restore-kopia snapshot list --all                       # everything
     sudo ceph-restore-kopia snapshot list --all --tags pvc:<pvc>      # one volume
@@ -68,7 +68,7 @@ image with the PVC).
 1. Scale the app to 0: nothing may have the volume mapped.
 2. If the PVC is gone, re-apply it from k8s/. ceph-csi creates a new,
    empty image.
-3. On joor:
+3. On joor, zah or frul:
 
        sudo ceph-restore <namespace> <pvc> [snapshot-id]
 
@@ -85,7 +85,7 @@ image with the PVC).
 
 The backup's role is read-only, so make a temporary writer in the
 bucket owner's account (`"owner"` in `radosgw-admin bucket stats --bucket=<b>`;
-the apps' account is `RGW77873637642885287`). On joor:
+the apps' account is `RGW77873637642885287`). On joor, zah or frul:
 
     A=RGW77873637642885287
     sudo radosgw-admin user create --uid=restore-tmp --display-name=restore-tmp --account-id=$A
@@ -111,7 +111,7 @@ rgw-metadata snapshot (versioning, policy, lifecycle) and reapply by hand.
 
 ## 4. CephFS files back
 
-Mount the filesystem with the admin key and restore into it. On joor:
+Mount the filesystem with the admin key and restore into it. On joor, zah or frul:
 
     sudo mkdir -p /mnt/local-drive
     sudo mount.ceph admin@$(sudo ceph fsid).local-drive=/ /mnt/local-drive -o ms_mode=secure
@@ -152,7 +152,7 @@ What a rebuild uses, besides the backups:
        for o in oidc/*; do sudo rados -p default.rgw.meta -N oidc put "$(basename "$o")" "$o"; done
 
    Do not put `bucket` or `bucket.instance`: those need the bucket index the
-   objects restore creates. Deploy joor afterwards so rgw-roles reconciles.
+   objects restore creates. Deploy a Ceph node afterwards so rgw-roles reconciles.
 3. Buckets: section 3 for each (`snapshot list --all --tags kind:rgw`).
 4. CephFS: section 4, whole filesystem.
 5. Volumes: apply ceph-csi, then every app's PVCs with the apps scaled to 0;
@@ -161,7 +161,7 @@ What a rebuild uses, besides the backups:
 
 Up to a day of data is lost (daily backups).
 
-## From a machine other than joor
+## From a machine other than the Ceph nodes
 
     export KOPIA_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...   # from sops -d secrets/ceph-backup.yaml
     kopia repository connect s3 --bucket=ceph-backup \

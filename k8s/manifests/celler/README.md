@@ -21,8 +21,8 @@ key, in `configmap.yaml`.
 1. RGW role. cellerd has no S3 key: the spiffe-helper sidecar keeps its
    JWT-SVID in a file, and cellerd trades that for temporary credentials of
    the `celler` role with RGW's STS (`AWS_*` in `deployment.yaml`). The role is
-   the `celler` entry in `modules/services/rgw-roles.nix`; deploy the host
-   that imports it (joor) and check that it exists:
+   the `celler` entry in `modules/services/rgw-roles.nix`; deploy a Ceph
+   node (joor, zah or frul) and check that it exists:
    ```sh
    ssh joor sudo radosgw-admin role get --account-id=RGW77873637642885287 --role-name=celler
    ```

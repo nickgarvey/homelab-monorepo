@@ -6,9 +6,9 @@
     ../../modules/core/nixos-common.nix
     ../../modules/networking/thunderbolt-mesh.nix
     ../../modules/services/ceph.nix
-    # Restore tools for the Ceph backups; one node is enough.
+    # Restore tools for the Ceph backups, on every Ceph node.
     ../../modules/services/ceph-restore.nix
-    # The RGW STS roles for k3s apps; one node reconciles them.
+    # The RGW STS roles for k3s apps; every Ceph node reconciles them.
     ../../modules/services/rgw-roles.nix
   ];
 

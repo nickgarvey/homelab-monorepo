@@ -119,7 +119,8 @@ which trusts this OIDC provider with client ID (audience) `rgw.home.garvey.sh`.
 
 1. Give the app its own ServiceAccount (pods sharing one share the role).
 2. Declare it in `modules/services/rgw-roles.nix` (namespace, ServiceAccount,
-   bucket prefix) and deploy joor. Its role,
+   bucket prefix), bump `services.rgwRoles.version` there, and deploy a
+   Ceph node (joor, zah or frul). Its role,
    `arn:aws:iam::RGW77873637642885287:role/nix-managed/<name>`, may use only
    buckets starting with the prefix, and creates them itself.
 3. In the pod: keep a JWT-SVID with audience `rgw.home.garvey.sh` in a file

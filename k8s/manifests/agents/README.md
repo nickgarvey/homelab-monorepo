@@ -355,7 +355,7 @@ kubectl apply -f manifests/agents/agent-token-service.yaml
 kubectl -n agents rollout status deploy/agent-token
 ```
 
-The RGW role takes effect when joor is deployed. `postgres-1` is whichever
+The RGW role takes effect when a Ceph node (joor, zah or frul) is deployed. `postgres-1` is whichever
 instance is primary (`kubectl -n postgres get cluster postgres`).
 
 The Matrix bridge, with Synapse and MAS running (`manifests/matrix`) and the

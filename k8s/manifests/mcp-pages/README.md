@@ -31,7 +31,7 @@ client `claude-pages`).
 
 ## Apply (from `k8s/`)
 
-Deploy joor first (the role), then:
+Deploy a Ceph node (joor, zah or frul) first, for the role; then:
 
 ```sh
 kubectl apply -f manifests/mcp-pages/namespace.yaml

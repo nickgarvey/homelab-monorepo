@@ -81,7 +81,7 @@ and is refused CreateBucket and PutObject (403).
 ## Apply (from `k8s/`)
 
 The cephx key and admin-ops user (`docs/ceph-bootstrap/07-ceph-backup-worker.sh`)
-and the RGW role (deploy joor) first, and the worker's OpenBao role
+and the RGW role (deploy a Ceph node) first, and the worker's OpenBao role
 (`pki/openbao/tofu.sh apply`). Then Temporal:
 
 ```sh
