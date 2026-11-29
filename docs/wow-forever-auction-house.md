@@ -219,21 +219,41 @@ class); `game_search` and `game_item` are forever-db's.
 - **Faction-only demand stays on the faction house.** For example, Tough
   Condor Meat and Redridge Goulash are for an Alliance-only quest and recipe.
   Blackwater asks for them can be high without anyone buying.
-- **Prices follow the players' day and week.** When US players are online,
-  they quest and farm, and list what they loot, so supply rises and floors
-  fall through the day. On weekends more people play, and for longer. On
-  Sunday 2026-11-29, from 04:26 UTC (Saturday night in the US) to 19:26 UTC
-  (Sunday afternoon), many items on 110 fell steadily, hour after hour: two
-  new Leatherworking patterns went from 11–15g to under 1g, Recipe: Mighty
-  Rage Potion from 33g to 2g 90s, Brilliant Chromatic Scale from 3g 71s to
-  95s, and Burning Charm from 13s to 4s. Two consequences:
+- **Prices move through the day, but common goods have no weekly cycle.**
+  forever-ah's 14 days on 110 (2026-11-15 to 11-29, two weekends) show no
+  weekend discount worth trading. The daily median of Linen, Silk and
+  Mageweave Cloth, Iron Ore, Strange Dust, Lesser Mystic Essence, Medium
+  Leather, Peacebloom and Bruiseweed was no lower on weekends than midweek.
+  Wool was about 5–10% lower, which the 5% cut and the capital tied up eat.
+  Wool's hourly median stayed between 175c and 200c almost all week. Buying
+  common goods at the weekend to resell midweek does not pay.
+
+  What does fall hour after hour, as on Sunday 2026-11-29 from 04:26 to
+  19:26 UTC, is one of two other things:
+  - **New Forever items finding their price as supply grows.** Two new
+    Leatherworking patterns went from 11–15g to under 1g that day, Recipe:
+    Mighty Rage Potion from 33g to 2g 90s, Brilliant Chromatic Scale from
+    3g 71s to 95s, and Burning Charm from 13s to 4s. This is a slide over days
+    or weeks, not a daily dip that comes back.
+  - **A reset wearing off.** Other sellers undercut a bought-up market back
+    down (see "Markets get reset").
+
+  Some items trend over weeks instead. Lesser Mageblood Elixir went from
+  about 6.9s to 14s and Lesser Arcane Elixir from 8.8s to 17s over those
+  14 days, and Kingsblood, their herb, from 2s to 3.4s. Kingsblood was also
+  bought up in bursts: around 20:26 UTC on Tuesday and Thursday and 14:26 on
+  Saturday its floor jumped to 4.6–6s, then fell back within hours. Three
+  bursts do not make a pattern; check for more once the collector has weeks
+  of data.
+
+  So:
   - A price that falls all day is not a mispricing to flip. Buy the dip only
     where the price held for hours and a few cheap listings now sit below a
     wall at the old level.
-  - Judge a price against the same hour and day of the week, not against the
-    previous few hours. A floor taken on a weekend afternoon is not a weekday
-    morning's floor. Once the collector has a few weeks of data, measure the
-    cycle with the query
+  - Judge a price against the item's own days-long history (its floor before
+    any reset, and its trend), not against the last few hours. Once the
+    collector has a few weeks of data, check for hour-of-day and weekday
+    effects with the query
     [Hourly floor of chosen items](#hourly-floor-of-chosen-items), grouped by
     weekday and hour.
 - **Craftsman's Writs are cheap on faction houses and dear on Blackwater.**
@@ -253,7 +273,7 @@ class); `game_search` and `game_item` are forever-db's.
    snapshots ([Hourly floor of chosen items](#hourly-floor-of-chosen-items))
    and its units gone (`item_demand`). Drop gaps that exist only since a
    reset, and compare prices taken at the same time of day and week (see
-   "Prices follow the players' day and week"). If our data is too short to
+   "Prices move through the day, but common goods have no weekly cycle"). If our data is too short to
    tell, say so; use forever-ah's 14-day history only after asking.
 4. **Find who buys it.** Run `item_demand` on each survivor (uses, sources,
    and units gone on both houses), and `game_item` for details such as the
