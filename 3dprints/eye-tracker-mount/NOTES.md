@@ -41,9 +41,12 @@ joined by a bar below the tab carrying:
   at the chin and neck. A ruler held at the eye (2026-11-28, eye ~53 cm from the monitor) put the
   eye ~29° above the camera axis, and the axis close to level rather than 18° up. A shim screwed
   onto each camera block adds tilt; the plate has a labelled pair at 25°, 30° and 35°.
-- The shim drops onto the block's four standoffs (pockets on its underside). Two M2 x 6 screws go
-  down through the hollow posts at one diagonal into the block's inserts; drive them before
+- The shim drops onto the block's four standoffs (pockets on its underside). Two M2 x 6 (or x 8)
+  screws go into the block's inserts at the bottom-right and top-left corners (seen from the
+  front), each on a 3 mm floor in a corner notch open to the top and sides; drive them before
   the camera goes on. The camera screws into two new M2*H4 inserts in the shim's standoffs at
-  the other diagonal, with the same screws as before.
+  the other diagonal, with the same screws as before, and rests on two pads.
+- The bottom-right corner is where the camera's USB connector sits (it was tight against the
+  block's slot edge and standoff); the shim leaves that whole corner open above the floor.
 - The thick end goes at the cable end (bottom); the cable slot continues through the shim.
 - Prints as laid out, flat side down, no supports.
