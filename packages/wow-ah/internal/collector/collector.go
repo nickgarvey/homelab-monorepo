@@ -59,6 +59,10 @@ type State struct {
 	RefreshStarted   time.Time            `json:"refresh_started"` // non-zero while a full recheck runs
 	RefreshVersion   string               `json:"refresh_version"`
 	VersionCheckedAt time.Time            `json:"version_checked_at"`
+
+	// The bucket's total size, measured once a day (SizeInterval).
+	BucketBytes      int64     `json:"bucket_bytes"`
+	BucketMeasuredAt time.Time `json:"bucket_measured_at"`
 }
 
 type ItemState struct {
@@ -87,6 +91,7 @@ type Collector struct {
 	VersionInterval time.Duration // default 1 h
 	Backstop        time.Duration // full recheck if none for this long, default 30 days
 	HousesInterval  time.Duration // house index recheck, default 1 h
+	SizeInterval    time.Duration // bucket size measurement, default 24 h
 
 	Metrics *Metrics
 
@@ -121,6 +126,9 @@ func (c *Collector) defaults() {
 	}
 	if c.HousesInterval == 0 {
 		c.HousesInterval = time.Hour
+	}
+	if c.SizeInterval == 0 {
+		c.SizeInterval = 24 * time.Hour
 	}
 	if c.Log == nil {
 		c.Log = slog.Default()
@@ -198,7 +206,26 @@ func (c *Collector) cycle(ctx context.Context) error {
 			}
 		}
 	}
-	return c.refreshItems(ctx)
+	if err := c.refreshItems(ctx); err != nil {
+		return err
+	}
+	c.measure(ctx)
+	return nil
+}
+
+// measure sums the bucket once per SizeInterval; a failure is logged and
+// retried next cycle, and never fails the cycle.
+func (c *Collector) measure(ctx context.Context) {
+	if !c.st.BucketMeasuredAt.IsZero() && c.now().Sub(c.st.BucketMeasuredAt) < c.SizeInterval {
+		return
+	}
+	n, err := c.Blob.Size(ctx)
+	if err != nil {
+		c.Log.Error("measuring the bucket failed", "error", err)
+		return
+	}
+	c.st.BucketBytes, c.st.BucketMeasuredAt = n, c.now()
+	c.Log.Info("bucket size", "bytes", n)
 }
 
 // fatal errors end the cycle: a 429 (everyone is backing off) or a
@@ -451,6 +478,8 @@ type Status struct {
 	OK               bool          `json:"ok"`
 	Error            string        `json:"error,omitempty"`
 	RequestsLastHour *int64        `json:"requests_last_hour,omitempty"` // every caller, from the shared limiter
+	BucketBytes      int64         `json:"bucket_bytes"`
+	BucketMeasuredAt time.Time     `json:"bucket_measured_at"`
 	Houses           []HouseStatus `json:"houses"`
 	Stale            []string      `json:"stale"` // "<house>/<kind>" not updated for StaleAfter
 	Items            ItemsStatus   `json:"items"`
@@ -485,7 +514,7 @@ func (c *Collector) stale() []string {
 }
 
 func (c *Collector) status(ctx context.Context, cycleErr error) Status {
-	s := Status{Updated: c.now(), OK: cycleErr == nil, Stale: c.stale()}
+	s := Status{Updated: c.now(), OK: cycleErr == nil, Stale: c.stale(), BucketBytes: c.st.BucketBytes, BucketMeasuredAt: c.st.BucketMeasuredAt}
 	if cycleErr != nil {
 		s.Error = cycleErr.Error()
 	}

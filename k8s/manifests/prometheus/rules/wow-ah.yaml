@@ -1,0 +1,24 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: wow-ah-alerts
+  namespace: prometheus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+    prometheus: prometheus
+spec:
+  groups:
+    - name: wow-ah
+      rules:
+        # The WoW Forever auction collector (packages/wow-ah,
+        # k8s/manifests/mcp-wow-ah) keeps every snapshot forever in the RGW
+        # bucket wow-ah, about 28 MB an hour (~245 GB a year), and sums the
+        # bucket once a day. The user set 100 GB as the point to look again.
+        - alert: WowAhBucketOver100GB
+          expr: max(wowah_bucket_bytes) > 100e9
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "The wow-ah bucket holds {{ $value | humanize }}B, over 100 GB"
+            description: "Every snapshot is kept forever by design; this is the size the user asked to be told about. Decide whether to keep growing, shrink the Parquet, or prune. status.json in the bucket has bucket_bytes and when it was measured. See k8s/manifests/mcp-wow-ah/README.md."

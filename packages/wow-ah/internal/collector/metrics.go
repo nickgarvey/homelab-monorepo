@@ -18,6 +18,7 @@ type Metrics struct {
 	stale                   prometheus.Gauge
 	itemsKnown, itemsPend   prometheus.Gauge
 	lastSuccess             prometheus.Gauge
+	bucketBytes             prometheus.Gauge
 }
 
 // NewMetrics registers on reg (nil: a private registry, for tests).
@@ -46,9 +47,11 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Items waiting for a lookup or recheck."}),
 		lastSuccess: prometheus.NewGauge(prometheus.GaugeOpts{Name: "wowah_last_success_seconds",
 			Help: "When a cycle last finished without error, Unix seconds."}),
+		bucketBytes: prometheus.NewGauge(prometheus.GaugeOpts{Name: "wowah_bucket_bytes",
+			Help: "Total size of the bucket, measured once a day."}),
 	}
 	reg.MustRegister(m.Requests, m.snapshots, m.pollErrors, m.itemsChangedSameVersion, m.cycles,
-		m.lastModified, m.stale, m.itemsKnown, m.itemsPend, m.lastSuccess)
+		m.lastModified, m.stale, m.itemsKnown, m.itemsPend, m.lastSuccess, m.bucketBytes)
 	return m
 }
 
@@ -69,4 +72,7 @@ func (m *Metrics) observe(c *Collector, err error) {
 	m.stale.Set(float64(len(c.stale())))
 	m.itemsKnown.Set(float64(len(c.st.Items)))
 	m.itemsPend.Set(float64(len(c.pending())))
+	if !c.st.BucketMeasuredAt.IsZero() {
+		m.bucketBytes.Set(float64(c.st.BucketBytes))
+	}
 }

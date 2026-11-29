@@ -451,3 +451,27 @@ func TestMissingItemIsNotRetried(t *testing.T) {
 		}
 	}
 }
+
+func TestBucketSizeDaily(t *testing.T) {
+	h := newHarness(t)
+	_ = h.cycle(t)
+	s := h.status(t)
+	if s.BucketBytes <= 0 || !s.BucketMeasuredAt.Equal(t0) {
+		t.Fatalf("first measurement %d at %v", s.BucketBytes, s.BucketMeasuredAt)
+	}
+	if v := testutil.ToFloat64(h.c.Metrics.bucketBytes); v != float64(s.BucketBytes) {
+		t.Errorf("metric %v, status %d", v, s.BucketBytes)
+	}
+	first := s.BucketBytes
+	h.api.snaps["110/auctions"] = t0.Add(time.Hour)
+	h.now = t0.Add(time.Hour + time.Minute)
+	_ = h.cycle(t)
+	if s := h.status(t); s.BucketBytes != first {
+		t.Errorf("remeasured within a day: %d -> %d", first, s.BucketBytes)
+	}
+	h.now = t0.Add(24*time.Hour + time.Minute)
+	_ = h.cycle(t)
+	if s := h.status(t); s.BucketBytes <= first || !s.BucketMeasuredAt.Equal(h.now) {
+		t.Errorf("after a day: %d at %v", s.BucketBytes, s.BucketMeasuredAt)
+	}
+}

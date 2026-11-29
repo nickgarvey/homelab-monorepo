@@ -25,6 +25,8 @@ type Store interface {
 	Get(ctx context.Context, key string) ([]byte, error)
 	Put(ctx context.Context, key string, body []byte, contentType string) error
 	Exists(ctx context.Context, key string) (bool, error)
+	// Size is the total size of every object, in bytes.
+	Size(ctx context.Context) (int64, error)
 }
 
 // S3 is a bucket. The collector's role may add objects but not delete them.
@@ -165,4 +167,44 @@ func (m *Memory) Keys() []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+func (s *S3) Size(ctx context.Context) (int64, error) {
+	var total int64
+	p := s3.NewListObjectsV2Paginator(s.Client, &s3.ListObjectsV2Input{Bucket: &s.Bucket})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("s3 list: %w", err)
+		}
+		for _, o := range page.Contents {
+			total += aws.ToInt64(o.Size)
+		}
+	}
+	return total, nil
+}
+
+func (d Dir) Size(context.Context) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(string(d), func(_ string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		info, err := e.Info()
+		if err == nil {
+			total += info.Size()
+		}
+		return err
+	})
+	return total, err
+}
+
+func (m *Memory) Size(context.Context) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var total int64
+	for _, b := range m.Objs {
+		total += int64(len(b))
+	}
+	return total, nil
 }
