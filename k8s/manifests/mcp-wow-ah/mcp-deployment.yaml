@@ -68,13 +68,20 @@ spec:
       containers:
         - name: mcp
           # packages/wow-ah: the tag is the store hash of the image's contents.
-          image: oci.garvey.sh/wow-ah-mcp:zq13mfg3fgybcs5yjgd8sn32j7wdivqn
+          image: oci.garvey.sh/wow-ah-mcp:8ylm4vr2517i0fnv0pla0nzpbd16havf
           ports:
             - containerPort: 8000
               name: http
           env:
             - name: BUCKET
               value: wow-ah
+            # Memory: decoded snapshots are cached within CACHE_MB, and GOMEMLIMIT
+            # (80% of the limit) makes the Go runtime collect before the kernel
+            # would kill the pod. One large snapshot decodes in ~30 MB.
+            - name: CACHE_MB
+              value: "384"
+            - name: GOMEMLIMIT
+              value: 1600MiB
             - name: MCP_ALLOWED_HOSTS
               value: mcp.home.garvey.sh,localhost:*,127.0.0.1:*
             # S3 credentials: RGW STS trades the JWT-SVID for temporary keys
@@ -103,13 +110,12 @@ spec:
             - name: rgw-token
               mountPath: /run/rgw-token
               readOnly: true
-          # Up to 48 parsed snapshots are cached; the largest is ~180k rows.
           resources:
             requests:
               cpu: 10m
-              memory: 128Mi
+              memory: 256Mi
             limits:
-              memory: 1Gi
+              memory: 2Gi
       volumes:
         - name: spiffe-workload-api
           csi:

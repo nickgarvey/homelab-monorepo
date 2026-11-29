@@ -4,11 +4,9 @@
 package reader
 
 import (
-	"container/list"
 	"context"
 	"encoding/json"
 	"fmt"
-	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,23 +24,18 @@ type Reader struct {
 	// ItemsTTL is how long the item table is reused before checking for
 	// new item files (default 10 minutes).
 	ItemsTTL time.Duration
-	// CacheFiles is how many parsed snapshots to keep (default 48).
-	CacheFiles int
-	Now        func() time.Time
+	// CacheBytes caps the memory held by decoded snapshots (default 384 MiB).
+	CacheBytes int64
+	// Decoders is how many snapshots may be decoded at once (default 2).
+	Decoders int
+	Now      func() time.Time
 
 	mu        sync.Mutex
 	items     map[int32]items.Record
 	itemFiles map[string]bool
 	itemsAt   time.Time
 
-	cacheMu sync.Mutex
-	lru     *list.List // of *entry, most recent first
-	byKey   map[string]*list.Element
-}
-
-type entry struct {
-	key  string
-	rows []snapshot.Listing
+	snap snapCache
 }
 
 func (r *Reader) now() time.Time {
@@ -145,45 +138,6 @@ func (r *Reader) Latest(ctx context.Context, house int, kind string) (*Snapshot,
 		}
 	}
 	return nil, fmt.Errorf("no %s snapshot of house %d in the last week", kind, house)
-}
-
-// Listings reads one snapshot's rows, from the cache when it can.
-func (r *Reader) Listings(ctx context.Context, s Snapshot) ([]snapshot.Listing, error) {
-	r.cacheMu.Lock()
-	if r.lru == nil {
-		r.lru, r.byKey = list.New(), map[string]*list.Element{}
-	}
-	if el, ok := r.byKey[s.Key]; ok {
-		r.lru.MoveToFront(el)
-		rows := el.Value.(*entry).rows
-		r.cacheMu.Unlock()
-		return rows, nil
-	}
-	r.cacheMu.Unlock()
-
-	b, err := r.Blob.Get(ctx, s.Key)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := snapshot.ReadParquet[snapshot.Listing](b)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path.Base(s.Key), err)
-	}
-
-	r.cacheMu.Lock()
-	defer r.cacheMu.Unlock()
-	if _, ok := r.byKey[s.Key]; !ok {
-		r.byKey[s.Key] = r.lru.PushFront(&entry{key: s.Key, rows: rows})
-		limit := r.CacheFiles
-		if limit == 0 {
-			limit = 48
-		}
-		for r.lru.Len() > limit {
-			old := r.lru.Remove(r.lru.Back()).(*entry)
-			delete(r.byKey, old.key)
-		}
-	}
-	return rows, nil
 }
 
 // Items is the current version of every item, reread when new item files

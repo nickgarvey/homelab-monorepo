@@ -317,29 +317,36 @@ type ListingOut struct {
 	TimeLeft      string `json:"time_left"`
 }
 
-func listingOut(l snapshot.Listing, names map[int32]items.Record) ListingOut {
-	o := ListingOut{AuctionID: l.AuctionID, ItemID: l.ItemID, Name: names[l.ItemID].Name, Quantity: l.Quantity,
-		UnitPrice: l.UnitPrice, Buyout: l.Buyout, Bid: l.Bid, TimeLeft: l.TimeLeft}
-	if l.UnitPrice != nil {
-		o.UnitPriceText = Money(*l.UnitPrice)
+func price(v int64) *int64 {
+	if v < 0 {
+		return nil
 	}
-	if l.Buyout != nil {
-		o.BuyoutText = Money(*l.Buyout)
+	return &v
+}
+
+func listingOut(l reader.Row, names map[int32]items.Record) ListingOut {
+	o := ListingOut{AuctionID: l.AuctionID, ItemID: l.ItemID, Name: names[l.ItemID].Name, Quantity: l.Quantity,
+		UnitPrice: price(l.UnitPrice), Buyout: price(l.Buyout), Bid: price(l.Bid), TimeLeft: l.TimeLeft.String()}
+	if l.UnitPrice >= 0 {
+		o.UnitPriceText = Money(l.UnitPrice)
+	}
+	if l.Buyout >= 0 {
+		o.BuyoutText = Money(l.Buyout)
 	}
 	return o
 }
 
 // byPrice orders listings cheapest unit price first, no-buyout last.
-func byPrice(ls []snapshot.Listing) {
+func byPrice(ls []reader.Row) {
 	sort.SliceStable(ls, func(i, j int) bool {
 		a, b := ls[i].UnitPrice, ls[j].UnitPrice
 		switch {
-		case a == nil:
+		case a < 0:
 			return false
-		case b == nil:
+		case b < 0:
 			return true
 		}
-		return *a < *b
+		return a < b
 	})
 }
 
@@ -412,7 +419,7 @@ func (s *Server) listings(ctx context.Context, _ *mcp.CallToolRequest, in Listin
 		if err != nil {
 			return nil, ListingsOut{}, err
 		}
-		var match []snapshot.Listing
+		var match []reader.Row
 		var units int64
 		for _, l := range rows {
 			if in.ItemID == 0 || l.ItemID == in.ItemID {
@@ -498,7 +505,7 @@ func (s *Server) itemListings(ctx context.Context, _ *mcp.CallToolRequest, in It
 			if err != nil {
 				return nil, ItemListingsOut{}, err
 			}
-			var match []snapshot.Listing
+			var match []reader.Row
 			var units int64
 			for _, l := range rows {
 				if l.ItemID == in.ItemID {

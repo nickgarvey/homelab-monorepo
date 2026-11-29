@@ -10,6 +10,7 @@
 //	LISTEN             default [::]:8000
 //	MCP_PATH           default /mcp
 //	MCP_ALLOWED_HOSTS  default mcp.home.garvey.sh,localhost:*,127.0.0.1:*
+//	CACHE_MB           memory for decoded snapshots, default 384
 package main
 
 import (
@@ -20,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -73,7 +75,11 @@ func run(log *slog.Logger) error {
 			hosts = append(hosts, h)
 		}
 	}
-	srv := mcpserver.New(&mcpserver.Server{R: &reader.Reader{Blob: store}})
+	cacheMB, err := strconv.Atoi(env("CACHE_MB", "384"))
+	if err != nil || cacheMB <= 0 {
+		return fmt.Errorf("CACHE_MB: must be a positive number of MiB")
+	}
+	srv := mcpserver.New(&mcpserver.Server{R: &reader.Reader{Blob: store, CacheBytes: int64(cacheMB) << 20}})
 	hs := &http.Server{Addr: env("LISTEN", "[::]:8000"), Handler: mcpserver.Handler(srv, env("MCP_PATH", "/mcp"), hosts),
 		ReadHeaderTimeout: 10 * time.Second}
 	go func() {
