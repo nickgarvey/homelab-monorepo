@@ -176,3 +176,7 @@ WOWAH_ROOT=~/wow-ah duckdb -init packages/wow-ah/duckdb/wow-ah.sql
 
 Analysis reads the bucket only. Never call Battle.net from scripts: they
 would share the collector's rate limit without counting against it.
+
+How the auction house itself works (fees, which listing sells first, market
+behaviour) and the analysis recipes that build on these views are in
+`docs/wow-forever-auction-house.md`.
