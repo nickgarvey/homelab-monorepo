@@ -174,6 +174,23 @@ class); `game_search` and `game_item` are forever-db's.
 - **Faction-only demand stays on the faction house.** For example, Tough
   Condor Meat and Redridge Goulash are for an Alliance-only quest and recipe.
   Blackwater asks for them can be high without anyone buying.
+- **Prices follow the players' day and week.** When US players are online,
+  they quest and farm, and list what they loot, so supply rises and floors
+  fall through the day. On weekends more people play, and for longer. On
+  Sunday 2026-11-29, from 04:26 UTC (Saturday night in the US) to 19:26 UTC
+  (Sunday afternoon), many items on 110 fell steadily, hour after hour: two
+  new Leatherworking patterns went from 11–15g to under 1g, Recipe: Mighty
+  Rage Potion from 33g to 2g 90s, Brilliant Chromatic Scale from 3g 71s to
+  95s, and Burning Charm from 13s to 4s. Two consequences:
+  - A price that falls all day is not a mispricing to flip. Buy the dip only
+    where the price held for hours and a few cheap listings now sit below a
+    wall at the old level.
+  - Judge a price against the same hour and day of the week, not against the
+    previous few hours. A floor taken on a weekend afternoon is not a weekday
+    morning's floor. Once the collector has a few weeks of data, measure the
+    cycle with the query
+    [Hourly floor of chosen items](#hourly-floor-of-chosen-items), grouped by
+    weekday and hour.
 - **Craftsman's Writs are cheap on faction houses and dear on Blackwater.**
   Sealed writs drop widely and open into a random order. Players turn an
   order in for supply-faction reputation, which unlocks profession recipes,
@@ -189,7 +206,8 @@ class); `game_search` and `game_item` are forever-db's.
    destination and some listings gone between snapshots.
 3. **Check the gap is normal.** Use forever-ah's 14-day history for the
    destination house, plus `sold_per_day_estimate` and `market_value`. Drop
-   gaps that exist only since a reset.
+   gaps that exist only since a reset, and compare prices taken at the same
+   time of day and week (see "Prices follow the players' day and week").
 4. **Find who buys it.** Run `item_demand` on each survivor (uses, sources,
    and units gone on both houses), and `game_item` for details such as the
    required level and the vendors. Check whether the buyers are faction-only:
@@ -214,6 +232,21 @@ FROM cur b JOIN cur s ON s.item_id = b.item_id AND b.house = 110 AND s.house = 1
 JOIN items i ON i.item_id = b.item_id
 WHERE s.lo * 0.85 > b.lo AND s.n >= 3
 ORDER BY net DESC;
+```
+
+### Hourly floor of chosen items
+
+One row per item and one column per UTC hour: the lowest unit price (gold)
+on one house. This shows whether a price held, jumped (a reset) or slid all
+day (supply arriving). With more than a day of data, group by
+`strftime(snapshot_time, '%a %H')` instead, to compare the same hour across
+days.
+
+```sql
+PIVOT (
+  SELECT item_id, strftime(snapshot_time, '%H') AS h, round(min(unit_price) / 1e4, 2) AS g
+  FROM listings WHERE house = 110 AND item_id IN (11084, 16244) GROUP BY ALL)
+ON h USING first(g) GROUP BY item_id ORDER BY item_id;
 ```
 
 ### Listings gone between snapshots (a rough sales proxy)
