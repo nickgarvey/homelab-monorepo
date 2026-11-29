@@ -30,7 +30,8 @@ Commands:
   vendor            the vendor price cache, one JSON line per item
 
 Flags:
-  --realm NAME      only this realm, such as "PvP Alliance" (any case)
+  --realm NAME      only this realm, such as "PvP Alliance", or "PvP
+                    Neutral" with our Auctionator patch (any case)
   --items LIST      only these items: comma-separated item ids (every key
                     of the item) or full keys such as "gr:15520:of Nature
                     Protection" (prices, dump, posts, vendor)

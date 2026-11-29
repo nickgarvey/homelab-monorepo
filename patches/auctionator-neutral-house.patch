@@ -1,0 +1,157 @@
+Upstream:      Auctionator (plusmouse, borjamacare), the WoW Forever build;
+               Source_ModernAH/Variables
+Upstreamable:  yes, as a Forever feature: the neutral (Blackwater) house is
+               a separate market from the faction houses, and Auctionator
+               files both under the character's faction.
+How:           A feature request to the authors. Their GitHub repo
+               (TheMouseNest/Auctionator) returns 404 now, so through the
+               addon's page or Discord.
+Written:       2026-11-29, against Auctionator 352
+Last checked:  2026-11-29: 352
+Remove when:   Auctionator keys Forever's neutral house apart from the
+               faction house
+Applied by:    nix run .#auctionator-patch -- apply (also revert and
+               status), by hand, on talos; see the wow-addon skill
+
+Auctionator's price database key for Forever is "<ruleset> <character
+faction>" ("PvP Alliance"), fixed at login, so a scan at Blackwater by an
+Alliance character lands in the Alliance-house table. This adds one file
+that, while a neutral auctioneer is open (UnitFactionGroup("npc") is neither
+Alliance nor Horde), points Auctionator.Database at "<ruleset> Neutral"
+instead, and points it back at the faction table once the auctioneer closes
+and the scan's write ticker has finished. Every auctioneer visit prints which
+table prices go to, with the auctioneer's NPC id and faction.
+
+Paths are relative to the Auctionator addon folder (patch -p1 -d .../Auctionator).
+
+diff -ruN a/Source_ModernAH/Variables/Manifest.xml b/Source_ModernAH/Variables/Manifest.xml
+--- a/Source_ModernAH/Variables/Manifest.xml
++++ b/Source_ModernAH/Variables/Manifest.xml
+@@ -1,3 +1,4 @@
+ <Ui xmlns="http://www.blizzard.com/wow/ui/">
+   <Script file="Main.lua"/>
++  <Script file="NeutralHouse.lua"/>
+ </Ui>
+diff -ruN a/Source_ModernAH/Variables/NeutralHouse.lua b/Source_ModernAH/Variables/NeutralHouse.lua
+--- a/Source_ModernAH/Variables/NeutralHouse.lua
++++ b/Source_ModernAH/Variables/NeutralHouse.lua
+@@ -0,0 +1,119 @@
++-- Local patch (homelab-monorepo patches/auctionator-neutral-house.patch):
++-- in WoW Forever, keep prices scanned at a neutral auction house (Blackwater,
++-- Booty Bay) in their own table, "<ruleset> Neutral", instead of the
++-- character's faction table. The price database is swapped while a neutral
++-- auctioneer is open and restored when it closes.
++
++if not Auctionator.Constants.IsForever then
++  return
++end
++
++local LibCBOR = LibStub("LibCBOR-1.0")
++
++-- The faction table InitializeDatabase loaded, kept here while the neutral
++-- table is in use.
++local factionDB
++-- Bumped on every auctioneer show, so a pending restore from an earlier visit
++-- gives up.
++local generation = 0
++
++local function NeutralKey()
++  local root = Auctionator.State.CurrentRealm
++  local faction = UnitFactionGroup("player")
++  if faction and root:sub(-(#faction + 1)) == " " .. faction then
++    root = root:sub(1, -(#faction + 2))
++  end
++  return root .. " Neutral"
++end
++
++local function LoadRealmTable(key)
++  local data = AUCTIONATOR_PRICE_DATABASE[key]
++  if type(data) == "string" then
++    local success, decoded
++    if C_EncodingUtil then
++      success, decoded = pcall(C_EncodingUtil.DeserializeCBOR, data)
++    else
++      success, decoded = pcall(LibCBOR.Deserialize, LibCBOR, data)
++    end
++    data = success and decoded or nil
++  end
++  if type(data) ~= "table" then
++    data = {version = 2}
++  end
++  AUCTIONATOR_PRICE_DATABASE[key] = data
++  return data
++end
++
++local function NpcID()
++  local guid = UnitGUID("npc")
++  if not guid then
++    return "?"
++  end
++  local _, _, _, _, _, id = strsplit("-", guid)
++  return id or "?"
++end
++
++local function Restore()
++  Auctionator.Database.db = factionDB
++  factionDB = nil
++end
++
++-- ProcessScan writes a scan's prices from a ticker over several frames, so
++-- the faction table comes back only once that ticker has finished.
++local function ScanRunning()
++  local ticker = Auctionator.Database.ticker
++  return ticker ~= nil and ticker.IsCancelled ~= nil and not ticker:IsCancelled()
++end
++
++local function RestoreWhenIdle(gen)
++  if gen ~= generation or factionDB == nil then
++    return
++  end
++  if ScanRunning() then
++    C_Timer.After(0.2, function() RestoreWhenIdle(gen) end)
++    return
++  end
++  Restore()
++end
++
++local function OnAuctioneerShow()
++  generation = generation + 1
++  if Auctionator.Database == nil or Auctionator.Config.Get(Auctionator.Config.Options.NO_PRICE_DATABASE) then
++    return
++  end
++  local npcFaction = UnitFactionGroup("npc")
++  local neutral = npcFaction ~= "Alliance" and npcFaction ~= "Horde"
++  local key = Auctionator.State.CurrentRealm
++  if neutral then
++    key = NeutralKey()
++    if factionDB == nil then
++      factionDB = Auctionator.Database.db
++    end
++    Auctionator.Database.db = LoadRealmTable(key)
++  elseif factionDB ~= nil then
++    Restore()
++  end
++  Auctionator.Utilities.Message(string.format(
++    "prices go to \"%s\" (auctioneer %s, faction %s)",
++    key, NpcID(), tostring(npcFaction)))
++end
++
++local function OnAuctioneerHide()
++  if factionDB ~= nil and Auctionator.Database ~= nil then
++    RestoreWhenIdle(generation)
++  end
++end
++
++local frame = CreateFrame("Frame")
++frame:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
++frame:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
++frame:SetScript("OnEvent", function(_, eventName, paneType)
++  if paneType ~= Enum.PlayerInteractionType.Auctioneer then
++    return
++  end
++  if eventName == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
++    OnAuctioneerShow()
++  else
++    OnAuctioneerHide()
++  end
++end)

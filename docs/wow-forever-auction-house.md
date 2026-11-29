@@ -126,10 +126,16 @@ What a scan is:
 - It holds only the cheapest unit price and the total units of each item,
   not the listings. A day's low and high are the lowest and highest of the
   minimums that day's scans saw, not a price range of the listings.
-- It covers one house: the one the user stood at. The database is keyed by
-  ruleset and the character's faction (`PvP Alliance`), not by house, so a
-  scan at Blackwater (116) by an Alliance character lands in the same table
-  as one at the Alliance house (110). Ask the user where they scanned.
+- It covers one house: the one the user stood at. Upstream Auctionator keys
+  the database by ruleset and the character's faction (`PvP Alliance`), not
+  by house, so a scan at Blackwater (116) by an Alliance character lands in
+  the same table as one at the Alliance house (110). Our local patch
+  (`patches/auctionator-neutral-house.patch`, on trial since 2026-11-29)
+  files neutral-house scans under `PvP Neutral` instead. Check it with
+  `nix run .#auctionator-patch -- status`:
+  - patched: `PvP Neutral` is 116 and `PvP Alliance` is 110, but days before
+    2026-11-29 in `PvP Alliance` may mix both houses;
+  - not patched: ask the user where they scanned.
 - WoW writes SavedVariables only on /reload or logout. Until then the file
   holds the previous save; `scan-info` shows when it was saved.
 - Scan day N is the date 2020-01-01 + N days in the game client's time zone.
