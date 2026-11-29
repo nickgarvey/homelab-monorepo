@@ -96,8 +96,11 @@ price goes ahead of you.
 | The forever-ah MCP (forever-ah.com) | 14-day hourly or daily lowest and median per house (`us-110`, `us-116`, …); `sold_per_day_estimate`; 14-day `market_value`; lowest price on every house | Its sales estimate probably counts cancellations as sales |
 | Game data: the WoW Forever MCP's game tools, plus DuckDB over `s3://wow-gamedata` | What items are for: recipes, quests, drops, vendors (see "Game data") | forever-db has no reagents; vendor prices are rare |
 
-Use ours for what is listed now and for listing-level behaviour. Use
-forever-ah to tell whether a price gap is normal or a spike, and for demand.
+Use ours for everything: what is listed now, listing-level behaviour,
+whether a price gap is normal or a spike (the hourly floor over the days we
+have), and demand (`item_demand`'s units gone). Use forever-ah only when a
+question needs history from before our collector started, and ask the user
+first. Where our data covers too short a window to judge, say so.
 
 For bulk work, copy the bucket locally. Skip `raw/`, which is most of the
 size.
@@ -204,10 +207,12 @@ class); `game_search` and `game_item` are forever-db's.
    the buy price.
 2. **Drop one-listing gaps.** Keep items with several listings at the
    destination and some listings gone between snapshots.
-3. **Check the gap is normal.** Use forever-ah's 14-day history for the
-   destination house, plus `sold_per_day_estimate` and `market_value`. Drop
-   gaps that exist only since a reset, and compare prices taken at the same
-   time of day and week (see "Prices follow the players' day and week").
+3. **Check the gap is normal.** Look at the destination's hourly floor in our
+   snapshots ([Hourly floor of chosen items](#hourly-floor-of-chosen-items))
+   and its units gone (`item_demand`). Drop gaps that exist only since a
+   reset, and compare prices taken at the same time of day and week (see
+   "Prices follow the players' day and week"). If our data is too short to
+   tell, say so; use forever-ah's 14-day history only after asking.
 4. **Find who buys it.** Run `item_demand` on each survivor (uses, sources,
    and units gone on both houses), and `game_item` for details such as the
    required level and the vendors. Check whether the buyers are faction-only:
