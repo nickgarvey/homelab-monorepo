@@ -102,3 +102,50 @@ sudo radosgw-admin key rm --uid=wow-ah-read --key-type=s3 --access-key=<old acce
 With this key, awscli2 2.x reports a refused write as
 `argument of type 'NoneType' is not a container or iterable`; `--debug` shows
 the real `403 AccessDenied`.
+
+## Bulk analysis from talos (DuckDB)
+
+`packages/wow-ah/duckdb/wow-ah.sql` sets up DuckDB to read the bucket with the
+read-only key (profile `wow-ah`) and defines views over it:
+
+| View | What it is |
+|---|---|
+| `listings` | Every listing of every snapshot: `snapshot_time`, `kind`, `auction_id`, `item_id`, `quantity`, `unit_price`, `buyout`, `bid`, `time_left`, ..., plus `house` and `date` from the path |
+| `latest` | `listings`, only each house's newest snapshot of each kind |
+| `items` | The current details of each item: `name`, `quality`, `sell_price` (what a vendor pays), `item_class`, ... |
+| `item_versions` | Every version of every item's details |
+| `houses` | Each house's name and the Last-Modified of its newest snapshots, from `status.json` |
+
+```sh
+nix run nixpkgs#duckdb -- -init packages/wow-ah/duckdb/wow-ah.sql
+```
+
+```sql
+-- Booty Bay (116) against the Alliance house (110), right now
+SELECT i.name, l.house, min(l.unit_price) AS lowest, sum(l.quantity) AS units
+FROM latest l JOIN items i USING (item_id)
+WHERE l.house IN (110, 116) AND i.name = 'Moonberry Juice'
+GROUP BY ALL ORDER BY house;
+
+-- One item's lowest price and supply, snapshot by snapshot
+SELECT house, snapshot_time, min(unit_price) AS lowest, sum(quantity) AS units
+FROM listings
+WHERE house IN (110, 116) AND item_id = (SELECT item_id FROM items WHERE name = 'Tigerseye')
+GROUP BY ALL ORDER BY house, snapshot_time;
+```
+
+Prices are copper (1g = 100s = 10000c), times UTC. Every query lists the
+files it globs, so as the bucket grows, filter on `house` and `date` (the
+path partitions); DuckDB then reads only those files. The first run downloads
+DuckDB's `httpfs` and `aws` extensions.
+
+A local copy, for faster or offline work (the bucket grows ~670 MB a day):
+
+```sh
+AWS_PROFILE=wow-ah AWS_DEFAULT_REGION=default AWS_REQUEST_CHECKSUM_CALCULATION=when_required \
+  aws --endpoint-url https://rgw.home.garvey.sh s3 sync s3://wow-ah ~/wow-ah
+WOWAH_ROOT=~/wow-ah duckdb -init packages/wow-ah/duckdb/wow-ah.sql
+```
+
+Analysis reads the bucket only. Never call Battle.net from scripts: they
+would share the collector's rate limit without counting against it.
