@@ -156,6 +156,8 @@ in
     glkvm-cert = glkvm-cert.package;
     glkvm-cert-armv7 = glkvm-cert.arm;
     glkvm-cert-install = glkvm-cert.install;
+    wow-ah-collector = wow-ah.package;
+    wow-ah-collector-image = wow-ah.image;
   };
 
   checks.${system} = {
