@@ -7,7 +7,7 @@ buildGoModule {
   pname = "wow-ah";
   version = "0.1.0";
   src = ./.;
-  vendorHash = "sha256-TmDA653Jhs6w1nyP0FNpG8sa3zth1tJBYcDMJ93/6ck=";
+  vendorHash = "sha256-vTgS+jYHshi4Glv1jzd5rz7F1DMh4X/zPXxUGkA17lg=";
   env.CGO_ENABLED = "0";
   nativeCheckInputs = [ valkey ];
   meta.mainProgram = "wow-ah-collector";

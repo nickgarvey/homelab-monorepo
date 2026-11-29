@@ -28,7 +28,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	}
 	m := &Metrics{
 		Requests: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "wowah_bnet_requests_total",
-			Help: "Battle.net API responses by endpoint and HTTP status."}, []string{"endpoint", "code"}),
+			Help: "Battle.net API responses by API call (token, index, auctions, commodities, item) and HTTP status. Not \"endpoint\": the PodMonitor sets that label."}, []string{"api", "code"}),
 		snapshots: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "wowah_snapshots_total",
 			Help: "Snapshots stored."}, []string{"house", "kind"}),
 		pollErrors: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "wowah_poll_errors_total",
