@@ -4,6 +4,10 @@
 // and each one decoded into Parquet tables once it passes the sanity gate.
 // See internal/syncer for the bucket layout.
 //
+// The same process serves the current version as a read-only JSON API,
+// joined with the crafting recipes the wow-ah collector keeps in the bucket
+// wow-ah; see internal/api for the endpoints.
+//
 // Configuration (environment):
 //
 //	BUCKET          S3 bucket (default wow-gamedata); the endpoint and credentials
@@ -14,7 +18,14 @@
 //	CHECK_INTERVAL  how often to HEAD the release asset (default 15m)
 //	API_INTERVAL    how often to read the release from the GitHub API even when the
 //	                asset has not moved (default 6h)
-//	LISTEN          /healthz and /metrics, default [::]:8080
+//	RECIPES_BUCKET  the bucket holding recipes/ (default wow-ah)
+//	RECIPES_ROLE_ARN the role to read RECIPES_BUCKET with (a role reaches one
+//	                bucket), using the same web identity token; unset: the
+//	                default credentials
+//	RECIPES_BLOB_DIR a local directory instead of RECIPES_BUCKET (dev runs)
+//	RELOAD_INTERVAL how often the API looks for a new current.json or recipe
+//	                file (default 1m)
+//	LISTEN          the API, /healthz and /metrics, default [::]:8080
 //
 // Flags:
 //
@@ -37,11 +48,13 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"homelab/wow-gamedata/internal/api"
 	"homelab/wow-gamedata/internal/blob"
 	"homelab/wow-gamedata/internal/github"
 	"homelab/wow-gamedata/internal/syncer"
@@ -76,7 +89,15 @@ func run(log *slog.Logger, once bool) error {
 	if err != nil || apiInterval <= 0 {
 		return fmt.Errorf("API_INTERVAL: must be a positive duration")
 	}
-	store, err := blobStore(ctx)
+	reload, err := time.ParseDuration(env("RELOAD_INTERVAL", "1m"))
+	if err != nil || reload <= 0 {
+		return fmt.Errorf("RELOAD_INTERVAL: must be a positive duration")
+	}
+	store, err := blobStore(ctx, env("BLOB_DIR", ""), env("BUCKET", "wow-gamedata"), "")
+	if err != nil {
+		return err
+	}
+	recipeStore, err := blobStore(ctx, env("RECIPES_BLOB_DIR", ""), env("RECIPES_BUCKET", "wow-ah"), env("RECIPES_ROLE_ARN", ""))
 	if err != nil {
 		return err
 	}
@@ -103,7 +124,9 @@ func run(log *slog.Logger, once bool) error {
 		return err
 	}
 
+	loader := &api.Loader{Game: store, Recipes: recipeStore, Log: log, Metrics: api.NewMetrics(reg)}
 	mux := http.NewServeMux()
+	loader.Register(mux)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 	srv := &http.Server{Addr: env("LISTEN", "[::]:8080"), Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -114,7 +137,8 @@ func run(log *slog.Logger, once bool) error {
 		}
 	}()
 
-	log.Info("syncing", "repo", gh.Repo, "interval", interval, "api_interval", apiInterval)
+	go loader.Run(ctx, reload)
+	log.Info("syncing", "repo", gh.Repo, "interval", interval, "api_interval", apiInterval, "reload_interval", reload)
 	s.Run(ctx, interval)
 
 	shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -122,11 +146,19 @@ func run(log *slog.Logger, once bool) error {
 	return srv.Shutdown(shut)
 }
 
-func blobStore(ctx context.Context) (blob.Store, error) {
-	if dir := env("BLOB_DIR", ""); dir != "" {
+// blobStore is dir when set, else bucket, with roleARN in place of
+// AWS_ROLE_ARN when set.
+func blobStore(ctx context.Context, dir, bucket, roleARN string) (blob.Store, error) {
+	if dir != "" {
 		return blob.Dir(dir), nil
 	}
-	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion("default"))
+	opts := []func(*awsconfig.LoadOptions) error{awsconfig.WithRegion("default")}
+	if roleARN != "" {
+		opts = append(opts, awsconfig.WithWebIdentityRoleCredentialOptions(func(o *stscreds.WebIdentityRoleOptions) {
+			o.RoleARN = roleARN
+		}))
+	}
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("AWS config: %w", err)
 	}
@@ -137,5 +169,5 @@ func blobStore(ctx context.Context) (blob.Store, error) {
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 	})
-	return &blob.S3{Client: client, Bucket: env("BUCKET", "wow-gamedata")}, nil
+	return &blob.S3{Client: client, Bucket: bucket}, nil
 }
