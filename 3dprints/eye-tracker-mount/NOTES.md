@@ -35,3 +35,14 @@ joined by a bar below the tab carrying:
   hole behind the LED board.
 - Weight: print with 2-3 walls and 10-15% infill; the loads are small.
 - Unverified until printed: tab clearance, pad depth, the M3 insert hole size, aim angles.
+
+## Camera tilt shims (`camera-shim.scad`)
+- With the 6 mm lenses (about 23° vertical field of view) the mount's 18° tilt aimed the cameras
+  at the chin and neck. A shim screwed onto each camera block adds tilt; the plate has a
+  labelled pair at 15°, 20° and 25° (33°, 38° and 43° in total).
+- The shim drops onto the block's four standoffs (pockets on its underside). Two M2 x 6 screws go
+  down through the hollow posts at one diagonal into the block's inserts; drive them before
+  the camera goes on. The camera screws into two new M2*H4 inserts in the shim's standoffs at
+  the other diagonal, with the same screws as before.
+- The thick end goes at the cable end (bottom); the cable slot continues through the shim.
+- Prints as laid out, flat side down, no supports.
