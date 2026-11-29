@@ -2,21 +2,23 @@
 
 The MCP gateway: Caddy with the caddy-jwt plugin (`packages/mcp-gateway`), on the
 LoadBalancer `2001:470:482f:2::5013`. It is the only way in to the MCP modules
-that claude.ai connectors (and Claude Duet) use. Design: ait epic nix-xcFoC.
+that claude.ai connectors use. Design: ait epic nix-xcFoC.
 
-It serves two names off one certificate (`mcp-gateway-tls`):
+It serves one name, with the certificate `mcp-gateway-tls`:
 
 - `mcp.home.garvey.sh/<module>/mcp`: each module's MCP endpoint. Caddy serves the
   module's RFC 9728 protected resource metadata at
   `/.well-known/oauth-protected-resource/<module>/mcp`, answers a missing or bad
   token with `401` and `WWW-Authenticate: Bearer resource_metadata="…"`, and
   forwards only requests carrying an Authelia JWT access token whose audience is
-  that module's URL. Modules: `notes` (namespace `mcp-notes`) and `anki`
-  (namespace `mcp-anki`).
-- `auth.home.garvey.sh`: Authelia's discovery documents and `/api/oidc/token`
-  only, for Anthropic's servers; every other path is a 404. Browsers on the LAN
-  reach Authelia itself through its own LoadBalancer (the AAAA record), so the
-  login portal is never served here.
+  that module's URL. Modules: `notes` (namespace `mcp-notes`), `anki`
+  (namespace `mcp-anki`), `pages` (namespace `mcp-pages`), `diabetes`
+  (namespace `mcp-diabetes`), `wow-forever` (namespace `mcp-wow-forever`) and
+  `browser` (namespace `mcp-browser`).
+
+Anthropic's servers reach Authelia (`auth.home.garvey.sh`) for discovery and
+tokens through the HAProxy SNI router (`manifests/ipv4-gateway`), which passes
+that name from any source, not through this gateway.
 
 ## Adding a module
 
@@ -44,6 +46,7 @@ deploy/mcp-gateway -c reload` shows each reload. To restart by hand, bump the
 ## Testing
 
 `./smoke-test.sh` from the LAN checks the metadata, the 401 handshake, that
-forged and query-string tokens are refused, and the Authelia path allowlist.
-With `NOTES_TOKEN` / `ANKI_TOKEN` set to real access tokens it also checks
-pass-through and that each token is refused by the other module.
+forged and query-string tokens are refused.
+With `NOTES_TOKEN` / `ANKI_TOKEN` / `PAGES_TOKEN` / `DIABETES_TOKEN` /
+`WOW_FOREVER_TOKEN` set to real access tokens it also checks
+pass-through and that each token is refused by every other module.
