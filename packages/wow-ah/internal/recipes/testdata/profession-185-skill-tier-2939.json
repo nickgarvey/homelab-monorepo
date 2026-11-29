@@ -1,0 +1,4 @@
+{"_links":{"self":{"href":"https://us.api.blizzard.com/data/wow/profession/185/skill-tier/2939?namespace=static-1.60.1_70399-forever-us"}},"id":2939,"name":"Cooking","minimum_skill_level":1,"maximum_skill_level":300,
+"categories":[{"name":"Food","recipes":[
+{"key":{"href":"https://us.api.blizzard.com/data/wow/recipe/54493?namespace=static-1.60.1_70399-forever-us"},"name":"Savory Turtle Stew","id":54493},
+{"key":{"href":"https://us.api.blizzard.com/data/wow/recipe/54495?namespace=static-1.60.1_70399-forever-us"},"name":"Bear Bruscitti","id":54495}]}]}

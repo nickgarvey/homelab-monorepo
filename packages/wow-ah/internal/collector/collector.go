@@ -1,6 +1,6 @@
 // Package collector saves every WoW Forever auction house snapshot of a
-// region, and the details of every item listed, into a blob store (ait
-// nix-kgIKT.2).
+// region, the details of every item listed, and every crafting recipe, into
+// a blob store (ait nix-kgIKT.2, nix-QXYA4.3).
 //
 // Polling. Blizzard publishes each house about hourly (Last-Modified moves
 // by an hour, at the same second each time) and serves only the latest
@@ -14,7 +14,18 @@
 // Once an hour one item is fetched to read the namespace; when it changes,
 // every known item is rechecked with If-Modified-Since. If no full recheck
 // has happened for 30 days, one runs anyway. New items are looked up as they
-// first appear in a snapshot. Lookups are paced at ItemRate per second.
+// first appear in a snapshot.
+//
+// Recipes. When the static namespace differs from the last complete recipe
+// crawl's, or no crawl has finished yet, every recipe is fetched again: the
+// profession index, each profession, each skill tier, then each recipe the
+// tiers list (about 2,490 requests). The requests are unconditional, so each
+// crawl stores the whole set under its namespace. The crawl is a queue kept
+// in the state, so a restart resumes it from the last saved cycle.
+//
+// Item lookups and the recipe crawl are the slow lane: together at most
+// ItemsPerCycle requests a cycle, items first, paced at ItemRate per second,
+// after the snapshot polls.
 //
 // Every request goes through the shared rate limiter (bnet.Client). A 429
 // ends the cycle; the shared backoff holds every caller off.
@@ -24,6 +35,7 @@
 package collector
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,6 +71,10 @@ type State struct {
 	RefreshStarted   time.Time            `json:"refresh_started"` // non-zero while a full recheck runs
 	RefreshVersion   string               `json:"refresh_version"`
 	VersionCheckedAt time.Time            `json:"version_checked_at"`
+	// The static namespace the last version probe saw.
+	StaticNamespace string `json:"static_namespace"`
+
+	Recipes RecipeState `json:"recipes"`
 
 	// The bucket's total size, measured once a day (SizeInterval).
 	BucketBytes      int64     `json:"bucket_bytes"`
@@ -86,7 +102,7 @@ type Collector struct {
 
 	StaleAfter      time.Duration // default 2 h
 	ItemRate        float64       // item lookups per second, default 3
-	ItemsPerCycle   int           // default 600
+	ItemsPerCycle   int           // item lookups plus recipe crawl requests, default 600
 	ProbeItem       int32         // item read for the static namespace, default 6948 (Hearthstone)
 	VersionInterval time.Duration // default 1 h
 	Backstop        time.Duration // full recheck if none for this long, default 30 days
@@ -95,7 +111,8 @@ type Collector struct {
 
 	Metrics *Metrics
 
-	st *State
+	st   *State
+	slow *pacer // this cycle's item lookups and recipe crawl
 }
 
 func (c *Collector) now() time.Time {
@@ -160,6 +177,11 @@ func (c *Collector) load(ctx context.Context) error {
 	if st.Items == nil {
 		st.Items = map[int32]*ItemState{}
 	}
+	if st.StaticNamespace == "" {
+		// State from before the field existed: the items' version is the
+		// newest namespace seen.
+		st.StaticNamespace = cmp.Or(st.RefreshVersion, st.ItemsVersion)
+	}
 	c.st = st
 	return nil
 }
@@ -206,7 +228,12 @@ func (c *Collector) cycle(ctx context.Context) error {
 			}
 		}
 	}
-	if err := c.refreshItems(ctx); err != nil {
+	c.slow = &pacer{every: time.Duration(float64(time.Second) / c.ItemRate)}
+	used, err := c.refreshItems(ctx)
+	if err != nil {
+		return err
+	}
+	if err := c.refreshRecipes(ctx, c.ItemsPerCycle-used); err != nil {
 		return err
 	}
 	c.measure(ctx)
@@ -355,15 +382,22 @@ func (c *Collector) pending() []int32 {
 
 func itemPath(id int32) string { return "/data/wow/item/" + strconv.Itoa(int(id)) }
 
-func (c *Collector) refreshItems(ctx context.Context) error {
+// refreshItems runs the version probe and item lookups, and returns how many
+// requests they made.
+func (c *Collector) refreshItems(ctx context.Context) (int, error) {
 	now := c.now()
+	used := 0
 	if now.Sub(c.st.VersionCheckedAt) >= c.VersionInterval {
 		resp, err := c.API.Get(ctx, "item", itemPath(c.ProbeItem), c.API.StaticNamespace(), time.Time{})
+		used++
 		if err != nil {
-			return fmt.Errorf("item version probe: %w", err)
+			return used, fmt.Errorf("item version probe: %w", err)
 		}
 		c.st.VersionCheckedAt = now
 		ns := resp.Namespace
+		if ns != "" {
+			c.st.StaticNamespace = ns
+		}
 		switch {
 		case ns == "":
 			c.Log.Warn("item version probe: no battlenet-namespace header", "item", c.ProbeItem, "status", resp.Status)
@@ -378,37 +412,27 @@ func (c *Collector) refreshItems(ctx context.Context) error {
 	}
 
 	pend := c.pending()
-	if len(pend) > c.ItemsPerCycle {
-		pend = pend[:c.ItemsPerCycle]
+	if n := max(c.ItemsPerCycle-used, 0); len(pend) > n {
+		pend = pend[:n]
 	}
 	var records []items.Record
 	var err error
-	if len(pend) > 0 {
-		tick := time.NewTicker(time.Duration(float64(time.Second) / c.ItemRate))
-		defer tick.Stop()
-		for i, id := range pend {
-			if i > 0 {
-				select {
-				case <-ctx.Done():
-					err = ctx.Err()
-				case <-tick.C:
-				}
-				if err != nil {
-					break
-				}
+	for _, id := range pend {
+		if err = c.slow.wait(ctx); err != nil {
+			break
+		}
+		used++
+		var rec *items.Record
+		if rec, err = c.checkItem(ctx, id); err != nil {
+			if fatal(err) {
+				break
 			}
-			var rec *items.Record
-			if rec, err = c.checkItem(ctx, id); err != nil {
-				if fatal(err) {
-					break
-				}
-				c.Log.Error("item lookup failed", "item", id, "error", err)
-				err = nil
-				continue
-			}
-			if rec != nil {
-				records = append(records, *rec)
-			}
+			c.Log.Error("item lookup failed", "item", id, "error", err)
+			err = nil
+			continue
+		}
+		if rec != nil {
+			records = append(records, *rec)
 		}
 	}
 	if len(records) > 0 {
@@ -424,19 +448,19 @@ func (c *Collector) refreshItems(ctx context.Context) error {
 					it.CheckedAt = time.Time{}
 				}
 			}
-			return fmt.Errorf("item records: %w", perr)
+			return used, fmt.Errorf("item records: %w", perr)
 		}
 		c.Log.Info("item records", "count", len(records))
 	}
 	if err != nil {
-		return err
+		return used, err
 	}
 	if !c.st.RefreshStarted.IsZero() && len(c.pending()) == 0 {
 		c.st.LastFullRefresh, c.st.ItemsVersion = c.st.RefreshStarted, c.st.RefreshVersion
 		c.st.RefreshStarted, c.st.RefreshVersion = time.Time{}, ""
 		c.Log.Info("full item recheck done", "version", c.st.ItemsVersion)
 	}
-	return nil
+	return used, nil
 }
 
 // checkItem looks one item up, conditionally if it was seen before. It
@@ -483,6 +507,7 @@ type Status struct {
 	Houses           []HouseStatus `json:"houses"`
 	Stale            []string      `json:"stale"` // "<house>/<kind>" not updated for StaleAfter
 	Items            ItemsStatus   `json:"items"`
+	Recipes          RecipesStatus `json:"recipes"`
 }
 
 type HouseStatus struct {
@@ -498,6 +523,16 @@ type ItemsStatus struct {
 	Version         string    `json:"version"`
 	LastFullRefresh time.Time `json:"last_full_refresh"`
 	RefreshRunning  bool      `json:"refresh_running"`
+}
+
+type RecipesStatus struct {
+	Version      string    `json:"version"`    // static namespace of the last complete crawl
+	Count        int       `json:"count"`      // recipes it stored
+	LastCrawl    time.Time `json:"last_crawl"` // when it finished
+	CrawlRunning bool      `json:"crawl_running"`
+	CrawlVersion string    `json:"crawl_version,omitempty"`
+	CrawlStored  int       `json:"crawl_stored,omitempty"` // recipes stored so far by the running crawl
+	Pending      int       `json:"pending"`                // crawl requests left
 }
 
 func (c *Collector) stale() []string {
@@ -535,6 +570,9 @@ func (c *Collector) status(ctx context.Context, cycleErr error) Status {
 	}
 	s.Items = ItemsStatus{Known: len(c.st.Items), Pending: len(c.pending()), Version: c.st.ItemsVersion,
 		LastFullRefresh: c.st.LastFullRefresh, RefreshRunning: !c.st.RefreshStarted.IsZero()}
+	r := c.st.Recipes
+	s.Recipes = RecipesStatus{Version: r.Version, Count: r.Count, LastCrawl: r.LastCrawl, CrawlRunning: r.CrawlVersion != "",
+		CrawlVersion: r.CrawlVersion, CrawlStored: r.CrawlStored, Pending: len(r.Queue)}
 	return s
 }
 

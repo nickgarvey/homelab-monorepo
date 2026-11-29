@@ -1,0 +1,3 @@
+{"_links":{"self":{"href":"https://us.api.blizzard.com/data/wow/profession/185?namespace=static-1.60.1_70399-forever-us"}},"id":185,"name":"Cooking","description":"Cook food.","type":{"type":"SECONDARY","name":"Secondary"},
+"media":{"key":{"href":"https://us.api.blizzard.com/data/wow/media/profession/185?namespace=static-1.60.1_70399-forever-us"},"id":185},
+"skill_tiers":[{"key":{"href":"https://us.api.blizzard.com/data/wow/profession/185/skill-tier/2939?namespace=static-1.60.1_70399-forever-us"},"name":"Cooking","id":2939}]}

@@ -39,11 +39,12 @@ type fakeAPI struct {
 	snaps    map[string]time.Time // "<house>/<kind>" -> Last-Modified
 	items    map[int]*item
 	tooMany  map[string]bool // path -> answer 429
+	broken   map[string]bool // path -> answer 500
 	requests []string        // "METHOD path ims=<bool>"
 }
 
 func newFakeAPI() *fakeAPI {
-	f := &fakeAPI{snaps: map[string]time.Time{}, items: map[int]*item{}, tooMany: map[string]bool{}}
+	f := &fakeAPI{snaps: map[string]time.Time{}, items: map[int]*item{}, tooMany: map[string]bool{}, broken: map[string]bool{}}
 	for _, h := range []int{110, 116} {
 		f.snaps[fmt.Sprintf("%d/auctions", h)] = t0.Add(-34 * time.Minute)
 		f.snaps[fmt.Sprintf("%d/commodities", h)] = t0.Add(-34 * time.Minute)
@@ -63,6 +64,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if f.tooMany[r.URL.Path] {
 		w.Header().Set("Retry-After", "90")
 		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	if f.broken[r.URL.Path] {
+		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	if r.URL.Path == "/token" {
@@ -96,6 +101,16 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		serve(it.lm, it.ns, fmt.Sprintf(`{"id":%d,"name":%q,"quality":{"type":"COMMON"},"level":15,"sell_price":10,`+
 			`"item_class":{"name":"Trade Goods"},"is_stackable":true}`, id, it.name))
+	case strings.HasPrefix(p, "/data/wow/profession/"), strings.HasPrefix(p, "/data/wow/recipe/"):
+		// The fixtures of internal/recipes, named by path: profession/185/skill-tier/2939
+		// is profession-185-skill-tier-2939.json.
+		name := strings.ReplaceAll(strings.TrimPrefix(p, "/data/wow/"), "/", "-") + ".json"
+		body, err := os.ReadFile(filepath.Join("..", "recipes", "testdata", name))
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		serve(t0.Add(-5*24*time.Hour), f.items[6948].ns, string(body))
 	case strings.HasPrefix(p, "/data/wow/ruleset/1/auctions/"):
 		rest := strings.TrimPrefix(p, "/data/wow/ruleset/1/auctions/")
 		house, kind, _ := strings.Cut(rest, "/")

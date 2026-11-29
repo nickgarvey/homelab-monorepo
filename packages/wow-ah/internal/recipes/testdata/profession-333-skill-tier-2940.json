@@ -1,0 +1,2 @@
+{"_links":{"self":{"href":"https://us.api.blizzard.com/data/wow/profession/333/skill-tier/2940?namespace=static-1.60.1_70399-forever-us"}},"id":2940,"name":"Enchanting","minimum_skill_level":1,"maximum_skill_level":300,
+"categories":[{"name":"Bracer","recipes":[{"key":{"href":"https://us.api.blizzard.com/data/wow/recipe/7418?namespace=static-1.60.1_70399-forever-us"},"name":"Enchant Bracer - Minor Health","id":7418}]}]}

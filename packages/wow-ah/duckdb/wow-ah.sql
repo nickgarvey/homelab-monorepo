@@ -44,3 +44,22 @@ CREATE OR REPLACE VIEW houses AS
 CREATE OR REPLACE VIEW latest AS
   SELECT * FROM listings
   QUALIFY snapshot_time = max(snapshot_time) OVER (PARTITION BY house, kind);
+
+-- Every version of every crafting recipe, as fetched from the profession
+-- index: one row per recipe, its reagents a list of {item_id, quantity}.
+-- crafted_item_id is null for recipes that make no item (enchants).
+-- With no recipes/ file yet (before the first crawl) the three recipe views
+-- fail to create with "No files found"; the others are unaffected.
+CREATE OR REPLACE VIEW recipe_versions AS
+  SELECT * EXCLUDE (date) FROM read_parquet(getvariable('wowah_root') || '/recipes/*/*.parquet', hive_partitioning = true);
+
+-- The current version of each recipe.
+CREATE OR REPLACE VIEW recipes AS
+  SELECT * FROM recipe_versions
+  QUALIFY row_number() OVER (PARTITION BY recipe_id ORDER BY last_modified DESC, fetched_at DESC) = 1;
+
+-- One row per current recipe and reagent.
+CREATE OR REPLACE VIEW recipe_reagents AS
+  SELECT recipe_id, name AS recipe, profession, crafted_item_id, crafted_quantity,
+         reagent.item_id, reagent.quantity
+  FROM (SELECT recipe_id, name, profession, crafted_item_id, crafted_quantity, unnest(reagents) AS reagent FROM recipes);

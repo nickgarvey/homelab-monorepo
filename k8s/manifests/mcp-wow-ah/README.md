@@ -6,8 +6,9 @@
 
 Our own copy of the WoW Forever auction house data: a collector that saves
 every listing of every US auction house from the Battle.net API, about hourly,
-into the Ceph RGW bucket `wow-ah`, kept forever, and an MCP server that reads
-it. Design and task list: ait epic nix-kgIKT.
+with the details of every listed item and every crafting recipe, into the Ceph
+RGW bucket `wow-ah`, kept forever, and an MCP server that reads it. Design
+and task list: ait epic nix-kgIKT (recipes: nix-QXYA4).
 
 | File | What it holds |
 |---|---|
@@ -39,6 +40,15 @@ and no `stale` pairs; `wowah_bnet_requests_total` mostly 304s; the item
 backlog (`wowah_items_pending`) falling by about 600 per cycle on the first
 run (about 7,650 items, an hour). The first cycle also measures the bucket
 (`wowah_bucket_bytes`), then once a day.
+
+Recipes are crawled in full when the static namespace changes, or when no
+crawl has finished yet: about 2,490 requests (profession index, professions,
+skill tiers, then each recipe), after the item lookups and sharing their
+600-requests-a-cycle allowance at `ITEM_RATE`. With no item backlog that is
+five cycles, about 25 minutes. `wowah_recipes_pending` falls to 0,
+`wowah_recipes` shows the count (about 2,468), `wowah_bnet_requests_total`
+gains `api="profession"` and `api="recipe"`, and `status.json` has a `recipes`
+section. A restart resumes the crawl from its saved queue.
 
 Dev runs on talos write to a local directory (talos's key is read-only)
 but use the real Battle.net and the shared Valkey budget:
@@ -144,6 +154,9 @@ read-only key (profile `wow-ah`) and defines views over it:
 | `latest` | `listings`, only each house's newest snapshot of each kind |
 | `items` | The current details of each item: `name`, `quality`, `sell_price` (what a vendor pays), `item_class`, ... |
 | `item_versions` | Every version of every item's details |
+| `recipes` | The current version of each crafting recipe: `recipe_id`, `name`, `profession`, `skill_tier`, `category`, `crafted_item_id` (null for enchants), `crafted_quantity`, `reagents` (a list of `{item_id, quantity}`) |
+| `recipe_reagents` | One row per current recipe and reagent: `recipe_id`, `recipe`, `profession`, `crafted_item_id`, `crafted_quantity`, `item_id`, `quantity` |
+| `recipe_versions` | Every version of every recipe |
 | `houses` | Each house's name and the Last-Modified of its newest snapshots, from `status.json` |
 
 ```sh
@@ -162,6 +175,11 @@ SELECT house, snapshot_time, min(unit_price) AS lowest, sum(quantity) AS units
 FROM listings
 WHERE house IN (110, 116) AND item_id = (SELECT item_id FROM items WHERE name = 'Tigerseye')
 GROUP BY ALL ORDER BY house, snapshot_time;
+
+-- Which recipes use Turtle Meat (3712), and what they make
+SELECT r.recipe, r.profession, r.quantity, r.crafted_item_id, i.name AS makes
+FROM recipe_reagents r LEFT JOIN items i ON i.item_id = r.crafted_item_id
+WHERE r.item_id = 3712 ORDER BY r.profession, r.recipe;
 ```
 
 Prices are copper (1g = 100s = 10000c), times UTC. Every query lists the

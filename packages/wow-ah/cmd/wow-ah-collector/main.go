@@ -1,8 +1,8 @@
 // wow-ah-collector saves every WoW Forever auction house snapshot of a
-// region, and every listed item's details, into the RGW bucket wow-ah (or a
-// local directory, for dev), counting every Battle.net request against the
-// budget shared through Valkey. See internal/collector and
-// k8s/manifests/mcp-wow-ah.
+// region, every listed item's details and every crafting recipe into the
+// RGW bucket wow-ah (or a local directory, for dev), counting every
+// Battle.net request against the budget shared through Valkey. See
+// internal/collector and k8s/manifests/mcp-wow-ah.
 //
 // Configuration (environment):
 //
@@ -19,7 +19,7 @@
 //	VALKEY_PASSWORD_FILE   default /run/secrets/valkey/password
 //	VALKEY_SOURCE_IP       local address to dial Valkey from (talos: 2001:470:482f::5)
 //	POLL_INTERVAL          default 5m
-//	ITEM_RATE              item lookups per second, default 3
+//	ITEM_RATE              item lookups and recipe crawl requests per second, default 3
 //	LISTEN                 /healthz and /metrics, default [::]:8080
 package main
 

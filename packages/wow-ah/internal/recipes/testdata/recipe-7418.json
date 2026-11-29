@@ -1,0 +1,3 @@
+{"_links":{"self":{"href":"https://us.api.blizzard.com/data/wow/recipe/7418?namespace=static-1.60.1_70399-forever-us"}},"id":7418,"name":"Enchant Bracer - Minor Health",
+"media":{"key":{"href":"https://us.api.blizzard.com/data/wow/media/recipe/7418?namespace=static-1.60.1_70399-forever-us"},"id":7418},
+"reagents":[{"reagent":{"key":{"href":"https://us.api.blizzard.com/data/wow/item/10940?namespace=static-1.60.1_70399-forever-us"},"name":"Strange Dust","id":10940},"quantity":1}]}

@@ -1,0 +1,2 @@
+{"_links":{"self":{"href":"https://us.api.blizzard.com/data/wow/profession/182?namespace=static-1.60.1_70399-forever-us"}},"id":182,"name":"Herbalism","type":{"type":"PRIMARY","name":"Primary"},
+"skill_tiers":[{"key":{"href":"https://us.api.blizzard.com/data/wow/profession/182/skill-tier/2944?namespace=static-1.60.1_70399-forever-us"},"name":"Herbalism","id":2944}]}

@@ -19,6 +19,12 @@ type Metrics struct {
 	itemsKnown, itemsPend   prometheus.Gauge
 	lastSuccess             prometheus.Gauge
 	bucketBytes             prometheus.Gauge
+	recipesFetched          prometheus.Counter
+	recipeTasksDropped      prometheus.Counter
+	recipesPending          prometheus.Gauge
+	recipeCrawlRunning      prometheus.Gauge
+	recipes                 prometheus.Gauge
+	recipeLastCrawl         prometheus.Gauge
 }
 
 // NewMetrics registers on reg (nil: a private registry, for tests).
@@ -28,7 +34,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	}
 	m := &Metrics{
 		Requests: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "wowah_bnet_requests_total",
-			Help: "Battle.net API responses by API call (token, index, auctions, commodities, item) and HTTP status. Not \"endpoint\": the PodMonitor sets that label."}, []string{"api", "code"}),
+			Help: "Battle.net API responses by API call (token, index, auctions, commodities, item, profession, recipe) and HTTP status. Not \"endpoint\": the PodMonitor sets that label."}, []string{"api", "code"}),
 		snapshots: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "wowah_snapshots_total",
 			Help: "Snapshots stored."}, []string{"house", "kind"}),
 		pollErrors: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "wowah_poll_errors_total",
@@ -49,9 +55,22 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "When a cycle last finished without error, Unix seconds."}),
 		bucketBytes: prometheus.NewGauge(prometheus.GaugeOpts{Name: "wowah_bucket_bytes",
 			Help: "Total size of the bucket, measured once a day."}),
+		recipesFetched: prometheus.NewCounter(prometheus.CounterOpts{Name: "wowah_recipes_fetched_total",
+			Help: "Recipes fetched and stored by the recipe crawl."}),
+		recipeTasksDropped: prometheus.NewCounter(prometheus.CounterOpts{Name: "wowah_recipe_crawl_dropped_total",
+			Help: "Recipe crawl requests given up on after repeated failures."}),
+		recipesPending: prometheus.NewGauge(prometheus.GaugeOpts{Name: "wowah_recipes_pending",
+			Help: "Requests left in the running recipe crawl."}),
+		recipeCrawlRunning: prometheus.NewGauge(prometheus.GaugeOpts{Name: "wowah_recipe_crawl_running",
+			Help: "1 while a recipe crawl runs."}),
+		recipes: prometheus.NewGauge(prometheus.GaugeOpts{Name: "wowah_recipes",
+			Help: "Recipes stored by the last complete crawl."}),
+		recipeLastCrawl: prometheus.NewGauge(prometheus.GaugeOpts{Name: "wowah_recipe_crawl_last_complete_seconds",
+			Help: "When the last recipe crawl finished, Unix seconds."}),
 	}
 	reg.MustRegister(m.Requests, m.snapshots, m.pollErrors, m.itemsChangedSameVersion, m.cycles,
-		m.lastModified, m.stale, m.itemsKnown, m.itemsPend, m.lastSuccess, m.bucketBytes)
+		m.lastModified, m.stale, m.itemsKnown, m.itemsPend, m.lastSuccess, m.bucketBytes,
+		m.recipesFetched, m.recipeTasksDropped, m.recipesPending, m.recipeCrawlRunning, m.recipes, m.recipeLastCrawl)
 	return m
 }
 
@@ -74,5 +93,15 @@ func (m *Metrics) observe(c *Collector, err error) {
 	m.itemsPend.Set(float64(len(c.pending())))
 	if !c.st.BucketMeasuredAt.IsZero() {
 		m.bucketBytes.Set(float64(c.st.BucketBytes))
+	}
+	r := c.st.Recipes
+	m.recipesPending.Set(float64(len(r.Queue)))
+	m.recipeCrawlRunning.Set(0)
+	if r.CrawlVersion != "" {
+		m.recipeCrawlRunning.Set(1)
+	}
+	if !r.LastCrawl.IsZero() {
+		m.recipes.Set(float64(r.Count))
+		m.recipeLastCrawl.Set(float64(r.LastCrawl.Unix()))
 	}
 }
