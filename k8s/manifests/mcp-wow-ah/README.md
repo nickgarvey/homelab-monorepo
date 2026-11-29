@@ -80,11 +80,14 @@ Access:
 |---|---|---|
 | The collector | STS role `wow-ah-collector` (`modules/services/rgw-roles.nix`), ServiceAccount `wow-ah-collector` | read, list, add objects; never delete |
 | The MCP server | STS role `wow-ah-mcp`, ServiceAccount `mcp-wow-ah` | read, list |
+| The game data service, for `recipes/` | STS role `wow-gamedata-wow-ah`, ServiceAccount `wow-gamedata` in namespace `wow-gamedata` (`manifests/wow-gamedata/README.md`) | read, list |
 | talos, for bulk analysis | RGW user `wow-ah-read`, key in `~/.aws/credentials` as profile `wow-ah`, nowhere else | read, list |
 
-`wow-ah-read`'s only permission is the inline IAM policy `wow-ah-read-bucket`
-(GetObject, GetObjectVersion, ListBucket, ListBucketVersions,
-GetBucketLocation on `wow-ah` and `wow-ah/*`).
+`wow-ah-read`'s permissions are two inline IAM policies, both allowing
+GetObject, GetObjectVersion, ListBucket, ListBucketVersions and
+GetBucketLocation: `wow-ah-read-bucket` on `wow-ah` and `wow-ah/*`, and
+`wow-gamedata-read-bucket` on `wow-gamedata` and `wow-gamedata/*`, so DuckDB
+reads both buckets with one profile.
 
 ```sh
 export AWS_PROFILE=wow-ah AWS_DEFAULT_REGION=default AWS_REQUEST_CHECKSUM_CALCULATION=when_required

@@ -1,0 +1,61 @@
+# wow-gamedata
+
+The WoW Forever game data service: it downloads forever-db releases into the
+Ceph RGW bucket `wow-gamedata`, keeps every version, and serves the current
+one. Design and task list: ait epic nix-QXYA4.
+
+## The bucket
+
+`wow-gamedata` is in the RGW account `k8s` (`RGW77873637642885287`), which
+owns it, so the Ceph backup copies it off Ceph with the account's other
+buckets (`docs/ceph-backup.md`). It has no lifecycle rule: nothing expires.
+
+| Key | What it is |
+|---|---|
+| `raw/<published_at>/forever.json.gz`, `report.json` | Each forever-db release as downloaded, never overwritten |
+| `tables/<table>/version=<published_at>/data.parquet` | Each release decoded into Parquet tables |
+| `current.json` | The version being served |
+| `status.json` | The last check, last download and last error |
+
+Access:
+
+| Who | How | May |
+|---|---|---|
+| The service | STS role `wow-gamedata` (`modules/services/rgw-roles.nix`), ServiceAccount `wow-gamedata` | read, list, add objects (PutObject, which also overwrites `current.json` and `status.json`); never delete |
+| The service, on `wow-ah` | STS role `wow-gamedata-wow-ah`, same ServiceAccount | read, list `wow-ah` (`recipes/`) |
+| talos, for bulk analysis | RGW user `wow-ah-read` (profile `wow-ah`, `manifests/mcp-wow-ah/README.md`), inline policy `wow-gamedata-read-bucket` | read, list |
+
+The ServiceAccount's one JWT-SVID is trusted by both roles; the pod trades it
+for each role's credentials separately, with that role's ARN
+(`arn:aws:iam::RGW77873637642885287:role/nix-managed/<role>`).
+
+```sh
+export AWS_PROFILE=wow-ah AWS_DEFAULT_REGION=default AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+aws --endpoint-url https://rgw.home.garvey.sh s3 ls s3://wow-gamedata/
+```
+
+### How they were made (by hand; redo the same way)
+
+As for `wow-ah` (`manifests/mcp-wow-ah/README.md`, "How they were made"):
+`radosgw-admin` cannot create buckets or set inline user policies, so both
+run as a temporary account-root user, removed afterwards. On joor (zah and
+frul work too):
+
+```sh
+sudo radosgw-admin user create --uid=wow-gamedata-setup --display-name=wow-gamedata-setup \
+  --account-id=RGW77873637642885287 --account-root --gen-access-key --gen-secret
+```
+
+With that user's key in `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (never
+printed), from talos:
+
+```sh
+export AWS_DEFAULT_REGION=default AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+aws --endpoint-url https://rgw.home.garvey.sh s3 mb s3://wow-gamedata
+aws --endpoint-url https://rgw.home.garvey.sh iam put-user-policy --user-name wow-ah-read \
+  --policy-name wow-gamedata-read-bucket --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow",
+  "Action":["s3:GetObject","s3:GetObjectVersion","s3:ListBucket","s3:ListBucketVersions","s3:GetBucketLocation"],
+  "Resource":["arn:aws:s3:::wow-gamedata","arn:aws:s3:::wow-gamedata/*"]}]}'
+```
+
+Then `sudo radosgw-admin user rm --uid=wow-gamedata-setup`.

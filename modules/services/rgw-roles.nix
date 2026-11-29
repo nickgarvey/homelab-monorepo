@@ -230,7 +230,7 @@ in
     # arn:aws:iam::RGW77873637642885287:role/nix-managed/<name> (the path is
     # part of the ARN). Bump the version with every change to apps, or the
     # reconciler refuses it.
-    services.rgwRoles.version = 1;
+    services.rgwRoles.version = 2;
     services.rgwRoles.apps = {
       # The celler Nix binary cache (k8s/manifests/celler).
       celler = { namespace = "celler"; serviceAccount = "celler"; bucketPrefix = "celler"; };
@@ -249,6 +249,15 @@ in
       wow-ah-collector = { namespace = "mcp-wow-ah"; serviceAccount = "wow-ah-collector"; bucketPrefix = "wow-ah"; access = "create"; };
       # The WoW auction MCP server (k8s/manifests/mcp-wow-ah) reads them.
       wow-ah-mcp = { namespace = "mcp-wow-ah"; serviceAccount = "mcp-wow-ah"; bucketPrefix = "wow-ah"; access = "readonly"; };
+      # The WoW Forever game data service (k8s/manifests/wow-gamedata) adds
+      # forever-db releases and their Parquet tables to the bucket
+      # `wow-gamedata`, kept forever, and overwrites current.json and
+      # status.json there.
+      wow-gamedata = { namespace = "wow-gamedata"; serviceAccount = "wow-gamedata"; bucketPrefix = "wow-gamedata"; access = "create"; };
+      # The same pod reads the collector's recipes in `wow-ah`. A role has one
+      # prefix, so this is a second role trusting the same identity; the pod
+      # assumes each with its own role ARN.
+      wow-gamedata-wow-ah = { namespace = "wow-gamedata"; serviceAccount = "wow-gamedata"; bucketPrefix = "wow-ah"; access = "readonly"; };
       # lydia's daily Home Assistant backup (modules/services/home-assistant-backup.nix).
       homeassistant-backup = { spiffeID = "spiffe://home.garvey.sh/host/lydia/homeassistant-backup"; bucketPrefix = "homeassistant-backup"; };
       # The flake-bot worker on wabbajack (ait nix-b77Zn) owns the bucket
