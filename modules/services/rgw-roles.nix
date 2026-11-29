@@ -19,8 +19,21 @@
 # of the account. Roles are therefore only made here, by radosgw-admin on a
 # Ceph node, never by anything in the cluster. The reconciler owns every role
 # under the path /nix-managed/: it creates and updates the ones listed and
-# deletes the rest. Roles outside that path are left alone. Import this on one
-# Ceph node.
+# deletes the rest. Roles outside that path are left alone.
+#
+# Every Ceph node (joor, zah, frul) imports this and reconciles, so roles can
+# change with any one of them down. The role set is baked into each node's
+# generation, so a node on an older generation would delete or revert newer
+# roles. To prevent that, the set carries a version number, bumped by hand with
+# every change (two branches bumping it conflict in git, which orders them). A
+# run takes an exclusive RADOS lock on the object rgw-roles-state (pool
+# .rgw.root, namespace rgw-roles), whose xattrs hold the version and hash last
+# applied, and then:
+#   stored version higher           -> this node is stale; skip
+#   same version, different hash    -> forgotten bump or diverged branches; fail
+#   otherwise                       -> reconcile and record its version and hash
+# Rolling roles back means a new commit with a higher version, not deploying an
+# older generation.
 { config, lib, pkgs, ... }:
 
 let
@@ -57,12 +70,14 @@ let
     }];
   };
 
-  desired = pkgs.writeText "rgw-roles.json" (builtins.toJSON
+  desiredJSON = builtins.toJSON
     (lib.mapAttrsToList (name: app: {
       inherit name;
       trust = trust app;
       policy = permissions app;
-    }) cfg.apps));
+    }) cfg.apps);
+  desired = pkgs.writeText "rgw-roles.json" desiredJSON;
+  hash = builtins.hashString "sha256" desiredJSON;
 
   prefixes = lib.mapAttrsToList (name: app: { inherit name; p = app.bucketPrefix; })
     (lib.filterAttrs (_: app: app.access != "readonly") cfg.apps);
@@ -79,7 +94,47 @@ let
       A=${account}
       MANAGED=${managedPath}
       DESIRED=${desired}
+      VERSION=${toString cfg.version}
+      HASH=${hash}
       same() { [ "$(jq -cS . <<<"$1")" = "$(jq -cS . <<<"$2")" ]; }
+
+      state() { rados -p .rgw.root -N rgw-roles "$@"; }
+      OBJ=rgw-roles-state
+      COOKIE="$(uname -n)-$$-$(date +%s%N)"
+      # A lock outlives the rados process that took it, so release it by
+      # breaking our own locker (found by cookie). It also expires after 10 min.
+      release() {
+        locker=$(state lock info "$OBJ" reconcile 2>/dev/null |
+          jq -r --arg c "$COOKIE" '.lockers[]? | select(.cookie == $c) | .name') || true
+        [ -n "$locker" ] && state lock break "$OBJ" reconcile "$locker" --lock-cookie "$COOKIE" || true
+      }
+      got=""
+      for _ in $(seq 60); do
+        if state lock get "$OBJ" reconcile --lock-cookie "$COOKIE" --lock-duration 600 2>/dev/null; then
+          got=1; break
+        fi
+        sleep 5
+      done
+      [ -n "$got" ] || { echo "could not take the rgw-roles lock in 5 min" >&2; exit 1; }
+      trap release EXIT
+
+      # Taking the lock creates the object, so an object without the xattrs is
+      # the first run ever.
+      # Read in full first: grep -q stopping early would fail the pipeline
+      # (pipefail) and look like a first run.
+      attrs=$(state listxattr "$OBJ")
+      if grep -qx version <<<"$attrs"; then
+        stored=$(state getxattr "$OBJ" version)
+        stored_hash=$(state getxattr "$OBJ" hash)
+        if [ "$stored" -gt "$VERSION" ]; then
+          echo "roles at v$stored were applied by a newer generation; this node has v$VERSION; skipping"
+          exit 0
+        fi
+        if [ "$stored" -eq "$VERSION" ] && [ "$stored_hash" != "$HASH" ]; then
+          echo "v$VERSION was applied with a different role set; bump services.rgwRoles.version (modules/services/rgw-roles.nix)" >&2
+          exit 1
+        fi
+      fi
 
       while read -r role; do
         name=$(jq -r .name <<<"$role")
@@ -119,6 +174,11 @@ let
         radosgw-admin role delete --account-id="$A" --role-name="$name" >/dev/null
         echo "$name: deleted (no longer declared)"
       done
+
+      # Hash before version: a run that dies in between leaves an older
+      # version with the new hash, which only lets a newer generation through.
+      state setxattr "$OBJ" hash "$HASH"
+      state setxattr "$OBJ" version "$VERSION"
     '';
   };
 
@@ -133,6 +193,10 @@ let
   };
 in
 {
+  options.services.rgwRoles.version = lib.mkOption {
+    type = lib.types.ints.positive;
+    description = "Version of the role set in apps. Bump it with every change to apps.";
+  };
   options.services.rgwRoles.apps = lib.mkOption {
     description = "RGW STS roles, keyed by role name.";
     default = { };
@@ -160,9 +224,13 @@ in
   };
 
   config = {
-    # The apps. Adding one: an entry here, deploy this host, then give the app
-    # the role's ARN, arn:aws:iam::RGW77873637642885287:role/nix-managed/<name>
-    # (the path is part of the ARN).
+    # The apps. Adding one: an entry here, bump the version, deploy a Ceph node
+    # (joor, zah or frul; the others pick it up on their deploy), then give the
+    # app the role's ARN,
+    # arn:aws:iam::RGW77873637642885287:role/nix-managed/<name> (the path is
+    # part of the ARN). Bump the version with every change to apps, or the
+    # reconciler refuses it.
+    services.rgwRoles.version = 1;
     services.rgwRoles.apps = {
       # The celler Nix binary cache (k8s/manifests/celler).
       celler = { namespace = "celler"; serviceAccount = "celler"; bucketPrefix = "celler"; };
