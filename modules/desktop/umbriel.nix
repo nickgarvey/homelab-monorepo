@@ -2,6 +2,31 @@
 
 { config, lib, pkgs, ... }:
 
+let
+  # Puts kanata on the layer without home-row mods while a gamescope window
+  # has focus, and back on the home-row layer when anything else does. It
+  # follows Umbriel's window events (`active` marks the one focused window)
+  # and only sends a layer change when that choice flips, so the manual
+  # layer toggle key still works in between.
+  kanata-gamescope-layer = pkgs.writeShellApplication {
+    name = "kanata-gamescope-layer";
+    runtimeInputs = [ config.programs.umbriel.package pkgs.jq ];
+    text = ''
+      last=""
+      umbriel subscribe windows \
+        | jq --unbuffered -r '[.data[]? | select(.active)][0].app_id // ""' \
+        | while read -r app; do
+            if [ "$app" = gamescope ]; then want=qwerty-nohomerow; else want=qwerty-homerow; fi
+            [ "$want" = "$last" ] && continue
+            if exec 3<>/dev/tcp/127.0.0.1/${toString config.services.kanata.keyboards.keyboard.port}; then
+              printf '{"ChangeLayer":{"new":"%s"}}\n' "$want" >&3
+              exec 3>&-
+              last=$want
+            fi
+          done
+    '';
+  };
+in
 {
   options.homelab.umbriel.outputs = lib.mkOption {
     type = lib.types.lines;
@@ -28,6 +53,18 @@
     programs.noctalia = {
       enable = true;
       systemd.enable = true;
+    };
+
+    systemd.user.services.kanata-gamescope-layer = {
+      description = "Switch kanata layers when a gamescope window has focus";
+      wantedBy = [ "graphical-session.target" ];
+      partOf = [ "graphical-session.target" ];
+      after = [ "graphical-session.target" ];
+      serviceConfig = {
+        ExecStart = lib.getExe kanata-gamescope-layer;
+        Restart = "always";
+        RestartSec = 2;
+      };
     };
 
     # Battery and charging state for noctalia's battery widget.

@@ -188,6 +188,9 @@ in
     keyboards.keyboard = {
       configFile = ./kanata-linux.cfg;
       extraDefCfg = "process-unmapped-keys yes";
+      # TCP server on loopback (the module's sandbox allows only localhost);
+      # modules/desktop/umbriel.nix uses it to change layers on window focus.
+      port = 6666;
     };
   };
 

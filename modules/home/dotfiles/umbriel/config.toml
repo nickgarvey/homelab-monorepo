@@ -105,6 +105,9 @@ blur_optimized = false
 # Clipboard history (noctalia's own; kept off Ctrl+Shift+C so that still
 # reaches apps such as ghostty).
 "Mod+V" = { action = "spawn noctalia msg panel-toggle clipboard", repeat = false }
+# Window switcher (noctalia); releasing Alt switches to the highlighted window.
+"Alt+Tab" = { action = "spawn noctalia msg window-switcher hold", repeat = false }
+"Alt+Shift+Tab" = { action = "spawn noctalia msg window-switcher hold all reverse", repeat = false }
 # Escape hatch for apps that inhibit compositor shortcuts (remote desktop, KVM).
 "Mod+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true, repeat = false }
 
