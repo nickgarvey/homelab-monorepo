@@ -3,25 +3,55 @@
 { config, lib, pkgs, ... }:
 
 let
-  # Puts kanata on the layer without home-row mods while a gamescope window
-  # has focus, and back on the home-row layer when anything else does. It
-  # follows Umbriel's window events (`active` marks the one focused window)
-  # and only sends a layer change when that choice flips, so the manual
-  # layer toggle key still works in between.
+  # Puts kanata on the layer without home-row mods once a gamescope window
+  # has kept focus for 2s, and back on the home-row layer as soon as anything
+  # else has focus, so passing through a game while switching windows leaves
+  # home-row mods on. It follows Umbriel's window events (`active` marks the
+  # one focused window) and only sends a layer change when that choice flips,
+  # so the manual layer toggle key still works in between.
   kanata-gamescope-layer = pkgs.writeShellApplication {
     name = "kanata-gamescope-layer";
     runtimeInputs = [ config.programs.umbriel.package pkgs.jq ];
     text = ''
+      port=${toString config.services.kanata.keyboards.keyboard.port}
+      delay_us=2000000
       last=""
+      deadline=""  # when the pending switch to the game layer fires, in µs
+
+      set_layer() {
+        if [ "$1" != "$last" ] && exec 3<>"/dev/tcp/127.0.0.1/$port"; then
+          printf '{"ChangeLayer":{"new":"%s"}}\n' "$1" >&3
+          exec 3>&-
+          last=$1
+        fi
+      }
+
       umbriel subscribe windows \
         | jq --unbuffered -r '[.data[]? | select(.active)][0].app_id // ""' \
-        | while read -r app; do
-            if [ "$app" = gamescope ]; then want=qwerty-nohomerow; else want=qwerty-homerow; fi
-            [ "$want" = "$last" ] && continue
-            if exec 3<>/dev/tcp/127.0.0.1/${toString config.services.kanata.keyboards.keyboard.port}; then
-              printf '{"ChangeLayer":{"new":"%s"}}\n' "$want" >&3
-              exec 3>&-
-              last=$want
+        | while :; do
+            rc=0
+            if [ -n "$deadline" ]; then
+              left=$((deadline - ''${EPOCHREALTIME/./}))
+              if [ "$left" -le 0 ]; then
+                set_layer qwerty-nohomerow
+                deadline=""
+                continue
+              fi
+              printf -v timeout '%d.%06d' $((left / 1000000)) $((left % 1000000))
+              read -r -t "$timeout" app || rc=$?
+              if [ "$rc" -gt 128 ]; then continue; fi  # timed out: fire on the next pass
+            else
+              read -r app || rc=$?
+            fi
+            if [ "$rc" -ne 0 ]; then exit 1; fi  # the event stream ended; systemd restarts us
+
+            if [ "$app" = gamescope ]; then
+              if [ "$last" != qwerty-nohomerow ] && [ -z "$deadline" ]; then
+                deadline=$((''${EPOCHREALTIME/./} + delay_us))
+              fi
+            else
+              deadline=""
+              set_layer qwerty-homerow
             fi
           done
     '';
