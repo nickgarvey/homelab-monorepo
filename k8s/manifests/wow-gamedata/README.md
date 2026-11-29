@@ -2,7 +2,11 @@
 
 The WoW Forever game data service: it downloads forever-db releases into the
 Ceph RGW bucket `wow-gamedata`, keeps every version, and serves the current
-one. Design and task list: ait epic nix-QXYA4.
+one, as read-only JSON (`packages/wow-gamedata`). Its one client is the WoW
+Forever MCP (`manifests/mcp-wow-forever/README.md`). What the data covers and
+how to query it: `docs/wow-forever-auction-house.md`, "Game data". DuckDB
+views: `packages/wow-ah/duckdb/wow-gamedata.sql`. Design and task list: ait
+epic nix-QXYA4.
 
 | File | What it holds |
 |---|---|

@@ -1,9 +1,10 @@
 # WoW Forever auction house: how it works and how to analyse it
 
 Notes for analysing the auction data that `k8s/manifests/mcp-wow-ah/`
-collects: game mechanics, our houses, the two data sources, and queries that
-proved useful. Mechanics that Blizzard has not published were measured by
-players or by us; each says how it was measured and when.
+collects, and the game data that `k8s/manifests/wow-gamedata/` keeps: game
+mechanics, our houses, the data sources, and queries that proved useful.
+Mechanics that Blizzard has not published were measured by players or by us;
+each says how it was measured and when.
 
 ## WoW Forever is not WoW Classic
 
@@ -17,7 +18,8 @@ separate game. It has:
 - changed recipes: several Classic enchants now take Lesser Magic Essence
   instead of Greater.
 
-Look items up on Wowhead's Forever pages (`https://www.wowhead.com/forever/item=<id>`),
+For game data, use the WoW Forever MCP's game tools ("Game data" below) first.
+On Wowhead, use the Forever pages (`https://www.wowhead.com/forever/item=<id>`),
 not `/classic`. Where only Classic information exists, say so and treat it as
 an assumption.
 
@@ -90,8 +92,9 @@ price goes ahead of you.
 
 | Source | What it gives | Limits |
 |---|---|---|
-| Our collector: the garvey.sh WoW AH MCP, plus DuckDB over `s3://wow-ah` | Every listing of every snapshot with its `auction_id`, so partial fills, disappearances and stack depth | Starts 2026-11-29 04:26 UTC |
+| Our collector: the WoW Forever MCP's auction tools, plus DuckDB over `s3://wow-ah` | Every listing of every snapshot with its `auction_id`, so partial fills, disappearances and stack depth | Starts 2026-11-29 04:26 UTC |
 | The forever-ah MCP (forever-ah.com) | 14-day hourly or daily lowest and median per house (`us-110`, `us-116`, …); `sold_per_day_estimate`; 14-day `market_value`; lowest price on every house | Its sales estimate probably counts cancellations as sales |
+| Game data: the WoW Forever MCP's game tools, plus DuckDB over `s3://wow-gamedata` | What items are for: recipes, quests, drops, vendors (see "Game data") | forever-db has no reagents; vendor prices are rare |
 
 Use ours for what is listed now and for listing-level behaviour. Use
 forever-ah to tell whether a price gap is normal or a spike, and for demand.
@@ -105,6 +108,52 @@ AWS_PROFILE=wow-ah AWS_DEFAULT_REGION=default AWS_REQUEST_CHECKSUM_CALCULATION=w
   s3 sync s3://wow-ah ~/wow-ah --exclude 'raw/*'
 WOWAH_ROOT=~/wow-ah nix run nixpkgs#duckdb -- -init packages/wow-ah/duckdb/wow-ah.sql
 ```
+
+## Game data
+
+What an item is for (who buys it) comes from game data, not prices. The
+WoW Forever MCP serves it next to the auction data, and DuckDB reads it from
+`s3://wow-gamedata`.
+
+- **forever-db** (<https://github.com/foreverfraddons/forever-db>) is an open
+  database of WoW Forever, rebuilt from the game client and players' addon
+  data and published as a GitHub release about daily, sometimes several times
+  a day. It covers:
+  - items, NPCs (level, rank, spawns per zone map), objects and zones;
+  - quests: givers, enders, objectives, rewards, chains;
+  - drops: from NPCs, objects and containers, with rates;
+  - vendors: which NPC sells what, with price, stack and requirements only
+    where an addon recorded them in game (few vendors);
+  - recipe items: the spell an item teaches and its profession.
+  It has no recipe reagents. Its licences are mixed (GPL, MIT, CC BY-SA):
+  fine for our private use, not for republishing.
+- **Recipes** come from the Battle.net API through our collector
+  (`recipes/` in `s3://wow-ah`, about daily): each recipe's reagents, crafted
+  item and quantity. Enchants have no crafted item. Battle.net recipe IDs are
+  not spell IDs; a recipe item is linked to its recipe by name within the
+  profession (about 97% of recipe items match; the rest are not in
+  Battle.net's index).
+- **Skill levels:** forever-db's `sla` gives the skill at which a recipe turns
+  green and grey (`trivial_low`, `trivial_high`), not the skill needed to
+  learn it.
+- **Updates:** wow-gamedata (`k8s/manifests/wow-gamedata/README.md`) checks
+  for a new release every 15 minutes and keeps every release, raw and as
+  Parquet. It switches to a new one only if every table keeps at least 90% of
+  the current one's entries; otherwise it keeps the old one and alerts
+  (`WowGamedataReleaseRejected`).
+
+The WoW Forever MCP (`k8s/manifests/mcp-wow-forever/README.md`) puts the
+sources together:
+
+| Tool | Sources | Gives |
+|---|---|---|
+| `game_item`, `npc`, `quest`, `zone`, `game_search` | forever-db, recipes | An item's sources (drops, vendors, quest rewards, the recipe that makes it) and uses (recipes, quest objectives); NPCs, quests, zones |
+| `crafting_cost` | recipes, the latest snapshot | Reagent cost at a house's lowest prices (and a vendor price where one sells it), against the crafted item's price there after the cut |
+| `item_demand` | forever-db, recipes, snapshots | Uses and sources, plus per house the listings now and, over a window, units listed and units gone (an upper bound on sales) |
+| `status`, `search_items`, `item`, `snapshots`, `listings`, `item_listings` | the collector's snapshots and item details | Listings and prices |
+
+`search_items` and `item` are Battle.net's item details (vendor sell price,
+class); `game_search` and `game_item` are forever-db's.
 
 ## Market behaviour
 
@@ -141,9 +190,10 @@ WOWAH_ROOT=~/wow-ah nix run nixpkgs#duckdb -- -init packages/wow-ah/duckdb/wow-a
 3. **Check the gap is normal.** Use forever-ah's 14-day history for the
    destination house, plus `sold_per_day_estimate` and `market_value`. Drop
    gaps that exist only since a reset.
-4. **Find who buys it.** Look up each survivor on Wowhead Forever: required
-   level, the recipes and quests that use it, vendors, and whether the buyers
-   are faction-only.
+4. **Find who buys it.** Run `item_demand` on each survivor (uses, sources,
+   and units gone on both houses), and `game_item` for details such as the
+   required level and the vendors. Check whether the buyers are faction-only:
+   a quest or recipe for one faction keeps demand on that faction's house.
 5. **Check the deposit.** Multiply the vendor sell price by the destination's
    deposit rate. Prefer items whose deposit is near zero, so they can be
    relisted cheaply until they sell.
@@ -214,4 +264,29 @@ SELECT count(*) AS cases,
        count(*) FILTER (prank = 1) AS partial_is_newest,
        count(*) FILTER (prank = n) AS partial_is_oldest
 FROM g WHERE np = 1 AND ns = n - 1;
+```
+
+### Game data: who buys an item
+
+These run after `-init packages/wow-ah/duckdb/wow-gamedata.sql` (add
+`-cmd '.read packages/wow-ah/duckdb/wow-ah.sql'` for the recipes and
+prices).
+
+```sql
+-- Where Turtle Meat comes from, and which quests need it.
+SELECT * FROM gd_drops WHERE item_id = 3712 ORDER BY chance_pct DESC LIMIT 5;
+SELECT q.quest_id, q.name, q.level FROM gd_quest_items JOIN gd_quests q USING (quest_id) WHERE item_id = 3712;
+
+-- Who sells an item (price only where forever-db recorded it).
+SELECT * FROM gd_vendors WHERE item_id = 8924;
+
+-- A recipe item: the spell it teaches, the profession, and where it turns
+-- green and grey.
+SELECT * FROM gd_recipe_items WHERE name LIKE 'Recipe: Savory Turtle Stew';
+```
+
+Recipes that use an item, from the auction views:
+
+```sql
+SELECT recipe, profession, quantity FROM recipe_reagents WHERE item_id = 3712;
 ```
