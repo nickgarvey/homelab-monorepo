@@ -176,6 +176,11 @@ in
       # The pages MCP server (k8s/manifests/mcp-pages) lists, reads and adds
       # pages; it may not delete them.
       pages-mcp = { namespace = "mcp-pages"; serviceAccount = "mcp-pages"; bucketPrefix = "pages"; access = "create"; };
+      # The WoW Forever auction collector (k8s/manifests/mcp-wow-ah) adds
+      # snapshots to the bucket `wow-ah`, kept forever, so it may not delete.
+      wow-ah-collector = { namespace = "mcp-wow-ah"; serviceAccount = "wow-ah-collector"; bucketPrefix = "wow-ah"; access = "create"; };
+      # The WoW auction MCP server (k8s/manifests/mcp-wow-ah) reads them.
+      wow-ah-mcp = { namespace = "mcp-wow-ah"; serviceAccount = "mcp-wow-ah"; bucketPrefix = "wow-ah"; access = "readonly"; };
       # lydia's daily Home Assistant backup (modules/services/home-assistant-backup.nix).
       homeassistant-backup = { spiffeID = "spiffe://home.garvey.sh/host/lydia/homeassistant-backup"; bucketPrefix = "homeassistant-backup"; };
       # The flake-bot worker on wabbajack (ait nix-b77Zn) owns the bucket
