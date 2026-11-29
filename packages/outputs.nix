@@ -31,6 +31,7 @@ let
   riemann-proof = import ./riemann-proof/outputs.nix { inherit nixpkgs system; };
   glkvm-cert = import ./glkvm-cert/outputs.nix { inherit nixpkgs system; };
   wow-ah = import ./wow-ah/outputs.nix { inherit nixpkgs system; };
+  homelab-secrets = import ./homelab-secrets/outputs.nix { inherit nixpkgs system; };
 
   # The deploy binary, built from ./deploy. buildGoModule runs `go test`
   # as part of the build, so this derivation is also the test check.
@@ -159,6 +160,7 @@ in
     wow-ah-collector = wow-ah.package;
     wow-ah-collector-image = wow-ah.image;
     wow-ah-mcp-image = wow-ah.mcp-image;
+    homelab-secrets = homelab-secrets.package;
   };
 
   checks.${system} = {
@@ -173,6 +175,7 @@ in
     pocket-dmg-tests = pocket-dmg.package;
     glkvm-cert-tests = glkvm-cert.package;
     wow-ah-tests = wow-ah.package;
+    homelab-secrets-tests = homelab-secrets.package;
     openshell-images-test = openshell.images-test;
   };
 }

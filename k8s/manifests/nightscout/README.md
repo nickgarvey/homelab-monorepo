@@ -17,12 +17,12 @@ with `API_SECRET`; everything else needs a token (`AUTH_DEFAULT_ROLES=denied`).
 ## Apply
 
 The secrets must be in OpenBao before the pods start (they fail to mount
-otherwise), and the three roles must exist (`pki/openbao/tofu.sh apply`).
+otherwise), and the three roles must exist (`homelab-secrets tofu apply`).
 `certificate.yaml` must be Ready before the Deployment starts, since the pod
 mounts the `nightscout-tls` secret. From `k8s/`:
 
 ```bash
-bash scripts/push-secrets.sh secrets/openbao/nightscout/nightscout.yaml \
+homelab-secrets push secrets/openbao/nightscout/nightscout.yaml \
   secrets/openbao/nightscout/mongo.yaml secrets/openbao/nightscout/nightscout-backup.yaml
 kubectl apply -f manifests/nightscout/namespace.yaml
 kubectl apply -f manifests/nightscout/secret-provider-class.yaml -f manifests/nightscout/certificate.yaml

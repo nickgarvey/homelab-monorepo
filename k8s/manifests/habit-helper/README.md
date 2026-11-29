@@ -121,7 +121,7 @@ migrations). Configured by environment only (`PGRST_DB_CONFIG=false`).
 Write the same new value into both `secrets/openbao/habit-helper/postgrest.yaml` (`jwt-secret`) and
 `secrets/openbao/agents/agent-token.yaml` (`postgrest-jwt-key` under
 `habit-data`) with `sops`, at least 32 characters, push both
-(`bash scripts/push-secrets.sh secrets/openbao/habit-helper/postgrest.yaml secrets/openbao/agents/agent-token.yaml`),
+(`homelab-secrets push secrets/openbao/habit-helper/postgrest.yaml secrets/openbao/agents/agent-token.yaml`),
 then `kubectl -n habit-helper rollout restart deploy/postgrest` and
 `kubectl -n agents rollout restart deploy/agent-token` (both read the key from
 a volume mounted at pod start). Tokens signed with the
@@ -144,14 +144,14 @@ nixpkgs bump changes it; set it in `deployment.yaml` (the `&image` anchor).
 `manifests/cert-manager/cluster-policies.yaml` first, then the roles and the
 database, then this namespace. The JWT key must be in OpenBao before the pod
 starts (it fails to mount otherwise), and PostgREST's OpenBao role must exist
-(`pki/openbao/tofu.sh apply`, which creates one per file in `secrets/openbao/`):
+(`homelab-secrets tofu apply`, which creates one per file in `secrets/openbao/`):
 
 ```sh
 kubectl apply -f manifests/cert-manager/cluster-policies.yaml
 kubectl apply -f manifests/postgres/cluster.yaml -f manifests/postgres/databases.yaml
 kubectl -n postgres get cluster postgres -o jsonpath='{.status.managedRolesStatus.byStatus.reconciled}'   # lists the four roles
 kubectl apply -f manifests/habit-helper/namespace.yaml
-bash scripts/push-secrets.sh secrets/openbao/habit-helper/postgrest.yaml
+homelab-secrets push secrets/openbao/habit-helper/postgrest.yaml
 kubectl apply -f manifests/habit-helper/service-account.yaml
 kubectl apply -f manifests/habit-helper/secret-provider-class.yaml
 kubectl apply -f manifests/habit-helper/postgres-client-certificates.yaml

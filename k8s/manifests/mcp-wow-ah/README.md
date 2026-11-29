@@ -24,8 +24,8 @@ it. Design and task list: ait epic nix-kgIKT.
 ```sh
 nix build .#wow-ah-collector-image
 skopeo copy docker-archive:result docker://oci.garvey.sh/wow-ah-collector:<tag>   # tag in collector-deployment.yaml
-(cd .. && pki/openbao/tofu.sh apply)   # OpenBao role mcp-wow-ah.wow-ah-collector
-nix shell nixpkgs#sops -c bash scripts/push-secrets.sh secrets/openbao/mcp-wow-ah/wow-ah-collector.yaml
+homelab-secrets tofu apply               # OpenBao role mcp-wow-ah.wow-ah-collector
+homelab-secrets push secrets/openbao/mcp-wow-ah/wow-ah-collector.yaml
 kubectl apply -f manifests/mcp-wow-ah/ -f manifests/prometheus/rules/wow-ah.yaml
 kubectl -n mcp-wow-ah logs -f deploy/wow-ah-collector
 ```

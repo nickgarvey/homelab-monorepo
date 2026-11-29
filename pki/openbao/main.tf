@@ -1,4 +1,4 @@
-# OpenBao's configuration (docs/openbao.md). Apply with ./tofu.sh, which supplies
+# OpenBao's configuration (docs/openbao.md). Apply with homelab-secrets tofu, which supplies
 # the state encryption key and an admin token.
 
 terraform {
@@ -16,7 +16,7 @@ provider "vault" {
   skip_child_token = true
 }
 
-# Admin login: a JWT signed with one of the pinned keys (./login.sh). The talos
+# Admin login: a JWT signed with one of the pinned keys (homelab-secrets login). The talos
 # key is the user's SSH key; the offline key lives in secrets/openbao-admin.yaml,
 # encrypted to the user and the paper key, for when talos is gone.
 resource "vault_jwt_auth_backend" "admin" {
@@ -413,7 +413,7 @@ resource "vault_pki_secret_backend_config_issuers" "pki_cluster" {
 
 # Pod secrets (docs/openbao.md, "Pod secrets"). Values live in sops files at
 # k8s/secrets/openbao/<namespace>/<serviceAccount>.yaml, pushed here by
-# k8s/scripts/push-secrets.sh, and reach pods through the Secrets Store CSI
+# homelab-secrets push, and reach pods through the Secrets Store CSI
 # driver, which logs in to auth/k8s with a token for the pod's ServiceAccount
 # (audience openbao). Each file names its namespace and serviceAccount in
 # plain text; every pair gets a role and a policy that reads only

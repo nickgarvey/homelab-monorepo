@@ -137,7 +137,7 @@ What a rebuild uses, besides the backups:
    state. 01 reuses the fsid in `modules/services/ceph.nix`, so ceph-csi's
    `clusterID` stays valid. 05 creates a new `client.kubernetes` key: re-encrypt
    it into `k8s/secrets/k8s/ceph-csi-rbd/csi-rbd-secret.yaml` and push it
-   (`bash scripts/push-secrets.sh secrets/k8s/ceph-csi-rbd/csi-rbd-secret.yaml` from `k8s/`). The
+   (`homelab-secrets push secrets/k8s/ceph-csi-rbd/csi-rbd-secret.yaml` from `k8s/`). The
    admin key is new too; update `secrets/ceph-admin.yaml`.
 2. RGW identities, before any bucket. Restore the newest rgw-metadata snapshot
    to `/var/tmp/rgw-metadata` and put back, in this order (the account keeps

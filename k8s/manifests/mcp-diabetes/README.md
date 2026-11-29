@@ -15,7 +15,7 @@ Design: ait epic nix-INSvB.
 The token belongs to the Nightscout subject `mcp-diabetes` (Admin Tools →
 Subjects), which has only the `readable` role. It is in
 `secrets/openbao/mcp-diabetes/mcp-diabetes.yaml`, pushed with
-`scripts/push-secrets.sh`; the server rereads the file on every request.
+`homelab-secrets push`; the server rereads the file on every request.
 
 Tools: `current_status`, `device_lifetimes`, `glucose_history`, `treatments`,
 `therapy_settings`. Each takes an optional `timezone` (IANA name). Without one,

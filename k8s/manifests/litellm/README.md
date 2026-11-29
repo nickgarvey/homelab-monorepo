@@ -92,7 +92,7 @@ with `/key/delete`, `{"key_aliases": ["<holder>"]}`. Aliases are unique, and
 
 Put the new value in both places (`sops secrets/openbao/litellm/litellm-register-keys.yaml`,
 `sops secrets/openbao/agents/agent-token.yaml`), push both
-(`bash scripts/push-secrets.sh secrets/openbao/litellm/litellm-register-keys.yaml secrets/openbao/agents/agent-token.yaml`)
+(`homelab-secrets push secrets/openbao/litellm/litellm-register-keys.yaml secrets/openbao/agents/agent-token.yaml`)
 and `kubectl -n agents rollout restart deploy/agent-token`, delete the old key
 (`/key/delete` with `{"key_aliases": ["<alias>"]}`) and re-run the Job, which
 then registers the new value under the alias. Supervisors pick up the new key
@@ -109,7 +109,7 @@ across. From the repo root:
 sops set k8s/secrets/openbao/litellm/litellm.yaml \
   '["secrets"]["deepseek"]["DEEPSEEK_API_KEY"]' \
   "$(sops -d --extract '["deepseek-api-key"]' secrets/llm-api-keys.yaml | jq -R .)"
-(cd k8s && bash scripts/push-secrets.sh secrets/openbao/litellm/litellm.yaml)
+(cd k8s && homelab-secrets push secrets/openbao/litellm/litellm.yaml)
 kubectl -n litellm rollout restart deploy/litellm
 ```
 
@@ -124,7 +124,7 @@ it, write the new key to a file and, from the repo root:
 printf '"%s"' "$(tr -d '\n' < key-file)" | sops set --value-stdin \
   k8s/secrets/openbao/litellm/litellm.yaml \
   '["secrets"]["openai"]["OPENAI_API_KEY"]'
-(cd k8s && bash scripts/push-secrets.sh secrets/openbao/litellm/litellm.yaml)
+(cd k8s && homelab-secrets push secrets/openbao/litellm/litellm.yaml)
 kubectl -n litellm rollout restart deploy/litellm
 ```
 
@@ -138,7 +138,7 @@ start without it. To set or replace it, write the key to a file and, from the re
 printf '"%s"' "$(tr -d '\n' < key-file)" | sops set --value-stdin \
   k8s/secrets/openbao/litellm/litellm.yaml \
   '["secrets"]["anthropic"]["ANTHROPIC_API_KEY"]'
-(cd k8s && bash scripts/push-secrets.sh secrets/openbao/litellm/litellm.yaml)
+(cd k8s && homelab-secrets push secrets/openbao/litellm/litellm.yaml)
 kubectl -n litellm rollout restart deploy/litellm
 ```
 
@@ -150,7 +150,7 @@ The database first, with `secrets/k8s/postgres/postgres-litellm.yaml`, the
 `manifests/postgres/README.md`):
 
 ```sh
-bash scripts/push-secrets.sh secrets/k8s/postgres/postgres-litellm.yaml
+homelab-secrets push secrets/k8s/postgres/postgres-litellm.yaml
 kubectl apply -f manifests/postgres/cluster.yaml -f manifests/postgres/databases.yaml
 kubectl -n postgres exec postgres-1 -c postgres -- psql -U postgres -c \
   'REVOKE CONNECT ON DATABASE litellm FROM PUBLIC; GRANT CONNECT ON DATABASE litellm TO litellm;'
@@ -158,11 +158,11 @@ kubectl -n postgres exec postgres-1 -c postgres -- psql -U postgres -c \
 
 Then litellm and its keys. litellm's own secrets must be in OpenBao before it
 starts, and the Job's before it runs (the pods fail to mount otherwise), and
-their roles must exist (`pki/openbao/tofu.sh apply`). The Job waits for
+their roles must exist (`homelab-secrets tofu apply`). The Job waits for
 litellm to be ready:
 
 ```sh
-bash scripts/push-secrets.sh secrets/openbao/litellm/litellm.yaml secrets/openbao/litellm/litellm-register-keys.yaml
+homelab-secrets push secrets/openbao/litellm/litellm.yaml secrets/openbao/litellm/litellm-register-keys.yaml
 kubectl apply -f manifests/litellm/namespace.yaml
 kubectl apply -f manifests/litellm/secret-provider-class.yaml
 kubectl apply -f manifests/litellm/postgres-ca.yaml -f manifests/litellm/configmap.yaml

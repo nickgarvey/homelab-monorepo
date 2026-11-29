@@ -294,7 +294,7 @@ REG=$(sops -d secrets/openbao/agents/agents-matrix.yaml | yq '.secrets.registrat
 printf '%s\n' "$REG" | jq -Rs . \
   | sops set --value-stdin secrets/openbao/matrix/synapse.yaml '["secrets"]["secrets"]["appservice-agents.yaml"]'
 unset REG
-bash scripts/push-secrets.sh secrets/openbao/agents/agents-matrix.yaml \
+homelab-secrets push secrets/openbao/agents/agents-matrix.yaml \
   secrets/openbao/matrix/synapse.yaml
 kubectl -n matrix rollout restart deploy/synapse
 kubectl -n agents rollout restart deploy/agents-matrix
@@ -341,10 +341,10 @@ and its image pushed. Sandboxes reach it only once their supervisor runs our
 image with the root (pki/root.crt) ("Upgrading" in `manifests/openshell/README.md`
 for pushing and pinning it). Its keys must be in OpenBao before the pod
 starts (it fails to mount otherwise), and its OpenBao role must exist
-(`pki/openbao/tofu.sh apply`, which creates one per file in `secrets/openbao/`):
+(`homelab-secrets tofu apply`, which creates one per file in `secrets/openbao/`):
 
 ```sh
-bash scripts/push-secrets.sh secrets/openbao/agents/agent-token.yaml
+homelab-secrets push secrets/openbao/agents/agent-token.yaml
 kubectl apply -f manifests/agents/agent-token-service-account.yaml
 kubectl apply -f manifests/agents/agent-token-secret-provider-class.yaml
 kubectl apply -f manifests/agents/agent-token-certificate.yaml
@@ -360,14 +360,14 @@ instance is primary (`kubectl -n postgres get cluster postgres`).
 
 The Matrix bridge, with Synapse and MAS running (`manifests/matrix`) and the
 agents-worker image that has `agents-matrix` pushed, and its OpenBao role
-(`pki/openbao/tofu.sh apply`):
+(`homelab-secrets tofu apply`):
 
 ```sh
 kubectl apply -f manifests/temporal/authz-configmap.yaml
 kubectl -n temporal rollout restart deploy/temporal
 kubectl apply -f manifests/matrix/configmap.yaml
 kubectl -n matrix rollout restart deploy/synapse
-bash scripts/push-secrets.sh secrets/openbao/agents/agents-matrix.yaml
+homelab-secrets push secrets/openbao/agents/agents-matrix.yaml
 kubectl apply -f manifests/agents/matrix-service-account.yaml \
   -f manifests/agents/matrix-secret-provider-class.yaml \
   -f manifests/agents/matrix-spiffe-helper-configmap.yaml \

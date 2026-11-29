@@ -121,10 +121,10 @@ record.
    and `kubectl -n authelia rollout restart deploy/authelia`.
 5. The rest. MAS first: Synapse checks every token with it. The secrets go
    to OpenBao first (the pods fail to mount otherwise), and the roles for
-   `mas` and `synapse` must exist (`pki/openbao/tofu.sh apply`, which creates
+   `mas` and `synapse` must exist (`homelab-secrets tofu apply`, which creates
    one per file in `secrets/openbao/`).
    ```sh
-   bash scripts/push-secrets.sh secrets/openbao/matrix/mas.yaml \
+   homelab-secrets push secrets/openbao/matrix/mas.yaml \
      secrets/openbao/matrix/synapse.yaml
    kubectl apply -f manifests/matrix/
    kubectl -n matrix rollout status deploy/mas

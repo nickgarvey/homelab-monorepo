@@ -25,7 +25,7 @@ untested here.
 
 ```sh
 kubectl apply -f vendor/agent-sandbox/sandbox.yaml
-bash scripts/push-secrets.sh secrets/openbao/openshell/openshell.yaml
+homelab-secrets push secrets/openbao/openshell/openshell.yaml
 kubectl apply -k vendor/openshell                       # namespace, PKI, gateway
 kubectl apply -f manifests/openshell/secret-provider-class.yaml
 kubectl apply -f manifests/openshell/jwt-keys-job.yaml
@@ -56,7 +56,7 @@ from `OPENSHELL_GATEWAY_CREDENTIAL_KEY_ENCRYPTION_KEY`, so
 (`secret-provider-class.yaml`, role `openshell.openshell`: the chart's
 ServiceAccount, which keeps its token for the Kubernetes API) and runs the
 gateway under env-from-files (docs/openbao.md, "Pod secrets"). Its role must
-exist (`pki/openbao/tofu.sh apply`) and the value be pushed before the gateway
+exist (`homelab-secrets tofu apply`) and the value be pushed before the gateway
 starts.
 
 ## Certificates

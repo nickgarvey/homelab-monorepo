@@ -43,7 +43,7 @@ REDISCLI_AUTH=... valkey-cli -h ::1 -p 16380 --user wow-ah PING
 kubectl apply --server-side -f vendor/valkey-operator/valkey-operator.yaml
 kubectl -n valkey-operator-system rollout status deploy/valkey-operator
 kubectl apply -f manifests/valkey/namespace.yaml
-nix shell nixpkgs#sops -c bash scripts/push-secrets.sh secrets/k8s/valkey/valkey-users.yaml
+homelab-secrets push secrets/k8s/valkey/valkey-users.yaml
 kubectl apply -f manifests/cilium/pod-ingress-default-deny.yaml -f manifests/valkey/network-policy.yaml
 kubectl apply -f manifests/valkey/valkey-cluster.yaml
 kubectl -n valkey get valkeycluster valkey -w   # until Ready

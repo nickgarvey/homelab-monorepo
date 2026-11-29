@@ -350,7 +350,7 @@ creation_rules:
       - *ngarvey
       - *wabbajack
   # Pod secrets served from OpenBao (docs/openbao.md, "Pod secrets"): decrypted
-  # only on the workstation by k8s/scripts/push-secrets.sh, so no machine is a
+  # only on the workstation by homelab-secrets push, so no machine is a
   # recipient. Files are k8s/secrets/openbao/<namespace>/<serviceAccount>.yaml;
   # namespace and serviceAccount stay plain for OpenTofu to read.
   - path_regex: k8s/secrets/openbao/.+\.yaml$
@@ -361,7 +361,7 @@ creation_rules:
       - *paper
   # Secrets that controllers read as k8s Secrets (ceph-csi, cert-manager,
   # Longhorn, CloudNativePG, ...), one v1 Secret manifest per
-  # k8s/secrets/k8s/<namespace>/<name>.yaml, applied by k8s/scripts/push-secrets.sh.
+  # k8s/secrets/k8s/<namespace>/<name>.yaml, applied by homelab-secrets push.
   # The offline *paper key is a recipient because one of them is the LUKS
   # passphrase for every Longhorn volume: losing it loses every Longhorn backup.
   - path_regex: k8s/secrets/k8s/.+\.yaml$
@@ -372,7 +372,7 @@ creation_rules:
       - *paper
   # Secrets nothing in the cluster reads, used by hand from the workstation
   # (e.g. the Jellyfin SSO plugin's client secret, k8s/manifests/jellyfin/README.md).
-  # push-secrets.sh does not touch this directory.
+  # homelab-secrets push does not touch this directory.
   - path_regex: k8s/secrets/manual/.+\.yaml$
     key_groups:
     - age:

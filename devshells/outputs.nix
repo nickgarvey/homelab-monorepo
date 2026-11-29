@@ -5,12 +5,14 @@ let
 in
 {
   devShells.x86_64-linux = {
-    # The repo-wide shell: deploy, plus the k8s/ and packages/ tooling.
+    # The repo-wide shell: deploy and homelab-secrets, plus the k8s/ and
+    # packages/ tooling.
     default = pkgs.mkShell {
       buildInputs = with pkgs; [
         python312
         go
         self.packages.x86_64-linux.deploy
+        self.packages.x86_64-linux.homelab-secrets
         kubectl
         kubernetes-helm
         skopeo

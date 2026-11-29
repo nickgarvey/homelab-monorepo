@@ -21,8 +21,8 @@ Cloudflare CNAME `_acme-challenge.temporal.garvey.sh` points at
 
 The UI's OIDC client secret lives in OpenBao (`secrets/openbao/temporal/temporal-ui.yaml`, ServiceAccount
 `temporal-ui`; docs/openbao.md, "Pod secrets"). On a fresh cluster run
-`pki/openbao/tofu.sh apply` (it makes the `temporal.temporal-ui` role) and
-`scripts/push-secrets.sh secrets/openbao/temporal/temporal-ui.yaml` before the UI.
+`homelab-secrets tofu apply` (it makes the `temporal.temporal-ui` role) and
+`homelab-secrets push secrets/openbao/temporal/temporal-ui.yaml` before the UI.
 
 ```bash
 kubectl apply -f manifests/temporal/namespace.yaml

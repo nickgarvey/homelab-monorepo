@@ -82,7 +82,7 @@ and is refused CreateBucket and PutObject (403).
 
 The cephx key and admin-ops user (`docs/ceph-bootstrap/07-ceph-backup-worker.sh`)
 and the RGW role (deploy a Ceph node) first, and the worker's OpenBao role
-(`pki/openbao/tofu.sh apply`). Then Temporal:
+(`homelab-secrets tofu apply`). Then Temporal:
 
 ```sh
 kubectl apply -f manifests/temporal/authz-configmap.yaml
@@ -97,7 +97,7 @@ and this directory:
 kubectl apply -f manifests/ceph-backup/namespace.yaml
 kubectl apply -f manifests/ceph-backup/service-account.yaml
 kubectl apply -f manifests/ceph-backup/rbac.yaml
-bash scripts/push-secrets.sh secrets/openbao/ceph-backup/ceph-backup-worker.yaml
+homelab-secrets push secrets/openbao/ceph-backup/ceph-backup-worker.yaml
 kubectl apply -f manifests/ceph-backup/secret-provider-class.yaml
 kubectl apply -f manifests/ceph-backup/ceph-configmap.yaml
 kubectl apply -f manifests/ceph-backup/spiffe-helper-configmap.yaml

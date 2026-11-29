@@ -20,7 +20,7 @@ Do not put bootstrap-critical services on it: they issue the certificates and se
    kubectl -n cnpg-system rollout status deploy/barman-cloud
    ```
 2. `kubectl apply -f manifests/postgres/namespace.yaml`
-3. `bash scripts/push-secrets.sh secrets/k8s/postgres/*.yaml`, which applies the
+3. `homelab-secrets push secrets/k8s/postgres/*.yaml`, which applies the
    Secrets `postgres-temporal`, `postgres-backups-s3` and `postgres-litellm`.
 4. `kubectl apply -f manifests/postgres/objectstore.yaml -f manifests/postgres/cluster.yaml`
    and wait: `kubectl -n postgres get cluster postgres` shows 2/2 ready.
@@ -32,7 +32,7 @@ Do not put bootstrap-critical services on it: they issue the certificates and se
 1. Add a `kubernetes.io/basic-auth` Secret `secrets/k8s/postgres/postgres-<app>.yaml`
    with `username` and `password` and the label `cnpg.io/reload: "true"`, shaped
    like `postgres-litellm.yaml` (`sops edit <new file>` creates it), and push it with
-   `bash scripts/push-secrets.sh secrets/k8s/postgres/postgres-<app>.yaml`.
+   `homelab-secrets push secrets/k8s/postgres/postgres-<app>.yaml`.
 2. Add a role under `managed.roles` in `cluster.yaml`, pointing at that secret.
 3. Add a `Database` to `databases.yaml`, owned by the role.
 4. Restrict it to its databases. Add two lines to `postgresql.pg_hba` in
