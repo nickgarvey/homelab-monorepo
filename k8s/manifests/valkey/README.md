@@ -27,13 +27,23 @@ IPs are routable on the LAN, and a cluster client follows `MOVED` redirects to
 them, which a `kubectl port-forward` cannot carry. Find a node with
 `kubectl -n valkey get pods -o wide`; the client discovers the rest.
 
+The policy allows talos by its fixed address only, and talos sends from its
+SLAAC addresses by default, so dev code must bind its source address to
+`2001:470:482f::5` (in Go, `net.Dialer{LocalAddr: &net.TCPAddr{IP: ...}}`).
+Without it, connections time out. With the CLI, through a bound forward:
+
+```sh
+socat TCP6-LISTEN:16380,bind=[::1],fork "TCP6:[<node pod IP>]:6379,bind=[2001:470:482f::5]" &
+REDISCLI_AUTH=... valkey-cli -h ::1 -p 16380 --user wow-ah PING
+```
+
 ## Apply (from `k8s/`)
 
 ```sh
 kubectl apply --server-side -f vendor/valkey-operator/valkey-operator.yaml
 kubectl -n valkey-operator-system rollout status deploy/valkey-operator
 kubectl apply -f manifests/valkey/namespace.yaml
-bash scripts/push-secrets.sh secrets/k8s/valkey/valkey-users.yaml
+nix shell nixpkgs#sops -c bash scripts/push-secrets.sh secrets/k8s/valkey/valkey-users.yaml
 kubectl apply -f manifests/cilium/pod-ingress-default-deny.yaml -f manifests/valkey/network-policy.yaml
 kubectl apply -f manifests/valkey/valkey-cluster.yaml
 kubectl -n valkey get valkeycluster valkey -w   # until Ready
@@ -41,3 +51,13 @@ kubectl -n valkey get valkeycluster valkey -w   # until Ready
 
 Apply the network policy before the cluster: once the namespace is excluded
 from the default deny, only `network-policy.yaml` limits who can reach it.
+
+## Checked on 2026-11-29
+
+From talos as `wow-ah`: `PING`, `TIME`, `MULTI`/`EXEC` with `INCR` and
+`EXPIRE`, `MGET`, `SET … EX` and `CLUSTER SLOTS` work; `EVAL`, `KEYS`,
+`FLUSHALL`, `ROLE` and keys outside `{bnet}` get `NOPERM`; the `default` user
+gets `NOAUTH`. Deleting the primary pod: it came back on its volume as primary
+with the data (the replica was not promoted, since the pod returned within the
+cluster node timeout), and the replica resynced. A promotion of the replica
+has not been exercised.
