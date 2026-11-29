@@ -194,6 +194,16 @@ func TestEndpoints(t *testing.T) {
 		t.Errorf("recipe drop: %+v", dr)
 	}
 
+	// The recipe by its Battle.net id: the newest version, and its teacher.
+	var rec RecipeDetailOut
+	h.get(t, "/recipes/54493", http.StatusOK, &rec)
+	if r := rec.Recipe; rec.Version != v1 || r.Name != "Savory Turtle Stew" || r.CraftedItem == nil || r.CraftedItem.ID != 250068 ||
+		len(r.Reagents) != 2 || r.Reagents[0].Quantity != 3 || len(r.TaughtBy) != 1 || r.TaughtBy[0].Item.ID != 250176 {
+		t.Errorf("recipe 54493: %+v", rec)
+	}
+	h.get(t, "/recipes/54494", http.StatusNotFound, nil)
+	h.get(t, "/recipes/x", http.StatusBadRequest, nil)
+
 	// The recipe item teaches the recipe.
 	var recipe ItemOut
 	h.get(t, "/items/250176", http.StatusOK, &recipe)

@@ -608,3 +608,20 @@ func (ix *Index) Search(q, kind string, limit int) List[SearchHit] {
 	})
 	return capList(hits, limit, func(h hit) SearchHit { return SearchHit{h.e.kind, h.e.id, h.e.name} })
 }
+
+// Recipe response.
+
+type RecipeDetailOut struct {
+	Version string    `json:"version"`
+	Recipe  RecipeOut `json:"recipe"`
+}
+
+// RecipeByID is the Battle.net recipe id, with the recipe items teaching it.
+func (ix *Index) RecipeByID(id int32) *RecipeDetailOut {
+	l := ix.Recipes.List
+	i := sort.Search(len(l), func(i int) bool { return l[i].ID >= id })
+	if i == len(l) || l[i].ID != id {
+		return nil
+	}
+	return &RecipeDetailOut{Version: ix.Version, Recipe: ix.recipe(i, true)}
+}

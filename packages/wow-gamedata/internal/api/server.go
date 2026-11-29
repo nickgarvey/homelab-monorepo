@@ -13,6 +13,8 @@
 //	/npcs/{id}     details, zones and spawns, what it sells and drops, quests
 //	/quests/{id}   level, givers, enders, objectives, rewards
 //	/zones/{id}    an area: parent, sub-zones, notable NPCs, quests
+//	/recipes/{id}  a Battle.net crafting recipe: reagents, crafted item, the recipe
+//	               items teaching it and where they come from
 //	/search?q=&kind=item|npc|quest|zone
 //	/status        version, age, counts, the syncer's last state
 //
@@ -272,6 +274,12 @@ func (l *Loader) Register(mux *http.ServeMux) {
 	}))
 	route("GET /npcs/{id}", "npcs", byID("npc", func(ix *Index, id int32, n int) any {
 		if o := ix.NPCOut(id, n); o != nil {
+			return o
+		}
+		return nil
+	}))
+	route("GET /recipes/{id}", "recipes", byID("recipe", func(ix *Index, id int32, _ int) any {
+		if o := ix.RecipeByID(id); o != nil {
 			return o
 		}
 		return nil

@@ -71,7 +71,7 @@ spec:
       containers:
         - name: wow-gamedata
           # packages/wow-gamedata: the tag is the store hash of the image's contents.
-          image: oci.garvey.sh/wow-gamedata:6qq7w2h70dcmgdbz4vyb95m8n1920zv2
+          image: oci.garvey.sh/wow-gamedata:478j0v748b7l4ix556yqi24sc8q6b4hg
           ports:
             - containerPort: 8080
               name: http
