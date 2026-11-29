@@ -3,8 +3,9 @@
 { config, lib, pkgs, ... }:
 
 let
-  # Puts kanata on the layer without home-row mods once a gamescope window
-  # has kept focus for 2s, and back on the home-row layer as soon as anything
+  # Puts kanata on the layer without home-row mods once a game window (a
+  # gamescope window, or a Steam/Proton game, app_id steam_app_<id>) has
+  # kept focus for 2s, and back on the home-row layer as soon as anything
   # else has focus, so passing through a game while switching windows leaves
   # home-row mods on. It follows Umbriel's window events (`active` marks the
   # one focused window) and only sends a layer change when that choice flips,
@@ -45,7 +46,7 @@ let
             fi
             if [ "$rc" -ne 0 ]; then exit 1; fi  # the event stream ended; systemd restarts us
 
-            if [ "$app" = gamescope ]; then
+            if [ "$app" = gamescope ] || [[ "$app" == steam_app_* ]]; then
               if [ "$last" != qwerty-nohomerow ] && [ -z "$deadline" ]; then
                 deadline=$((''${EPOCHREALTIME/./} + delay_us))
               fi
@@ -86,7 +87,7 @@ in
     };
 
     systemd.user.services.kanata-gamescope-layer = {
-      description = "Switch kanata layers when a gamescope window has focus";
+      description = "Switch kanata layers when a game window has focus";
       wantedBy = [ "graphical-session.target" ];
       partOf = [ "graphical-session.target" ];
       after = [ "graphical-session.target" ];
