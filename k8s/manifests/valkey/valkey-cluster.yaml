@@ -2,7 +2,8 @@
 # one shard, a primary and one replica, in cluster mode (clients use the
 # cluster protocol even with one shard). First user: the shared Battle.net
 # rate limiter (ait nix-kgIKT.10). A lost counter would reset that budget,
-# so data is persisted (RDB plus append-only file) on ceph-rbd.
+# so data is persisted (RDB plus append-only file) on ceph-rbd. One shard
+# means no automatic failover (README.md, "No automatic failover").
 #
 # Each client is an ACL user with its password in the Secret valkey-users
 # (secrets/k8s/valkey/valkey-users.yaml), key = user name. The Valkey

@@ -58,6 +58,22 @@ From talos as `wow-ah`: `PING`, `TIME`, `MULTI`/`EXEC` with `INCR` and
 `EXPIRE`, `MGET`, `SET … EX` and `CLUSTER SLOTS` work; `EVAL`, `KEYS`,
 `FLUSHALL`, `ROLE` and keys outside `{bnet}` get `NOPERM`; the `default` user
 gets `NOAUTH`. Deleting the primary pod: it came back on its volume as primary
-with the data (the replica was not promoted, since the pod returned within the
-cluster node timeout), and the replica resynced. A promotion of the replica
-has not been exercised.
+with the data, and the replica resynced.
+
+## No automatic failover (by choice)
+
+With one shard there is no failover: in cluster mode a replica takes over only
+when a majority of the slot-owning primaries vote for it, and the only primary
+is the one that failed. The operator forces a promotion
+(`CLUSTER FAILOVER TAKEOVER`) only for clusters without persistence. Tested on
+2026-11-29 by freezing the primary with `SIGSTOP`: the replica was not
+promoted in 73 s; the liveness probe then restarted the primary, which came
+back with its data after about 80 s without writes.
+
+So the replica is a live copy of the data, not a standby. Recovery is the
+primary restarting: about a minute for a hung or crashed server, several
+minutes if its node dies (pod eviction, then the RBD volume moving). That was
+accepted: the rate limiter fails closed, so an outage only pauses the
+collector. Real failover would need three shards (their primaries vote), and
+dropping persistence would let the operator promote but lose the counter when
+both pods restart.
