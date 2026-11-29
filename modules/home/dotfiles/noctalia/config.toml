@@ -37,3 +37,9 @@ end = [
     "control-center",
     "session",
 ]
+
+# Most recently used order, so a quick Alt+Tab flips to the previous window;
+# the compact strip is quicker to scan than the carousel.
+[shell.window_switcher]
+mru = true
+style = "compact"
