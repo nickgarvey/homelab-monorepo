@@ -9,7 +9,8 @@
 # With real Authelia access tokens it also checks pass-through and that a
 # token is refused by every module but its own:
 #
-#   NOTES_TOKEN=<jwt> ANKI_TOKEN=<jwt> PAGES_TOKEN=<jwt> DIABETES_TOKEN=<jwt> k8s/manifests/mcp/smoke-test.sh
+#   NOTES_TOKEN=<jwt> ANKI_TOKEN=<jwt> PAGES_TOKEN=<jwt> DIABETES_TOKEN=<jwt> WOW_AH_TOKEN=<jwt> \
+#     k8s/manifests/mcp/smoke-test.sh
 #
 # Needs curl, jq and openssl.
 set -u
@@ -83,6 +84,7 @@ check "mcp: unknown module -> 404" "$(status "$mcp/nope/mcp")" 404
 # Real tokens, from ticket nix-xcFoC.5's Authelia clients.
 for m in "${MODULES[@]}"; do
   var="${m^^}_TOKEN"
+  var="${var//-/_}"   # wow-ah -> WOW_AH_TOKEN
   token="${!var:-}"
   [ -z "$token" ] && { echo "skip $m: pass-through ($var unset)"; continue; }
   s=$(mcp_post "$m" -H "Authorization: Bearer $token")
