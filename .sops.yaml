@@ -1,15 +1,10 @@
 keys:
   - &ngarvey age1nyxjtps38j4p52nmwtf96h7d9mege90ftf4xcpxppctcwq5huqys4hy5k0
-  - &workstation age1le67uqtvry52ch733vytmr7yjvjsna8u3k6a9n285ggmuzfv9q7s4rqufu
   - &wabbajack age1phmmhj7kfedel0uz052sj8glcevj6qgh5sdmq73ctm8qqlnxaarq4l9rvv
-  - &dovahkiin-keyfile age1m9l2ncrkg5zelkegwpa2ux2kw5cljay2m9sxuzf2eyz8qqje45vsmfn76k
   - &dragonsreach age1c3fwgyf6tm44gzhyvfjk5eyysef0shufd50kdg4t0w2rd9jylcusakgxpy
   - &lydia age1cz96x8w6653wruqxrwquczv3ulwe5gfnvyy6p3tzvs8mehc7gyas7hty0k
   # talos/dovahkiin/winterhold: derived with ssh-to-age from each host's
   # /etc/ssh/ssh_host_ed25519_key.pub, which sops-nix reads by default.
-  # `workstation` and `dovahkiin-keyfile` are the hand-placed keys.txt
-  # identities these replace, kept as recipients until both hosts decrypt
-  # with their SSH key.
   - &talos age1j72tqmr6augz7f5qcnr43syzdmyecacvjapv3tj5cgk5ak6ppaqs0rwetf
   - &winterhold age13z74exvey578jeaal5hmdh228gl7uhw9qttwmcgjp5mxupdcxv5swcu8xn
   - &dovahkiin age19kalgutht265ckaun95elc3z2ape48m6kg4xuq3yguracxgjlvvqkhh86c
@@ -46,7 +41,6 @@ creation_rules:
       - *ngarvey
       - *lydia
       - *wabbajack
-      - *workstation
   # garage-acme: the TSIG key for the garage nodes' DNS-01 challenges.
   #   - dragonsreach serves the zone, so knot-auth needs the same key to
   #     validate the updates (modules/containers/knot-auth.nix).
@@ -158,14 +152,12 @@ creation_rules:
       - *fus
       - *ro
       - *dah
-  #   openbao-talos-builder: AppRole for talos's nix-ssh certificate (`workstation`
-  #     is talos's age key).
+  #   openbao-talos-builder: AppRole for talos's nix-ssh certificate.
   #   openbao-builder-host: AppRole for the build helpers' SSH host certificates.
   - path_regex: secrets/openbao-talos-builder\.yaml$
     key_groups:
     - age:
       - *ngarvey
-      - *workstation
       - *talos
   - path_regex: secrets/openbao-builder-host\.yaml$
     key_groups:
@@ -197,14 +189,13 @@ creation_rules:
       - *dragonsreach
       - *skyforge
   # skyforge-orca: the API key OrcaSlicer sends as X-Api-Key. skyforge's nginx
-  # checks it (hosts/skyforge/web-gate.nix); `workstation` lets talos and
-  # dovahkiin install it into OrcaSlicer's printer preset.
+  # checks it (hosts/skyforge/web-gate.nix); the workstations install it into
+  # OrcaSlicer's printer preset.
   - path_regex: secrets/skyforge-orca.yaml
     key_groups:
     - age:
       - *ngarvey
       - *skyforge
-      - *workstation
       - *talos
       - *dovahkiin
       - *winterhold
@@ -262,25 +253,22 @@ creation_rules:
       - *joor
       - *zah
       - *frul
-  # llm-api-keys: the hosted-LLM API keys pi uses. `workstation` is the identity
-  # both workstations present, so one recipient covers talos and dovahkiin.
+  # llm-api-keys: the hosted-LLM API keys pi uses on the workstations.
   - path_regex: secrets/llm-api-keys.yaml
     key_groups:
     - age:
       - *ngarvey
-      - *workstation
       - *talos
       - *dovahkiin
       - *winterhold
   # zot-push: the `auth` value (base64 of user:password) for pushing to the
-  # oci.garvey.sh registry. `workstation` lets talos and dovahkiin install it as
+  # oci.garvey.sh registry. The workstations install it as
   # ~/.config/containers/auth.json (modules/desktop/zot-push.nix). zot itself
   # holds only the bcrypt hash (k8s/secrets/openbao/zot/zot.yaml).
   - path_regex: secrets/zot-push.yaml
     key_groups:
     - age:
       - *ngarvey
-      - *workstation
       - *talos
       - *dovahkiin
       - *winterhold
@@ -292,11 +280,9 @@ creation_rules:
     key_groups:
     - age:
       - *ngarvey
-      - *workstation
       - *talos
       - *dovahkiin
       - *winterhold
-      - *dovahkiin-keyfile
       - *dragonsreach
       - *lydia
       - *wabbajack
@@ -316,7 +302,6 @@ creation_rules:
     key_groups:
     - age:
       - *ngarvey
-      - *workstation
       - *talos
       - *dovahkiin
       - *winterhold
@@ -340,12 +325,10 @@ creation_rules:
     key_groups:
     - age:
       - *ngarvey
-      - *workstation
       - *talos
       - *dovahkiin
       - *winterhold
       - *wabbajack
-      - *dovahkiin-keyfile
       - *lydia
   # The SMB microvm's SSH host key: lydia stages it into the guest over virtiofs
   # (modules/microvm/smb.nix), so the key survives reboots.
@@ -363,7 +346,6 @@ creation_rules:
     key_groups:
     - age:
       - *ngarvey
-      - *workstation
       - *talos
   - path_regex: secrets/storj-gateway.yaml
     key_groups:
@@ -406,12 +388,10 @@ creation_rules:
     - age:
       - *ngarvey
       - *paper
-  # ESP32 firmware secrets (wifi, thread, ha). `workstation` and dovahkiin are
-  # the machines that build and flash the devices; `ngarvey` lets flash.py decrypt
-  # them as the user, without the root-owned workstation key.
+  # ESP32 firmware secrets (wifi, thread, ha). No host reads them: flash.py
+  # decrypts them as the user with `ngarvey`, on whichever workstation builds
+  # and flashes the devices.
   - path_regex: firmware/secrets/.*\.sops\.yaml$
     key_groups:
     - age:
       - *ngarvey
-      - *workstation
-      - *dovahkiin-keyfile
