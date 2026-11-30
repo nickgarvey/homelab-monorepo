@@ -134,6 +134,11 @@ var AllHosts = []Host{
 		ConnChecks: []ConnCheck{CheckSSH},
 	},
 	{
+		Name: "winterhold", FlakeName: "winterhold",
+		Order: 41, Groups: []string{"workstation"}, Default: false,
+		ConnChecks: []ConnCheck{CheckSSH},
+	},
+	{
 		Name: "skyforge", FlakeName: "skyforge",
 		Order: 50, Groups: []string{"printer"}, Default: true,
 		ConnChecks: []ConnCheck{CheckSSH},

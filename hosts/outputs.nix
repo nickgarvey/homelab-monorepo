@@ -39,6 +39,23 @@ in
       ];
     };
 
+    # GPD Win Max 2 (HX 370). nixos-hardware has no profile for this model
+    # (gpd-win-max-2-2023 is the 7840U board), so the generic AMD laptop parts.
+    winterhold = nixpkgs.lib.nixosSystem {
+      specialArgs = { inherit inputs; };
+      modules = [
+        disko.nixosModules.disko
+        sops-nix.nixosModules.sops
+        nixos-hardware.nixosModules.common-cpu-amd
+        nixos-hardware.nixosModules.common-cpu-amd-pstate
+        nixos-hardware.nixosModules.common-gpu-amd
+        nixos-hardware.nixosModules.common-pc-laptop
+        nixos-hardware.nixosModules.common-pc-ssd
+        ./winterhold/configuration.nix
+        ./winterhold/disk-config.nix
+      ];
+    };
+
     # Router
     dragonsreach = nixpkgs.lib.nixosSystem {
       specialArgs = { inherit inputs; };

@@ -116,7 +116,7 @@ key, in `configmap.yaml`.
 
 ## Push tokens
 
-Each workstation (talos, dovahkiin) pushes everything it builds with
+Each workstation (talos, dovahkiin, winterhold) pushes everything it builds with
 `celler watch-store` (`modules/desktop/celler-push.nix`), using its own
 push-only token from `secrets/celler-push.yaml`. The tokens expire after a
 year. To mint them, or renew them, run this, commit the secret and deploy the
