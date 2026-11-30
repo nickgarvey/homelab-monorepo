@@ -43,3 +43,15 @@ end = [
 [shell.window_switcher]
 mru = true
 style = "compact"
+
+# Dock on the bottom edge: pinned apps plus running ones, with a dot under each
+# running app. Pin apps here; pins made from the launcher's "Pin to Dock" go to
+# ~/.local/state/noctalia/settings.toml and override this list.
+[dock]
+enabled = true
+show_dots = true
+pinned = [
+    "helium-browser.desktop",
+    "com.mitchellh.ghostty.desktop",
+    "md.obsidian.Obsidian.desktop",
+]
