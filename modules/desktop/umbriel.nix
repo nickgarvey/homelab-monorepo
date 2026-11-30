@@ -71,6 +71,18 @@ in
     '';
   };
 
+  options.homelab.noctalia.hostConfig = lib.mkOption {
+    type = lib.types.lines;
+    default = "";
+    description = ''
+      Host-specific noctalia settings in TOML, installed as
+      ~/.config/noctalia/host.toml beside the shared
+      modules/home/dotfiles/noctalia/config.toml. noctalia merges every *.toml
+      in that directory, so a host sets only what it changes and must not
+      repeat a table the shared file has.
+    '';
+  };
+
   config = {
     # Umbriel brings its session units (start-umbriel -> umbriel.service ->
     # umbriel-session.target -> graphical-session.target), its portal, and

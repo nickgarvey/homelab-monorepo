@@ -36,6 +36,15 @@
     scale = 1.0
   '';
 
+  # noctalia dock, hidden until the pointer reaches the bottom edge. No pinned
+  # apps: it shows running ones, with a dot under each.
+  homelab.noctalia.hostConfig = ''
+    [dock]
+    enabled = true
+    auto_hide = true
+    show_dots = true
+  '';
+
   services.fwupd.enable = true;
 
   # The framework-amd-ai-300-series nixos-hardware profile enables fprintd by

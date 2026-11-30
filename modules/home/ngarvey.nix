@@ -31,7 +31,19 @@
     # Umbriel + noctalia home config, only on hosts that run Umbriel (talos,
     # dovahkiin). Both programs watch their config directories and reload when
     # a deploy relinks these files, so no restart hook is needed.
-    (lib.mkIf config.programs.umbriel.enable {
+    (lib.mkIf config.programs.umbriel.enable (let
+      noctaliaHostConfig = config.homelab.noctalia.hostConfig;
+      noctaliaConfig = pkgs.runCommandLocal "noctalia-config" { } ''
+        mkdir "$out"
+        cp ${./dotfiles/noctalia/config.toml} "$out/config.toml"
+        ${lib.optionalString (noctaliaHostConfig != "") ''
+          cp ${pkgs.writeText "noctalia-host.toml" noctaliaHostConfig} "$out/host.toml"
+        ''}
+        HOME=$TMPDIR ${lib.getExe config.programs.noctalia.package} \
+          config validate "$out" 2>&1 | tee "$TMPDIR/log"
+        if [ "''${PIPESTATUS[0]}" -ne 0 ] || grep -q WARN "$TMPDIR/log"; then exit 1; fi
+      '';
+    in {
       # Umbriel compositor config, with the host's output tables appended. It
       # must pass `umbriel config validate`, which also fails on warnings
       # (unknown keys or actions), so a bad config fails nixos-rebuild instead
@@ -45,15 +57,15 @@
           HOME=$TMPDIR ${lib.getExe config.programs.umbriel.package} config validate -c "$out"
         '';
 
-      # noctalia shell config. `noctalia config validate` exits 0 on warnings
-      # such as an unknown setting, so any WARN line fails the build too.
-      xdg.configFile."noctalia/config.toml".source =
-        pkgs.runCommandLocal "noctalia-config.toml" { } ''
-          HOME=$TMPDIR ${lib.getExe config.programs.noctalia.package} \
-            config validate ${./dotfiles/noctalia/config.toml} 2>&1 | tee log
-          if [ "''${PIPESTATUS[0]}" -ne 0 ] || grep -q WARN log; then exit 1; fi
-          cp ${./dotfiles/noctalia/config.toml} "$out"
-        '';
-    })
+      # noctalia shell config: the shared config.toml plus, when the host sets
+      # homelab.noctalia.hostConfig, a host.toml that noctalia merges with it.
+      # Both are validated together as a directory. `noctalia config validate`
+      # exits 0 on warnings such as an unknown setting, so any WARN line fails
+      # the build too.
+      xdg.configFile."noctalia/config.toml".source = "${noctaliaConfig}/config.toml";
+      xdg.configFile."noctalia/host.toml" = lib.mkIf (noctaliaHostConfig != "") {
+        source = "${noctaliaConfig}/host.toml";
+      };
+    }))
   ];
 }
