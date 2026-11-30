@@ -5,12 +5,13 @@ keys:
   - &dovahkiin-keyfile age1m9l2ncrkg5zelkegwpa2ux2kw5cljay2m9sxuzf2eyz8qqje45vsmfn76k
   - &dragonsreach age1c3fwgyf6tm44gzhyvfjk5eyysef0shufd50kdg4t0w2rd9jylcusakgxpy
   - &lydia age1cz96x8w6653wruqxrwquczv3ulwe5gfnvyy6p3tzvs8mehc7gyas7hty0k
-  # talos/dovahkiin: derived with ssh-to-age from each host's
+  # talos/dovahkiin/winterhold: derived with ssh-to-age from each host's
   # /etc/ssh/ssh_host_ed25519_key.pub, which sops-nix reads by default.
   # `workstation` and `dovahkiin-keyfile` are the hand-placed keys.txt
   # identities these replace, kept as recipients until both hosts decrypt
   # with their SSH key.
   - &talos age1j72tqmr6augz7f5qcnr43syzdmyecacvjapv3tj5cgk5ak6ppaqs0rwetf
+  - &winterhold age13z74exvey578jeaal5hmdh228gl7uhw9qttwmcgjp5mxupdcxv5swcu8xn
   - &dovahkiin age19kalgutht265ckaun95elc3z2ape48m6kg4xuq3yguracxgjlvvqkhh86c
   # fus/ro/dah/joor/zah/frul: derived with ssh-to-age from each host's
   # /etc/ssh/ssh_host_ed25519_key.pub. sops-nix reads that key by default
@@ -206,6 +207,7 @@ creation_rules:
       - *workstation
       - *talos
       - *dovahkiin
+      - *winterhold
   # rgw-sts: rgw_sts_key, which encrypts RGW's STS session tokens; the same on
   # every RGW (modules/services/ceph.nix).
   - path_regex: secrets/rgw-sts.yaml
@@ -269,6 +271,7 @@ creation_rules:
       - *workstation
       - *talos
       - *dovahkiin
+      - *winterhold
   # zot-push: the `auth` value (base64 of user:password) for pushing to the
   # oci.garvey.sh registry. `workstation` lets talos and dovahkiin install it as
   # ~/.config/containers/auth.json (modules/desktop/zot-push.nix). zot itself
@@ -280,6 +283,7 @@ creation_rules:
       - *workstation
       - *talos
       - *dovahkiin
+      - *winterhold
   # prometheus-remote-write: the password the Vector agent on every host sends
   # to prometheus.home.garvey.sh/api/v1/write (modules/services/vector-agent.nix).
   # Prometheus's Caddy sidecar holds only the bcrypt hash
@@ -291,6 +295,7 @@ creation_rules:
       - *workstation
       - *talos
       - *dovahkiin
+      - *winterhold
       - *dovahkiin-keyfile
       - *dragonsreach
       - *lydia
@@ -314,6 +319,7 @@ creation_rules:
       - *workstation
       - *talos
       - *dovahkiin
+      - *winterhold
       - *wabbajack
   # celler-admin: the RS256 private key that signs celler access tokens
   # (`celler admin make-token --signing-key`). The server holds only the public
@@ -337,6 +343,7 @@ creation_rules:
       - *workstation
       - *talos
       - *dovahkiin
+      - *winterhold
       - *wabbajack
       - *dovahkiin-keyfile
       - *lydia

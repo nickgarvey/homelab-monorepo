@@ -13,11 +13,9 @@
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
 
-  # The (systemd) initrd unlocks the LUKS root (passphrase or TPM2+PIN) and
+  # The (systemd) initrd asks for the LUKS passphrase and
   # resumes from hibernation via the HibernateLocation EFI variable that
   # systemd-hibernate writes, so no resume_offset is needed for the swapfile.
-  boot.initrd.systemd.tpm2.enable = true;
-  boot.initrd.luks.devices.cryptroot.crypttabExtraOpts = [ "tpm2-device=auto" ];
 
   networking.hostName = "winterhold";
 

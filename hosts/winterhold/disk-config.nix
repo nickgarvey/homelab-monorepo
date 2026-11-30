@@ -20,7 +20,7 @@
         };
         # /dev/disk/by-partlabel/disk-main-luks. The install sets the
         # passphrase from the file nixos-anywhere copies in with
-        # --disk-encryption-keys; the TPM2+PIN slot is enrolled after.
+        # --disk-encryption-keys.
         luks = {
           size = "100%";
           content = {
