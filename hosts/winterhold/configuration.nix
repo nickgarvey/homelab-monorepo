@@ -35,17 +35,43 @@
   #     starts: power-profile switches from the desktop do not reach hhd.
   #   Upstreamable: yes, in nixpkgs (pkgs/by-name/ha/handheld-daemon), e.g. by
   #     exporting PYTHONPATH from the wrapper.
+  #     The package also does not install hhd's D-Bus policy, and that policy
+  #     covers only the legacy name net.hadess.PowerProfiles, so clients such
+  #     as powerprofilesctl get AccessDenied on org.freedesktop.UPower.PowerProfiles.
   #   How: give the service a PYTHONPATH with hhd's own site-packages (which
-  #     makePythonPath leaves out, hhd being an application) and its dependencies.
+  #     makePythonPath leaves out, hhd being an application) and its
+  #     dependencies, and install a policy for both bus names modelled on hhd's
+  #     usr/share/dbus-1/system.d/hhd-net.hadess.PowerProfiles.conf.
   #   Written: 2026-11-29, handheld-daemon 4.1.12. Last checked: 2026-11-29.
-  #   Remove when: `journalctl -u handheld-daemon` shows no ModuleNotFoundError
-  #     for adjustor.drivers.gpu.ppd without this.
+  #   Remove when: without this, `journalctl -u handheld-daemon` shows no
+  #     ModuleNotFoundError for adjustor.drivers.gpu.ppd and `powerprofilesctl`
+  #     can read and set the profile.
   systemd.services.handheld-daemon.environment.PYTHONPATH =
     let
       hhd = config.services.handheld-daemon.package;
       py = pkgs.python3Packages;
     in
     "${hhd}/${py.python.sitePackages}:${py.makePythonPath hhd.dependencies}";
+
+  services.dbus.packages = [
+    (pkgs.writeTextDir "share/dbus-1/system.d/hhd-power-profiles.conf" ''
+      <!DOCTYPE busconfig PUBLIC
+       "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+       "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+      <busconfig>
+        <policy user="root">
+          <allow own="org.freedesktop.UPower.PowerProfiles"/>
+          <allow own="net.hadess.PowerProfiles"/>
+        </policy>
+        <policy context="default">
+          ${lib.concatMapStrings (name: lib.concatMapStrings (iface: ''
+            <allow send_destination="${name}" send_interface="${iface}"/>
+          '') [ name "org.freedesktop.DBus.Introspectable" "org.freedesktop.DBus.Properties" "org.freedesktop.DBus.Peer" ])
+            [ "org.freedesktop.UPower.PowerProfiles" "net.hadess.PowerProfiles" ]}
+        </policy>
+      </busconfig>
+    '')
+  ];
 
   assertions = [{
     # 2027-03-01 UTC. Past it, re-check the nixpkgs package: delete the
