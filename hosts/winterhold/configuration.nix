@@ -33,11 +33,12 @@
     scale = 2.0
   '';
 
-  # noctalia dock, always shown. No pinned apps: it shows running ones, with a
-  # dot under each.
+  # noctalia dock on the left edge, always shown. No pinned apps: it shows
+  # running ones, with a dot under each.
   homelab.noctalia.hostConfig = ''
     [dock]
     enabled = true
+    position = "left"
     auto_hide = false
     show_dots = true
   '';
