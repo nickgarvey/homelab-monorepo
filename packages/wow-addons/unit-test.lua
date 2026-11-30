@@ -32,6 +32,27 @@ local faction = {version = 2}
 AUCTIONATOR_PRICE_DATABASE = {["PvP Alliance"] = faction, ["PvP Neutral"] = "CBORBYTES"}
 local ticker
 local DB = {}
+function DB:Init(db) self.db = db end
+function DB:GetFirstPrice(keys) local e = self.db[keys[1]]; return e and e.m end
+function DB:GetPriceAge(key) local e = self.db[key]; return e and e.age end
+function CreateAndInitFromMixin(mixin, ...)
+  local o = {}
+  for k, v in pairs(mixin) do o[k] = v end
+  o:Init(...)
+  return o
+end
+WHITE_FONT_COLOR = {WrapTextInColorCode = function(_, s) return s end}
+-- Auctionator's tooltip: an Auction line and an Auction Age line.
+local tipLines = {}
+local Tooltip = {}
+function Tooltip.AddAuctionTip(frame, price, countString) frame:AddDoubleLine("Auction" .. countString, tostring(price)) end
+function Tooltip.AddAuctionAgeTip(frame) frame:AddDoubleLine("Auction Age", "?") end
+function Tooltip.ShowTipWithPricingDBKey(frame, dbKeys, _, itemCount)
+  local price = Auctionator.Database:GetFirstPrice(dbKeys)
+  Auctionator.Tooltip.AddAuctionTip(frame, price, itemCount > 1 and " x" .. itemCount or "", false)
+  Auctionator.Tooltip.AddAuctionAgeTip(frame)
+end
+local tipFrame = {AddDoubleLine = function(_, l, r) tipLines[#tipLines + 1] = l .. "=" .. r end}
 function DB:ProcessScan()
   ticker = {c = false, IsCancelled = function(t) return t.c end}
   self.ticker = ticker
@@ -51,8 +72,11 @@ Auctionator = {
   Constants = {IsForever = true},
   State = {CurrentRealm = "PvP Alliance"},
   DatabaseMixin = DB,
-  Config = {Get = function() return false end, Options = {}},
-  Utilities = {Message = function(m) msgs[#msgs + 1] = m end},
+  Config = {Get = function(o) return o == "at" end, Options = {NO_PRICE_DATABASE = "n", AUCTION_TOOLTIPS = "at"}},
+  Utilities = {Message = function(m) msgs[#msgs + 1] = m end,
+               CreatePaddedMoneyString = function(a) return tostring(a) end},
+  Tooltip = Tooltip,
+  Locales = {Apply = function(k) return ({AUCTION = "Auction", UNKNOWN = "unknown"})[k] end},
   Variables = {InitializeDatabase = function() Auctionator.Database = newDatabase() end},
 }
 -- Auctionator has built its database before our addon loads.
@@ -118,6 +142,27 @@ Database = Auctionator.Database
 ev(SHOW); full:CacheScanData(); ev(HIDE); run()
 assert(Database.db ~= faction, "rebuilt database: waits for full scan")
 Database:ProcessScan({}); ticker.c = true; run(); assert(Database.db == faction)
+
+-- 7. tooltips: one line per house with ages; stack prices; unknown; at the neutral AH
+faction["7"] = {m = 500, age = 0}
+AUCTIONATOR_PRICE_DATABASE["PvP Neutral"]["7"] = {m = 100, age = 3}
+local function tip(count)
+  tipLines = {}
+  Auctionator.Tooltip.ShowTipWithPricingDBKey(tipFrame, {"7"}, "item:7", count)
+  return table.concat(tipLines, ";")
+end
+assert(tip(1) == "Auction (Alliance)=500  today;Auction (Booty Bay)=100  3 days", tip(1))
+assert(tip(4) == "Auction (Alliance) x4=2000  today;Auction (Booty Bay) x4=400  3 days", tip(4))
+AUCTIONATOR_PRICE_DATABASE["PvP Neutral"]["7"] = nil
+assert(tip(1) == "Auction (Alliance)=500  today;Auction (Booty Bay)=unknown  ", tip(1))
+AUCTIONATOR_PRICE_DATABASE["PvP Neutral"]["7"] = {m = 100, age = 1}
+ev(SHOW)
+assert(tip(1) == "Auction (Alliance)=500  today;Auction (Booty Bay)=100  1 day", "at the neutral AH: " .. tip(1))
+ev(HIDE); run(); run()
+-- AuctionTip from elsewhere (no ShowTipWithPricingDBKey) is left alone
+tipLines = {}
+Auctionator.Tooltip.AddAuctionTip(tipFrame, 9, "", false)
+assert(tipLines[1] == "Auction=9", tipLines[1])
 
 assert(AUCTIONATOR_PRICE_DATABASE["PvP Alliance"] == faction)
 for _, m in ipairs(msgs) do assert(not m:find("not found"), m) end

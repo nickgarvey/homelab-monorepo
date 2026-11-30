@@ -8,9 +8,11 @@
 -- Auctionator.Database at the neutral table, and points it back at the
 -- faction table once the auctioneer has closed and every scan started there
 -- has finished writing. Every auctioneer visit prints which table is in use.
+-- Item tooltips show Auctionator's price from both tables, one line each.
 --
 -- packages/wow-addons/compat-test.lua runs this file against a given
--- Auctionator version's own scan code; run it before updating Auctionator.
+-- Auctionator version's own scan and tooltip code; run it before updating
+-- Auctionator.
 
 if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForever) then
   return
@@ -213,6 +215,98 @@ local function OnAuctioneerHide()
 end
 
 Hook()
+
+-- Tooltips: Auctionator's "Auction" line shows the active table only. While
+-- ShowTipWithPricingDBKey builds a tooltip, AddAuctionTip instead adds one
+-- line per house, each with its price's age, and AddAuctionAgeTip adds
+-- nothing.
+local NEUTRAL_LABEL = "Booty Bay"
+
+local tipContext -- {dbKeys, itemCount} while ShowTipWithPricingDBKey runs
+local readers = setmetatable({}, {__mode = "k"}) -- price table -> DatabaseMixin reader
+
+local function Reader(tbl)
+  local reader = readers[tbl]
+  if reader == nil then
+    reader = CreateAndInitFromMixin(Auctionator.DatabaseMixin, tbl)
+    readers[tbl] = reader
+  end
+  return reader
+end
+
+local function AgeText(days)
+  if days == nil then
+    return ""
+  elseif days == 0 then
+    return "  today"
+  elseif days == 1 then
+    return "  1 day"
+  end
+  return "  " .. days .. " days"
+end
+
+local function AddHouseLine(tooltipFrame, label, tbl, countString, multiplier)
+  local reader = Reader(tbl)
+  local dbKeys = tipContext.dbKeys
+  local price = reader:GetFirstPrice(dbKeys)
+  local value
+  if price ~= nil then
+    value = Auctionator.Utilities.CreatePaddedMoneyString(price * multiplier)
+      .. AgeText(reader:GetPriceAge(dbKeys[1]))
+  else
+    value = Auctionator.Locales.Apply("UNKNOWN") .. "  "
+  end
+  tooltipFrame:AddDoubleLine(
+    Auctionator.Locales.Apply("AUCTION") .. " (" .. label .. ")" .. countString,
+    WHITE_FONT_COLOR:WrapTextInColorCode(value)
+  )
+end
+
+local function HookTooltips()
+  local tip = Auctionator.Tooltip
+  if not (tip and tip.ShowTipWithPricingDBKey and tip.AddAuctionTip and tip.AddAuctionAgeTip
+      and Auctionator.Locales and Auctionator.Locales.Apply) then
+    Message("Auctionator's tooltip functions not found; tooltips show one house only")
+    return
+  end
+
+  local showTip = tip.ShowTipWithPricingDBKey
+  tip.ShowTipWithPricingDBKey = function(tooltipFrame, dbKeys, itemLink, itemCount, ...)
+    tipContext = {dbKeys = dbKeys, itemCount = itemCount}
+    local ok, err = pcall(showTip, tooltipFrame, dbKeys, itemLink, itemCount, ...)
+    tipContext = nil
+    if not ok then
+      error(err, 0)
+    end
+  end
+
+  local addAuctionTip = tip.AddAuctionTip
+  tip.AddAuctionTip = function(tooltipFrame, auctionPrice, countString, cannotAuction, ...)
+    if tipContext == nil or cannotAuction or Auctionator.Database == nil
+        or not Auctionator.Config.Get(Auctionator.Config.Options.AUCTION_TOOLTIPS) then
+      return addAuctionTip(tooltipFrame, auctionPrice, countString, cannotAuction, ...)
+    end
+    countString = countString or ""
+    local multiplier = (countString ~= "" and tipContext.itemCount) or 1
+    local factionTable = factionDB or Auctionator.Database.db
+    AddHouseLine(tooltipFrame, UnitFactionGroup("player") or "faction", factionTable, countString, multiplier)
+    if AUCTIONATOR_PRICE_DATABASE[NeutralKey()] ~= nil then
+      AddHouseLine(tooltipFrame, NEUTRAL_LABEL, LoadRealmTable(NeutralKey()), countString, multiplier)
+    end
+  end
+
+  local addAuctionAgeTip = tip.AddAuctionAgeTip
+  tip.AddAuctionAgeTip = function(...)
+    if tipContext ~= nil then
+      return
+    end
+    return addAuctionAgeTip(...)
+  end
+end
+
+if hooked then
+  HookTooltips()
+end
 
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW")

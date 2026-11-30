@@ -141,6 +141,11 @@ end
 ---------------------------------------------------------------------------
 -- Game state the tests steer
 
+local shiftDown = false
+function IsShiftKeyDown() return shiftDown end
+local plainColor = {WrapTextInColorCode = function(_, s) return s end}
+WHITE_FONT_COLOR, LIGHTBLUE_FONT_COLOR = plainColor, plainColor
+
 local npcFaction = "Alliance"
 function UnitFactionGroup(unit)
   if unit == "player" then return "Alliance" end
@@ -183,6 +188,8 @@ C_AuctionHouse = {
 }
 C_Item = {
   DoesItemExistByID = function() return true end,
+  GetItemInfo = function() end,
+  GetItemInfoInstant = function(link) return tonumber(tostring(link):match("item:(%d+)")) end,
   RequestLoadItemDataByID = function(id)
     C_Timer.After(0.3, function() dispatch("ITEM_DATA_LOAD_RESULT", id, true) end)
   end,
@@ -197,10 +204,17 @@ local messages = {}
 Auctionator = {
   Constants = {IsForever = true, SCAN_DAY_0 = 0, SummaryBatchSize = 500},
   Config = {
-    Options = {PRICE_HISTORY_DAYS = "p", NO_PRICE_DATABASE = "n", AUTOSCAN_INTERVAL = "a"},
-    Get = function(o) if o == "p" then return 21 elseif o == "a" then return 15 end return false end,
+    Options = {PRICE_HISTORY_DAYS = "p", NO_PRICE_DATABASE = "n", AUTOSCAN_INTERVAL = "a",
+               AUCTION_TOOLTIPS = "at", AUCTION_AGE_TOOLTIPS = "aa", SHIFT_STACK_TOOLTIPS = "ss",
+               AUCTION_MEAN_TOOLTIPS = "am"},
+    Get = function(o)
+      if o == "p" then return 21 elseif o == "a" then return 15 end
+      return o == "at" or o == "aa" or o == "ss"
+    end,
   },
-  Debug = {Message = function() end},
+  Debug = {Message = function() end, IsOn = function() return false end},
+  Tooltip = {},
+  Locales = {Apply = function(k) return k end},
   Utilities = {
     Message = function(m) messages[#messages + 1] = m end,
     DBKeyFromItemKey = function(itemKey, cb)
@@ -239,6 +253,10 @@ end
 load("Source/Database/Mixin.lua")
 load("Source_ModernAH/IncrementalScan/Mixins/Frame.lua")
 load("Source_ModernAH/FullScan/Mixins/Frame.lua")
+load("Source/Utilities/TableKeys.lua")
+load("Source/Utilities/IsPetDBKey.lua")
+load("Source/Utilities/CreateCountString.lua")
+load("Source/Tooltips/Main.lua")
 
 function Auctionator.Variables.InitializeDatabase()
   Auctionator.Database = CreateAndInitFromMixin(Auctionator.DatabaseMixin, factionTable)
@@ -275,10 +293,11 @@ local function closeAH()
   dispatch("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 21)
 end
 
-local function makeBrowse(from, n)
+local function makeBrowse(from, n, base)
+  base = base or 100
   browseResults = {}
   for i = 1, n do
-    browseResults[i] = {itemKey = {itemID = from + i}, minPrice = 100 + i, totalQuantity = 5}
+    browseResults[i] = {itemKey = {itemID = from + i}, minPrice = base + i, totalQuantity = 5}
   end
 end
 local function makeReplicate(from, n)
@@ -390,6 +409,62 @@ releaseItemKeys(); advance(3)
 check(count(neutralTable(), 60000, 300) == 300 and count(factionTable, 60000, 300) == 0,
   "rebuilt database: written to neutral table only")
 check(usingFaction(), "rebuilt database: faction table back")
+
+-- 7. Tooltips: one Auction line per house, through Auctionator's own tooltip code.
+Auctionator.Utilities.CreatePaddedMoneyString = function(amount) return tostring(amount) end
+-- Item info loaded, tradeable, no vendor or disenchant price.
+C_Item.GetItemInfo = function(link) return "item", link end
+Auctionator.Constants.ITEM_INFO = {SELL_PRICE = 11, BIND_TYPE = 14}
+Auctionator.Utilities.IsBound = function() return false end
+Auctionator.Utilities.IsVendorable = function() return false end
+Auctionator.Enchant = {DisenchantStatus = function() end, GetDisenchantAuctionPrice = function() end}
+-- 20001..20005 are already in the neutral table at 101..105; scan them at the
+-- faction house at 501..505.
+openAH("Alliance")
+makeBrowse(20000, 5, 500)
+dispatch("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+advance(2)
+closeAH(); advance(1)
+
+local function tooltip(id, itemCount)
+  local lines = {}
+  local frame = {AddDoubleLine = function(_, l, r) lines[#lines + 1] = {l, r} end,
+                 AddLine = function(_, l) lines[#lines + 1] = {l, ""} end}
+  Auctionator.Tooltip.ShowTipWithPricingDBKey(frame, {tostring(id)}, "item:" .. id, itemCount)
+  return lines
+end
+local function line(lines, left)
+  for _, l in ipairs(lines) do
+    if l[1] == left then return l[2] end
+  end
+end
+local function hasPlain(lines)
+  for _, l in ipairs(lines) do
+    if l[1] == "AUCTION" or l[1] == "AUCTIONATOR_L_AUCTION_AGE" then return true end
+  end
+  return false
+end
+
+local t = tooltip(20001, 1)
+check(line(t, "AUCTION (Alliance)") == "501  today", "tooltip: Alliance line (" .. tostring((line(t, "AUCTION (Alliance)"))) .. ")")
+check(line(t, "AUCTION (Booty Bay)") == "101  today", "tooltip: Booty Bay line (" .. tostring((line(t, "AUCTION (Booty Bay)"))) .. ")")
+check(not hasPlain(t), "tooltip: no plain Auction or Auction Age line")
+
+t = tooltip(10001, 1)
+check(line(t, "AUCTION (Alliance)") == "101  today", "tooltip: item only at the faction house")
+check(line(t, "AUCTION (Booty Bay)") == "UNKNOWN  ", "tooltip: unknown at Booty Bay")
+
+shiftDown = true
+t = tooltip(20001, 5)
+check(line(t, "AUCTION (Alliance) x5") == "2505  today", "tooltip: shift shows stack price (Alliance)")
+check(line(t, "AUCTION (Booty Bay) x5") == "505  today", "tooltip: shift shows stack price (Booty Bay)")
+shiftDown = false
+
+openAH(nil)
+t = tooltip(20001, 1)
+check(line(t, "AUCTION (Alliance)") == "501  today" and line(t, "AUCTION (Booty Bay)") == "101  today",
+  "tooltip at the neutral AH: lines still match their houses")
+closeAH(); advance(1)
 
 check(AUCTIONATOR_PRICE_DATABASE["PvP Alliance"] == factionTable, "faction table never replaced")
 
