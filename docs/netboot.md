@@ -80,7 +80,7 @@ derived from the SSH host key it generates on its own first boot:
 4. Deploy the host. sops-nix reads the SSH host key by default
    (`sops.age.sshKeyPaths`), so no `sops.age.keyFile` is set.
 
-lydia, dragonsreach, wabbajack and the workstations predate this and use a
+lydia, dragonsreach and wabbajack predate this and use a
 hand-placed `/root/.config/sops/age/keys.txt` (`sops.age.keyFile`). When one of
 them is reinstalled, move it to the flow above rather than pushing `keys.txt`.
 
