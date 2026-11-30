@@ -31,7 +31,7 @@ Commands:
 
 Flags:
   --realm NAME      only this realm, such as "PvP Alliance", or "PvP
-                    Neutral" with our Auctionator patch (any case)
+                    Neutral" with our AuctionatorNeutralHouse addon (any case)
   --items LIST      only these items: comma-separated item ids (every key
                     of the item) or full keys such as "gr:15520:of Nature
                     Protection" (prices, dump, posts, vendor)

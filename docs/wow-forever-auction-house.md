@@ -129,13 +129,14 @@ What a scan is:
 - It covers one house: the one the user stood at. Upstream Auctionator keys
   the database by ruleset and the character's faction (`PvP Alliance`), not
   by house, so a scan at Blackwater (116) by an Alliance character lands in
-  the same table as one at the Alliance house (110). Our local patch
-  (`patches/auctionator-neutral-house.patch`, on trial since 2026-11-29)
+  the same table as one at the Alliance house (110). Our companion addon
+  AuctionatorNeutralHouse (`packages/wow-addons/`, in use since 2026-11-29)
   files neutral-house scans under `PvP Neutral` instead. Check it with
-  `nix run .#auctionator-patch -- status`:
-  - patched: `PvP Neutral` is 116 and `PvP Alliance` is 110, but days before
-    2026-11-29 in `PvP Alliance` may mix both houses;
-  - not patched: ask the user where they scanned.
+  `nix run .#wow-addons -- companion status` (the user can also untick it in
+  game; its chat line on opening an auctioneer shows it is running):
+  - installed: `PvP Neutral` is 116 and `PvP Alliance` is 110, but days
+    before 2026-11-29 in `PvP Alliance` may mix both houses;
+  - not installed: ask the user where they scanned.
 - WoW writes SavedVariables only on /reload or logout. Until then the file
   holds the previous save; `scan-info` shows when it was saved.
 - Scan day N is the date 2020-01-01 + N days in the game client's time zone.
