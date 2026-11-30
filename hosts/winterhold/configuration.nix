@@ -27,6 +27,33 @@
     adjustor.enable = true;
   };
 
+  # Workaround for a nixpkgs packaging bug in handheld-daemon.
+  #   Upstream: hhd starts its power-profiles-daemon bridge as
+  #     `sys.executable -m adjustor.drivers.gpu.ppd`. The Nix wrapper adds hhd's
+  #     site-packages only inside the hhd process, so the bare interpreter in the
+  #     child cannot import `adjustor` (ModuleNotFoundError) and the bridge never
+  #     starts: power-profile switches from the desktop do not reach hhd.
+  #   Upstreamable: yes, in nixpkgs (pkgs/by-name/ha/handheld-daemon), e.g. by
+  #     exporting PYTHONPATH from the wrapper.
+  #   How: give the service a PYTHONPATH with hhd's own site-packages (which
+  #     makePythonPath leaves out, hhd being an application) and its dependencies.
+  #   Written: 2026-11-29, handheld-daemon 4.1.12. Last checked: 2026-11-29.
+  #   Remove when: `journalctl -u handheld-daemon` shows no ModuleNotFoundError
+  #     for adjustor.drivers.gpu.ppd without this.
+  systemd.services.handheld-daemon.environment.PYTHONPATH =
+    let
+      hhd = config.services.handheld-daemon.package;
+      py = pkgs.python3Packages;
+    in
+    "${hhd}/${py.python.sitePackages}:${py.makePythonPath hhd.dependencies}";
+
+  assertions = [{
+    # 2027-03-01 UTC. Past it, re-check the nixpkgs package: delete the
+    # PYTHONPATH workaround above if fixed, or move this date out deliberately.
+    assertion = lib.max inputs.self.lastModified inputs.nixpkgs.lastModified < 1803859200;
+    message = "winterhold: the handheld-daemon PYTHONPATH workaround is past its 2027-03-01 review date; check whether nixpkgs fixed the PPD bridge, then remove it or extend the deadline.";
+  }];
+
   # 8" 2560x1600 panel. Scale 2.0, as KWin used on CachyOS.
   homelab.umbriel.outputs = ''
     [output.eDP-1]
