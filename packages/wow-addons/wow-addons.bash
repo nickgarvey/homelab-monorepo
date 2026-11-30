@@ -87,7 +87,7 @@ companion_cmd() {
     rm -rf "$dst"
     mv "$dst.new" "$dst"
     echo "installed $companion $(toc_version "$dst/$companion.toc")"
-    if running; then echo "WoW is running: restart it to load a newly added addon (/reload is enough for an update)"; fi
+    if running; then echo "WoW is running: /reload to load it"; fi
     ;;
   remove)
     [[ -d "$dst" ]] || { echo "$companion: not installed"; return; }
