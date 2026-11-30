@@ -466,6 +466,20 @@ check(line(t, "AUCTION (Alliance)") == "501  today" and line(t, "AUCTION (Booty 
   "tooltip at the neutral AH: lines still match their houses")
 closeAH(); advance(1)
 
+-- 8. With the collector's data addon: a collector line under each house line.
+AUCTIONATOR_NEUTRAL_HOUSE_DATA = {generated = time(), houses = {
+  [110] = {time = time() - 40 * 60, items = {[20001] = {480, 9}}},
+  [116] = {time = time() - 3 * 3600, items = {}},
+}}
+t = tooltip(20001, 1)
+local order = {}
+for _, l in ipairs(t) do order[#order + 1] = l[1] .. "=" .. l[2] end
+check(table.concat(order, ";") == "AUCTION (Alliance)=501  today;  collector=480  40 min;"
+  .. "AUCTION (Booty Bay)=101  today;  collector=none listed  3 h",
+  "tooltip with collector data: four lines (" .. table.concat(order, ";") .. ")")
+check(not hasPlain(t), "tooltip with collector data: no plain Auction or Auction Age line")
+AUCTIONATOR_NEUTRAL_HOUSE_DATA = nil
+
 check(AUCTIONATOR_PRICE_DATABASE["PvP Alliance"] == factionTable, "faction table never replaced")
 
 if failures > 0 then

@@ -150,6 +150,16 @@ now, on the house the user is at, so use it for buy-side prices just before
 a purchase. Our collector covers every house every hour, with each listing,
 so use it for the other house, for history and depth, and for demand.
 
+In game, the item tooltip shows both: AuctionatorNeutralHouse replaces
+Auctionator's Auction line with `Auction (Alliance)` and `Auction (Booty
+Bay)` from the user's scans, each with a `collector` line beneath it. The
+collector lines come from the AuctionatorNeutralHouse_Data addon, which a
+user timer on talos (`modules/desktop/wow-addon-data.nix`) rewrites hourly
+from the newest 110 and 116 snapshots: the lowest unit price per item, and
+"none listed" when the snapshot has none. WoW reads it only at login or
+/reload, so its age is the snapshot's age as of the user's last reload.
+`nix run .#wow-addons -- collector-data status` shows how fresh the file is.
+
 
 For bulk work, copy the bucket locally. Skip `raw/`, which is most of the
 size.

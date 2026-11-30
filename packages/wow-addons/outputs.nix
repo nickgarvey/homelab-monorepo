@@ -1,6 +1,8 @@
 # wow-addons: snapshots of talos's WoW Forever addons, our AuctionatorNeutralHouse
-# addon, and its compatibility check against an Auctionator version
-# (`nix run .#wow-addons -- check`). Imported by packages/outputs.nix.
+# addon, its compatibility check against an Auctionator version
+# (`nix run .#wow-addons -- check`), and the collector-price data addon its
+# tooltips read (`collector-data`, hourly from modules/desktop/wow-addon-data.nix).
+# Imported by packages/outputs.nix.
 { nixpkgs, system }:
 let
   pkgs = import nixpkgs { inherit system; };
@@ -13,23 +15,55 @@ let
       ./AuctionatorNeutralHouse
       ./compat-test.lua
       ./unit-test.lua
+      ./s3-setup.sql
     ];
   };
-in
-{
+
   package = pkgs.writeShellApplication {
     name = "wow-addons";
-    runtimeInputs = with pkgs; [ coreutils diffutils findutils gnugrep gnused procps lua5_1 ];
+    runtimeInputs = with pkgs; [ coreutils diffutils findutils gnugrep gnused gawk procps lua5_1 duckdb ];
     runtimeEnv.WOW_ADDONS_SHARE = "${share}";
     text = builtins.readFile ./wow-addons.bash;
   };
+in
+{
+  inherit package;
 
-  # Our addon against fake Auctionator mixins; compat-test.lua needs
-  # Auctionator's own code, which isn't in the repo, so `check` runs it on talos.
-  tests = pkgs.runCommand "wow-addons-tests" { nativeBuildInputs = [ pkgs.lua5_1 ]; } ''
+  # Our addon against fake Auctionator mixins (compat-test.lua needs
+  # Auctionator's own code, which isn't in the repo, so `check` runs it on
+  # talos), and collector-data against tiny local snapshots.
+  tests = pkgs.runCommand "wow-addons-tests" { nativeBuildInputs = [ pkgs.lua5_1 pkgs.duckdb ]; } ''
     lua ${share}/unit-test.lua ${share}/AuctionatorNeutralHouse/NeutralHouse.lua
     lua ${share}/unit-test.lua ${share}/AuctionatorNeutralHouse/NeutralHouse.lua missing
     luac -p ${share}/AuctionatorNeutralHouse/NeutralHouse.lua ${share}/compat-test.lua
+
+    # Two houses; 110 has an older and a newer commodities snapshot (only the
+    # newer counts) and an auctions one; 116 only auctions.
+    root=$TMPDIR/wowah
+    d110=$root/listings/house=110/date=2026-11-30
+    d116=$root/listings/house=116/date=2026-11-30
+    mkdir -p $d110 $d116 $TMPDIR/wow/Interface/AddOns
+    snap() { duckdb -c "COPY (SELECT * FROM (VALUES $2) t(item_id, quantity, unit_price)) TO '$1' (FORMAT parquet)"; }
+    snap $d110/commodities-20261130T001000Z.parquet "(10620, 1, 999::BIGINT)"
+    snap $d110/commodities-20261130T002645Z.parquet "(10620, 3, 1500::BIGINT), (10620, 2, 1400), (2589, 10, NULL)"
+    snap $d110/auctions-20261130T002645Z.parquet "(15520, 1, 70000::BIGINT)"
+    snap $d116/auctions-20261130T002611Z.parquet "(10620, 4, 2970::BIGINT)"
+
+    run() { WOW_DIR=$TMPDIR/wow WOWAH_ROOT=$root WOW_DATES=2026-11-30 ${lib.getExe package} collector-data --out $TMPDIR/out; }
+    run
+    t110=$(date -u -d '20261130 00:26:45' +%s)
+    t116=$(date -u -d '20261130 00:26:11' +%s)
+    lua -e "
+      dofile('$TMPDIR/out/Data.lua')
+      local h = AUCTIONATOR_NEUTRAL_HOUSE_DATA.houses
+      assert(h[110].time == $t110 and h[116].time == $t116, 'snapshot times')
+      assert(h[110].items[10620][1] == 1400 and h[110].items[10620][2] == 5, 'lowest price, units of the newest snapshot')
+      assert(h[110].items[15520][1] == 70000, 'auctions snapshot read too')
+      assert(h[110].items[2589] == nil, 'no buyout, no entry')
+      assert(h[116].items[10620][1] == 2970 and h[116].items[10620][2] == 4, 'house 116')
+    "
+    test -f $TMPDIR/out/AuctionatorNeutralHouse_Data.toc
+    run | grep -q '^unchanged'
     touch $out
   '';
 }

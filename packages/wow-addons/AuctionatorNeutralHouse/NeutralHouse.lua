@@ -8,7 +8,8 @@
 -- Auctionator.Database at the neutral table, and points it back at the
 -- faction table once the auctioneer has closed and every scan started there
 -- has finished writing. Every auctioneer visit prints which table is in use.
--- Item tooltips show Auctionator's price from both tables, one line each.
+-- Item tooltips show Auctionator's price from both tables, one line each, and
+-- under each the collector's price when AuctionatorNeutralHouse_Data is installed.
 --
 -- packages/wow-addons/compat-test.lua runs this file against a given
 -- Auctionator version's own scan and tooltip code; run it before updating
@@ -221,8 +222,13 @@ Hook()
 -- line per house, each with its price's age, and AddAuctionAgeTip adds
 -- nothing.
 local NEUTRAL_LABEL = "Booty Bay"
+-- The collector's house ids (AuctionatorNeutralHouse_Data, written hourly by
+-- `nix run .#wow-addons -- collector-data`), for the "collector" line under
+-- each house's line.
+local FACTION_HOUSE = {Alliance = 110}
+local NEUTRAL_HOUSE = 116
 
-local tipContext -- {dbKeys, itemCount} while ShowTipWithPricingDBKey runs
+local tipContext -- {dbKeys, itemCount, itemLink} while ShowTipWithPricingDBKey runs
 local readers = setmetatable({}, {__mode = "k"}) -- price table -> DatabaseMixin reader
 
 local function Reader(tbl)
@@ -245,7 +251,35 @@ local function AgeText(days)
   return "  " .. days .. " days"
 end
 
-local function AddHouseLine(tooltipFrame, label, tbl, countString, multiplier)
+local function MinutesText(seconds)
+  local minutes = math.max(0, math.floor(seconds / 60))
+  if minutes < 120 then
+    return minutes .. " min"
+  elseif minutes < 48 * 60 then
+    return math.floor(minutes / 60) .. " h"
+  end
+  return math.floor(minutes / 1440) .. " days"
+end
+
+local function AddCollectorLine(tooltipFrame, houseID, multiplier)
+  local data = AUCTIONATOR_NEUTRAL_HOUSE_DATA
+  local house = houseID and data and data.houses and data.houses[houseID]
+  if house == nil or tipContext.itemLink == nil then
+    return
+  end
+  local itemID = C_Item.GetItemInfoInstant(tipContext.itemLink)
+  local entry = itemID and house.items[itemID]
+  local value
+  if entry then
+    value = Auctionator.Utilities.CreatePaddedMoneyString(entry[1] * multiplier)
+  else
+    value = "none listed"
+  end
+  tooltipFrame:AddDoubleLine("  collector",
+    WHITE_FONT_COLOR:WrapTextInColorCode(value .. "  " .. MinutesText(time() - house.time)))
+end
+
+local function AddHouseLine(tooltipFrame, label, tbl, countString, multiplier, houseID)
   local reader = Reader(tbl)
   local dbKeys = tipContext.dbKeys
   local price = reader:GetFirstPrice(dbKeys)
@@ -260,6 +294,7 @@ local function AddHouseLine(tooltipFrame, label, tbl, countString, multiplier)
     Auctionator.Locales.Apply("AUCTION") .. " (" .. label .. ")" .. countString,
     WHITE_FONT_COLOR:WrapTextInColorCode(value)
   )
+  AddCollectorLine(tooltipFrame, houseID, multiplier)
 end
 
 local function HookTooltips()
@@ -272,7 +307,7 @@ local function HookTooltips()
 
   local showTip = tip.ShowTipWithPricingDBKey
   tip.ShowTipWithPricingDBKey = function(tooltipFrame, dbKeys, itemLink, itemCount, ...)
-    tipContext = {dbKeys = dbKeys, itemCount = itemCount}
+    tipContext = {dbKeys = dbKeys, itemCount = itemCount, itemLink = itemLink}
     local ok, err = pcall(showTip, tooltipFrame, dbKeys, itemLink, itemCount, ...)
     tipContext = nil
     if not ok then
@@ -289,9 +324,12 @@ local function HookTooltips()
     countString = countString or ""
     local multiplier = (countString ~= "" and tipContext.itemCount) or 1
     local factionTable = factionDB or Auctionator.Database.db
-    AddHouseLine(tooltipFrame, UnitFactionGroup("player") or "faction", factionTable, countString, multiplier)
+    local playerFaction = UnitFactionGroup("player")
+    AddHouseLine(tooltipFrame, playerFaction or "faction", factionTable, countString, multiplier,
+      FACTION_HOUSE[playerFaction])
     if AUCTIONATOR_PRICE_DATABASE[NeutralKey()] ~= nil then
-      AddHouseLine(tooltipFrame, NEUTRAL_LABEL, LoadRealmTable(NeutralKey()), countString, multiplier)
+      AddHouseLine(tooltipFrame, NEUTRAL_LABEL, LoadRealmTable(NeutralKey()), countString, multiplier,
+        NEUTRAL_HOUSE)
     end
   end
 

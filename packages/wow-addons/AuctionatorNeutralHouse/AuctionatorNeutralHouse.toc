@@ -2,7 +2,8 @@
 ## Title: Auctionator Neutral House
 ## Notes: Keeps Auctionator's prices from the neutral (Blackwater) auction house in their own table, apart from the faction house's
 ## Author: homelab-monorepo (packages/wow-addons)
-## Version: 1.1.0
+## Version: 1.2.0
 ## RequiredDeps: Auctionator
+## OptionalDeps: AuctionatorNeutralHouse_Data
 
 NeutralHouse.lua
