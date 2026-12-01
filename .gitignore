@@ -1,6 +1,7 @@
 result
 result-*
-.claude/
+.claude/*
+!.claude/skills
 .ait
 .extra-files
 .direnv/
