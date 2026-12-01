@@ -19,8 +19,11 @@ pkgs.symlinkJoin {
   buildInputs = [ pkgs.makeWrapper ];
 
   postBuild = ''
+    # Chromium would pick its GTK UI now that GTK is on the runpath, and that
+    # scales by gtk-xft-dpi. The Qt UI still hands printing to GTK.
     wrapProgram $out/bin/helium \
       --add-flags "--password-store=basic" \
+      --add-flags "--ui-toolkit=qt" \
       --add-flags "\''${NIXOS_OZONE_WL:+\''${WAYLAND_DISPLAY:+--ozone-platform=wayland --ozone-platform-hint=wayland --enable-features=WaylandWindowDecorations --enable-wayland-ime=true}}"
 
     mkdir -p $out/share/applications
