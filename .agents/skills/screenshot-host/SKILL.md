@@ -43,6 +43,17 @@ scp dovahkiin:/tmp/shot.png "$SCRATCHPAD/shot.png"
 Then `Read` the local file to look at it, and `SendUserFile` it if the user
 should see it too.
 
+grim only sees what is on an output. A window on another workspace (WoW,
+Steam games, anything under `[Xwayland]` in `umbriel windows`) can still be
+captured without switching workspaces, straight from X:
+
+```bash
+export DISPLAY=$(systemctl --user show-environment | sed -n 's/^DISPLAY=//p')
+XDT=$(nix build --no-link --print-out-paths nixpkgs#xdotool)/bin/xdotool
+IM=$(nix build --no-link --print-out-paths nixpkgs#imagemagick)/bin
+$IM/import -window "$($XDT search --name '^World of Warcraft$' | head -1)" /tmp/wow.png
+```
+
 Don't use noctalia's screenshot commands over SSH. `noctalia msg
 screenshot-region` waits for an interactive selection. All of them leave a
 notification and save under `~/Pictures/Screenshots`.
