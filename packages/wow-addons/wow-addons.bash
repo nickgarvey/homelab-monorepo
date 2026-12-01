@@ -1,5 +1,6 @@
 # wow-addons: snapshots of talos's WoW Forever addons and saved variables, our
-# AuctionatorNeutralHouse addon, and its compatibility check against an
+# AuctionatorNeutralHouse addon (neutral-house prices, deposit columns in the
+# Cancelling tab), and its compatibility check against an
 # Auctionator version.
 #
 #   snapshot [LABEL]       copy AddOns and WTF into ~/.local/share/wow-addon-backups
@@ -123,7 +124,7 @@ check() {
   tripwire Source/Variables/Main.lua 'VERSION_KEY_SERIALIZED = 8' "price database format is version 8"
   tripwire Source_ModernAH/Variables/Main.lua 'UnitFactionGroup\("player"\)' "the database key ends with the character's faction"
   tripwire Source_ModernAH/Variables/Main.lua 'IsForever' "the faction suffix is for Forever"
-  lua "$share/compat-test.lua" "$dir" "$share/$companion/NeutralHouse.lua" || failed=1
+  lua "$share/compat-test.lua" "$dir" "$share/$companion/NeutralHouse.lua" "$share/$companion/Deposits.lua" || failed=1
   if [[ $failed == 1 ]]; then
     echo "check FAILED"
     return 1

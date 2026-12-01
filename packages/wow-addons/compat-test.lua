@@ -1,16 +1,19 @@
 -- Runs AuctionatorNeutralHouse against one Auctionator version's own price
 -- database and scan code, under stubs of the WoW API with a simulated clock,
--- and checks every scan's prices land in the right table.
+-- and checks every scan's prices land in the right table. Given Deposits.lua
+-- too, it checks the deposit columns in Auctionator's own Cancelling tab.
 --
---   lua compat-test.lua <Auctionator folder> <AuctionatorNeutralHouse/NeutralHouse.lua>
+--   lua compat-test.lua <Auctionator folder> <AuctionatorNeutralHouse/NeutralHouse.lua> [<.../Deposits.lua>]
 --
 -- Loaded from the Auctionator folder: Source/Database/Mixin.lua,
--- Source_ModernAH/IncrementalScan/Mixins/Frame.lua and
--- Source_ModernAH/FullScan/Mixins/Frame.lua. Exits non-zero on the first
--- failed check, naming it.
+-- Source_ModernAH/IncrementalScan/Mixins/Frame.lua,
+-- Source_ModernAH/FullScan/Mixins/Frame.lua, the tooltip code, and for the
+-- Cancelling tab Source/Components/DataProviders/DataProvider.lua,
+-- Source/Utilities/Sorting.lua and Source_ModernAH/Tabs/DataProviders/Cancelling.lua.
+-- Exits non-zero after the checks if any failed, naming them.
 
-local auctionatorDir, companionFile = arg[1], arg[2]
-assert(auctionatorDir and companionFile, "usage: compat-test.lua AUCTIONATOR_DIR NEUTRALHOUSE_LUA")
+local auctionatorDir, companionFile, depositsFile = arg[1], arg[2], arg[3]
+assert(auctionatorDir and companionFile, "usage: compat-test.lua AUCTIONATOR_DIR NEUTRALHOUSE_LUA [DEPOSITS_LUA]")
 
 local failures = 0
 local function check(cond, what)
@@ -127,6 +130,8 @@ function hooksecurefunc(t, name, hook)
     return unpack(results)
   end
 end
+function CreateFromMixins(...) return Mixin({}, ...) end
+function tIndexOf(t, v) for i, x in ipairs(t) do if x == v then return i end end end
 function GetKeysArray(t)
   local keys = {}
   for k in pairs(t) do keys[#keys + 1] = k end
@@ -223,7 +228,7 @@ Auctionator = {
     end,
     DBKeyFromLink = function(link, cb) soon(function() cb({link:match("item:(%d+)")}) end) end,
   },
-  EventBus = {RegisterSource = function() end, Fire = function() end},
+  EventBus = {},
   AH = {HasFullBrowseResults = function() return true end, RequestMoreBrowseResults = function() end,
         SendBrowseQuery = function() end},
   IncrementalScan = {Events = {}},
@@ -232,6 +237,24 @@ Auctionator = {
   State = {CurrentRealm = "PvP Alliance"},
   Variables = {},
 }
+
+local bus = Auctionator.EventBus
+for _, name in ipairs({"RegisterSource", "UnregisterSource", "Fire", "Register", "Unregister"}) do
+  bus[name] = function() return bus end
+end
+
+-- Owned auctions, for the Cancelling tab; bag slot b holds item 7000 + b, and
+-- the deposit is 10c a unit per hour of duration (2h, 8h, 24h).
+local owned = {}
+local HOURS = {2, 8, 24}
+C_AuctionHouse.GetNumOwnedAuctions = function() return #owned end
+C_AuctionHouse.GetOwnedAuctionInfo = function(i) return owned[i] end
+C_AuctionHouse.PostItem = function() end
+C_AuctionHouse.PostCommodity = function() end
+C_AuctionHouse.CalculateItemDeposit = function(_, d, q) return 10 * q * HOURS[d] end
+C_AuctionHouse.CalculateCommodityDeposit = function(_, d, q) return 10 * q * HOURS[d] end
+C_Container = {GetContainerItemInfo = function(bag) return {hyperlink = "item:" .. (7000 + bag)} end}
+AuctionatorItemKeyLoadingMixin = {OnLoad = function() end}
 
 ---------------------------------------------------------------------------
 -- Load Auctionator's code, build its database, load our addon
@@ -257,6 +280,16 @@ load("Source/Utilities/TableKeys.lua")
 load("Source/Utilities/IsPetDBKey.lua")
 load("Source/Utilities/CreateCountString.lua")
 load("Source/Tooltips/Main.lua")
+Auctionator.Constants.WOW_TOKEN_ID = 122270
+Auctionator.Constants.SORT = {ASCENDING = 1, DESCENDING = 0}
+Auctionator.Cancelling = {Events = {}}
+Auctionator.Utilities.FormatTimeLeft = function(s) return tostring(s) end
+Auctionator.AH.GetItemKeyInfo = function(itemKey, cb) cb({itemName = "item " .. itemKey.itemID}) end
+Auctionator.AH.QueryOwnedAuctions = function() end
+load("Source/Components/DataProviders/DataProvider.lua")
+load("Source/Utilities/Sorting.lua")
+load("Source_ModernAH/Tabs/DataProviders/Cancelling.lua")
+local cancellingLayout = AuctionatorCancellingDataProviderMixin.GetTableLayout()
 
 function Auctionator.Variables.InitializeDatabase()
   Auctionator.Database = CreateAndInitFromMixin(Auctionator.DatabaseMixin, factionTable)
@@ -264,6 +297,9 @@ end
 Auctionator.Variables.InitializeDatabase()
 
 dofile(companionFile)
+if depositsFile then
+  dofile(depositsFile)
+end
 
 for _, m in ipairs(messages) do
   check(not m:find("not found"), "our addon hooked Auctionator (" .. m .. ")")
@@ -481,6 +517,47 @@ check(not hasPlain(t), "tooltip with collector data: no plain Auction or Auction
 AUCTIONATOR_NEUTRAL_HOUSE_DATA = nil
 
 check(AUCTIONATOR_PRICE_DATABASE["PvP Alliance"] == factionTable, "faction table never replaced")
+
+-- 9. Deposit columns in the Cancelling tab, as Auctionator builds it.
+if depositsFile then
+  local tab = Mixin(CreateFrame(), AuctionatorCancellingDataProviderMixin)
+  tab:OnLoad()
+  tab.GetParent = function() return {IsAuctionShown = function() return true end} end
+  local function list()
+    tab:NoQueryRefresh()
+    tab:CheckForEntriesToProcess()
+    local byID = {}
+    for _, r in ipairs(tab.results) do byID[r.id] = r end
+    return byID
+  end
+  local function slot(bag) return {GetBagAndSlot = function() return bag, 1 end} end
+
+  local layout = tab:GetTableLayout()
+  check(#layout == #cancellingLayout + 2 and layout[#layout - 1].headerText == "Deposit"
+    and layout[#layout].headerText == "Unused", "cancelling: Deposit and Unused columns added")
+
+  local start = time()
+  C_AuctionHouse.PostCommodity(slot(1), 3, 4, 900)   -- 24h, 960c
+  C_AuctionHouse.PostItem(slot(2), 1, 1, 0, 5000)     -- 2h, 20c
+  now = now + 3600
+  local function left(hours) return start + hours * 3600 - time() end
+  owned = {
+    {auctionID = 81, itemKey = {itemID = 7001}, quantity = 4, buyoutAmount = 900, status = 0, timeLeftSeconds = left(24)},
+    {auctionID = 82, itemKey = {itemID = 7002}, quantity = 1, buyoutAmount = 5000, status = 0, timeLeftSeconds = left(2)},
+    {auctionID = 83, itemKey = {itemID = 7003}, quantity = 1, buyoutAmount = 100, status = 0, timeLeftSeconds = 600},
+  }
+  local rows = list()
+  check(rows[81] and rows[81].depositLost == 960 and rows[81].depositUnused == 920,
+    "cancelling: 24h commodity, 1h in (" .. tostring(rows[81] and rows[81].depositUnused) .. ")")
+  check(rows[82] and rows[82].depositLost == 20 and rows[82].depositUnused == 10,
+    "cancelling: 2h item, 1h in (" .. tostring(rows[82] and rows[82].depositUnused) .. ")")
+  check(rows[83] and rows[83].depositLost == nil, "cancelling: unrecorded auction left blank")
+
+  tab:Sort("depositLost", Auctionator.Constants.SORT.DESCENDING)
+  check(tab.results[1].id == 81 and tab.results[2].id == 82, "cancelling: sorts by Deposit")
+  tab:Sort("quantity", Auctionator.Constants.SORT.ASCENDING)
+  check(tab.results[#tab.results].id == 81, "cancelling: Auctionator's own columns still sort")
+end
 
 if failures > 0 then
   print(failures .. " check(s) failed")

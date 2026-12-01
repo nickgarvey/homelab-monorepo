@@ -1,5 +1,5 @@
 # wow-addons: snapshots of talos's WoW Forever addons, our AuctionatorNeutralHouse
-# addon, its compatibility check against an Auctionator version
+# addon (neutral-house prices, deposit columns in the Cancelling tab), its compatibility check against an Auctionator version
 # (`nix run .#wow-addons -- check`), and the collector-price data addon its
 # tooltips read (`collector-data`, hourly from modules/desktop/wow-addon-data.nix).
 # Imported by packages/outputs.nix.
@@ -15,6 +15,7 @@ let
       ./AuctionatorNeutralHouse
       ./compat-test.lua
       ./unit-test.lua
+      ./deposit-test.lua
       ./s3-setup.sql
     ];
   };
@@ -35,7 +36,10 @@ in
   tests = pkgs.runCommand "wow-addons-tests" { nativeBuildInputs = [ pkgs.lua5_1 pkgs.duckdb ]; } ''
     lua ${share}/unit-test.lua ${share}/AuctionatorNeutralHouse/NeutralHouse.lua
     lua ${share}/unit-test.lua ${share}/AuctionatorNeutralHouse/NeutralHouse.lua missing
-    luac -p ${share}/AuctionatorNeutralHouse/NeutralHouse.lua ${share}/compat-test.lua
+    for v in "" missing no-created-event; do
+      lua ${share}/deposit-test.lua ${share}/AuctionatorNeutralHouse/Deposits.lua $v
+    done
+    luac -p ${share}/AuctionatorNeutralHouse/*.lua ${share}/compat-test.lua
 
     # Two houses; 110 has an older and a newer commodities snapshot (only the
     # newer counts) and an auctions one; 116 only auctions.
