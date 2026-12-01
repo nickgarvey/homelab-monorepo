@@ -92,13 +92,22 @@
   '';
 
   # noctalia dock on the left edge, always shown. No pinned apps: it shows
-  # running ones, with a dot under each.
+  # running ones, with a dot under each. Night Light on a fixed schedule:
+  # warm from 21:45 to 05:00.
   homelab.noctalia.hostConfig = ''
     [dock]
     enabled = true
     position = "left"
     auto_hide = false
     show_dots = true
+
+    [nightlight]
+    enabled = true
+
+    [location]
+    custom_schedule = true
+    sunset = "21:45"
+    sunrise = "05:00"
   '';
 
   services.fwupd.enable = true;
