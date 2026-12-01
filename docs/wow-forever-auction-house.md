@@ -230,6 +230,13 @@ class); `game_search` and `game_item` are forever-db's.
   80–99%. That pattern points to someone resetting chosen markets, not a
   change across the house. Judge arbitrage on each item's 14-day floor, not
   on current asks.
+
+  The same happens to auctions (recipes, gear) on 110. On 2026-11-30 the
+  biggest 116 → 110 gaps were all buyout leftovers: Recipe: Mighty Rage
+  Potion left 110 at 1–2g but was asked at 45.7g; Schematic: Gnomish
+  Alarm-O-Bot left at 40s, asked at 4.56g; Lower Map Fragment had 633
+  listings leave at 29–50s, then the floor stood at 11.39g. For auctions,
+  price from the prices at which listings left, not from the current ask.
 - **Vendors cap prices.** Where a vendor near the auction house sells the
   item, the auction price cannot stay above the vendor's. For example, Sly
   Garrett in Booty Bay sells Dust of Deterioration for 94c.
@@ -278,6 +285,11 @@ class); `game_search` and `game_item` are forever-db's.
   order in for supply-faction reputation, which unlocks profession recipes,
   and dump the orders they can't fill. In late November 2026, writs cost
   20c–5s on 110 and held 20s–1g on 116 for two weeks, selling 1–5 a day each.
+  By 2026-11-30 both had risen about tenfold: on 110 most writs left the
+  house at 40s–1.5g (Earthen Silk Belt still at 1c–29s), and on 116 the
+  few that left went at 1–4g (Goblin Rocket Fuel: 12 at 1.75–4g in 43h;
+  Lesser Troll's Blood Elixir: 5 at 1.4–3g). Those are listings that
+  vanished at LONG or VERY_LONG time left, so cancels are not ruled out.
 
 ## Arbitrage method
 
