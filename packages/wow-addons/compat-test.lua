@@ -255,6 +255,7 @@ C_AuctionHouse.CalculateItemDeposit = function(_, d, q) return 10 * q * HOURS[d]
 C_AuctionHouse.CalculateCommodityDeposit = function(_, d, q) return 10 * q * HOURS[d] end
 C_Container = {GetContainerItemInfo = function(bag) return {hyperlink = "item:" .. (7000 + bag)} end}
 AuctionatorItemKeyLoadingMixin = {OnLoad = function() end}
+function GetCoinTextureString(c) return tostring(c) end
 
 ---------------------------------------------------------------------------
 -- Load Auctionator's code, build its database, load our addon
@@ -518,7 +519,7 @@ AUCTIONATOR_NEUTRAL_HOUSE_DATA = nil
 
 check(AUCTIONATOR_PRICE_DATABASE["PvP Alliance"] == factionTable, "faction table never replaced")
 
--- 9. Deposit columns in the Cancelling tab, as Auctionator builds it.
+-- 9. The Deposit column in the Cancelling tab, as Auctionator builds it.
 if depositsFile then
   local tab = Mixin(CreateFrame(), AuctionatorCancellingDataProviderMixin)
   tab:OnLoad()
@@ -533,8 +534,8 @@ if depositsFile then
   local function slot(bag) return {GetBagAndSlot = function() return bag, 1 end} end
 
   local layout = tab:GetTableLayout()
-  check(#layout == #cancellingLayout + 2 and layout[#layout - 1].headerText == "Deposit"
-    and layout[#layout].headerText == "Unused", "cancelling: Deposit and Unused columns added")
+  check(#layout == #cancellingLayout + 1 and layout[#layout].headerText == "Deposit",
+    "cancelling: Deposit column added")
 
   local start = time()
   C_AuctionHouse.PostCommodity(slot(1), 3, 4, 900)   -- 24h, 960c
@@ -551,9 +552,10 @@ if depositsFile then
     "cancelling: 24h commodity, 1h in (" .. tostring(rows[81] and rows[81].depositUnused) .. ")")
   check(rows[82] and rows[82].depositLost == 20 and rows[82].depositUnused == 10,
     "cancelling: 2h item, 1h in (" .. tostring(rows[82] and rows[82].depositUnused) .. ")")
-  check(rows[83] and rows[83].depositLost == nil, "cancelling: unrecorded auction left blank")
+  check(rows[81] and rows[81].depositText == "920 / 960", "cancelling: Deposit text (" .. tostring(rows[81] and rows[81].depositText) .. ")")
+  check(rows[83] and rows[83].depositLost == nil, "cancelling: unrecorded auction with no item data left blank")
 
-  tab:Sort("depositLost", Auctionator.Constants.SORT.DESCENDING)
+  tab:Sort(layout[#layout].headerParameters[1], Auctionator.Constants.SORT.DESCENDING)
   check(tab.results[1].id == 81 and tab.results[2].id == 82, "cancelling: sorts by Deposit")
   tab:Sort("quantity", Auctionator.Constants.SORT.ASCENDING)
   check(tab.results[#tab.results].id == 81, "cancelling: Auctionator's own columns still sort")

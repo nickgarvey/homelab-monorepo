@@ -1,5 +1,5 @@
 # wow-addons: snapshots of talos's WoW Forever addons and saved variables, our
-# AuctionatorNeutralHouse addon (neutral-house prices, deposit columns in the
+# AuctionatorNeutralHouse addon (neutral-house prices, a Deposit column in the
 # Cancelling tab), and its compatibility check against an
 # Auctionator version.
 #

@@ -1,6 +1,9 @@
--- AuctionatorNeutralHouse deposits: two columns in Auctionator's Cancelling
--- tab, Deposit (what cancelling the auction forfeits) and Unused (that deposit
--- times the share of the listing's time still left).
+-- AuctionatorNeutralHouse deposits: a Deposit column in Auctionator's
+-- Cancelling tab, "<unused> / <full>": the full deposit is what cancelling the
+-- auction forfeits, and the unused part is that deposit times the share of the
+-- listing's time still left. The column sorts by the unused part. It is one
+-- column because the tab's other columns have fixed widths, and every pixel
+-- added comes out of the item names.
 --
 -- The owned-auction list has no deposit or duration, so this records both when
 -- an item is posted (C_AuctionHouse.PostItem / PostCommodity, whoever calls
@@ -8,9 +11,15 @@
 -- its auction ID by AUCTION_HOUSE_AUCTION_CREATED where the client sends it,
 -- and otherwise when the Cancelling tab lists an unrecorded auction of the
 -- same item, no more units than were posted, and a time left that matches when
--- the post expires. Auctions posted before this addon recorded them show blank
--- cells. A partly sold auction's deposit is scaled to the units still listed
--- (sold units get their share back).
+-- the post expires. A partly sold auction's deposit is scaled to the units
+-- still listed (sold units get their share back).
+--
+-- An auction with no recorded post (posted before this addon recorded it, or
+-- from another PC) gets an estimate: vendor sell price x the house's deposit
+-- rate x units, with the duration guessed as Auctionator's default duration if
+-- the time left fits it, else the shortest one that does. Estimates start
+-- with "~". The rates are the measured ones in
+-- docs/wow-forever-auction-house.md ("Fees").
 
 if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForever) then
   return
@@ -20,7 +29,14 @@ end
 local DURATION_SECONDS = {2 * 3600, 8 * 3600, 24 * 3600}
 -- How far an auction's time left may be from the recorded post's, in seconds.
 local MATCH_SLACK = 120
-local DEPOSIT_FIELD, UNUSED_FIELD = "depositLost", "depositUnused"
+local DEPOSIT_FIELD, UNUSED_FIELD, SOURCE_FIELD = "depositLost", "depositUnused", "depositSource"
+local TEXT_FIELD = "depositText"
+-- Deposit as a share of the vendor sell price, by duration 1, 2, 3.
+local FACTION_RATE = {0.05, 0.20, 0.60}
+local NEUTRAL_RATE = {0.25, 1.00, 3.00}
+-- Auctionator's AUCTION_DURATION setting (12/24/48, relabelled 2h/8h/24h in
+-- Forever) -> duration 1, 2, 3.
+local CONFIG_DURATION = {[12] = 1, [24] = 2, [48] = 3}
 
 local function Message(text)
   Auctionator.Utilities.Message("Neutral House: " .. text)
@@ -108,6 +124,43 @@ local function MatchPending(entries)
   end
 end
 
+local function GuessDuration(timeLeft)
+  local config = Auctionator.Config and Auctionator.Config.Options.AUCTION_DURATION
+    and CONFIG_DURATION[Auctionator.Config.Get(Auctionator.Config.Options.AUCTION_DURATION)]
+  if config and timeLeft <= DURATION_SECONDS[config] then
+    return config
+  end
+  for d, seconds in ipairs(DURATION_SECONDS) do
+    if timeLeft <= seconds then
+      return d
+    end
+  end
+end
+
+-- Estimated deposit and duration of an auction with no recorded post.
+local function Estimate(entry)
+  if not (entry.timeLeft and entry.quantity and entry.itemKey) then
+    return
+  end
+  local sellPrice = select(11, C_Item.GetItemInfo(entry.itemLink or entry.itemKey.itemID))
+  local duration = GuessDuration(entry.timeLeft)
+  if sellPrice == nil or duration == nil then
+    return
+  end
+  local npcFaction = UnitFactionGroup("npc")
+  local neutral = npcFaction ~= "Alliance" and npcFaction ~= "Horde"
+  local rate = (neutral and NEUTRAL_RATE or FACTION_RATE)[duration]
+  -- The minimum deposit is 1c.
+  return math.max(1, math.floor(sellPrice * rate * entry.quantity)), DURATION_SECONDS[duration]
+end
+
+local function Money(amount)
+  if GetCoinTextureString then
+    return GetCoinTextureString(amount)
+  end
+  return Auctionator.Utilities.CreatePaddedMoneyString(amount)
+end
+
 local function Fill(entries)
   local store, now = Store(), time()
   for _, entry in ipairs(entries) do
@@ -118,6 +171,18 @@ local function Fill(entries)
       local left = math.max(0, math.min(post.duration, post.posted + post.duration - now))
       entry[DEPOSIT_FIELD] = lost
       entry[UNUSED_FIELD] = math.floor(lost * left / post.duration + 0.5)
+      entry[SOURCE_FIELD] = "post"
+    else
+      local lost, duration = Estimate(entry)
+      if lost then
+        entry[DEPOSIT_FIELD] = lost
+        entry[UNUSED_FIELD] = math.floor(lost * entry.timeLeft / duration + 0.5)
+        entry[SOURCE_FIELD] = "estimate"
+      end
+    end
+    if entry[DEPOSIT_FIELD] then
+      entry[TEXT_FIELD] = (entry[SOURCE_FIELD] == "estimate" and "~" or "")
+        .. Money(entry[UNUSED_FIELD]) .. " / " .. Money(entry[DEPOSIT_FIELD])
     end
   end
 end
@@ -128,7 +193,8 @@ local function Hook()
   if not (provider and provider.GetTableLayout and provider.AppendEntries and provider.Sort
       and ah and ah.PostItem and ah.PostCommodity and ah.CalculateItemDeposit
       and ah.CalculateCommodityDeposit and C_Container and C_Container.GetContainerItemInfo
-      and Auctionator.Utilities.NumberComparator) then
+      and Auctionator.Utilities.NumberComparator and C_Item and C_Item.GetItemInfo
+      and (GetCoinTextureString or Auctionator.Utilities.CreatePaddedMoneyString)) then
     Message("Auctionator's Cancelling tab or the posting API not found; no deposit columns")
     return
   end
@@ -161,16 +227,14 @@ local function Hook()
       for i, column in ipairs(layout) do
         extended[i] = column
       end
-      for _, column in ipairs({{DEPOSIT_FIELD, "Deposit"}, {UNUSED_FIELD, "Unused"}}) do
-        table.insert(extended, {
-          headerTemplate = "AuctionatorStringColumnHeaderTemplate",
-          headerText = column[2],
-          headerParameters = {column[1]},
-          cellTemplate = "AuctionatorPriceCellTemplate",
-          cellParameters = {column[1]},
-          width = 120,
-        })
-      end
+      table.insert(extended, {
+        headerTemplate = "AuctionatorStringColumnHeaderTemplate",
+        headerText = "Deposit",
+        headerParameters = {UNUSED_FIELD},
+        cellTemplate = "AuctionatorStringCellTemplate",
+        cellParameters = {TEXT_FIELD},
+        width = 140,
+      })
       layouts[layout] = extended
     end
     return extended
@@ -186,7 +250,7 @@ local function Hook()
 
   local sort = provider.Sort
   function provider:Sort(fieldName, sortDirection, ...)
-    if fieldName ~= DEPOSIT_FIELD and fieldName ~= UNUSED_FIELD then
+    if fieldName ~= UNUSED_FIELD then
       return sort(self, fieldName, sortDirection, ...)
     end
     local comparator = Auctionator.Utilities.NumberComparator(sortDirection, fieldName)

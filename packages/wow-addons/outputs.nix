@@ -1,5 +1,5 @@
 # wow-addons: snapshots of talos's WoW Forever addons, our AuctionatorNeutralHouse
-# addon (neutral-house prices, deposit columns in the Cancelling tab), its compatibility check against an Auctionator version
+# addon (neutral-house prices, a Deposit column in the Cancelling tab), its compatibility check against an Auctionator version
 # (`nix run .#wow-addons -- check`), and the collector-price data addon its
 # tooltips read (`collector-data`, hourly from modules/desktop/wow-addon-data.nix).
 # Imported by packages/outputs.nix.
