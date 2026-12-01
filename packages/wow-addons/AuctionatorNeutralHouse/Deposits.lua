@@ -1,9 +1,9 @@
 -- AuctionatorNeutralHouse deposits: a Deposit column in Auctionator's
--- Cancelling tab, "<unused> / <full>": the full deposit is what cancelling the
--- auction forfeits, and the unused part is that deposit times the share of the
--- listing's time still left. The column sorts by the unused part. It is one
--- column because the tab's other columns have fixed widths, and every pixel
--- added comes out of the item names.
+-- Cancelling tab, "<unused> (<percent>%)": the unused part of the deposit
+-- (the deposit times the share of the listing's time still left), and that
+-- share. Cancelling forfeits the whole deposit, as expiring does. The column
+-- sorts by the unused part. It is one narrow column because the tab's other
+-- columns have fixed widths, and every pixel added comes out of the item names.
 --
 -- The owned-auction list has no deposit or duration, so this records both when
 -- an item is posted (C_AuctionHouse.PostItem / PostCommodity, whoever calls
@@ -172,17 +172,20 @@ local function Fill(entries)
       entry[DEPOSIT_FIELD] = lost
       entry[UNUSED_FIELD] = math.floor(lost * left / post.duration + 0.5)
       entry[SOURCE_FIELD] = "post"
+      entry.depositShare = left / post.duration
     else
       local lost, duration = Estimate(entry)
       if lost then
         entry[DEPOSIT_FIELD] = lost
         entry[UNUSED_FIELD] = math.floor(lost * entry.timeLeft / duration + 0.5)
         entry[SOURCE_FIELD] = "estimate"
+        entry.depositShare = entry.timeLeft / duration
       end
     end
     if entry[DEPOSIT_FIELD] then
       entry[TEXT_FIELD] = (entry[SOURCE_FIELD] == "estimate" and "~" or "")
-        .. Money(entry[UNUSED_FIELD]) .. " / " .. Money(entry[DEPOSIT_FIELD])
+        .. Money(entry[UNUSED_FIELD])
+        .. string.format(" (%d%%)", math.floor(entry.depositShare * 100 + 0.5))
     end
   end
 end
@@ -233,7 +236,7 @@ local function Hook()
         headerParameters = {UNUSED_FIELD},
         cellTemplate = "AuctionatorStringCellTemplate",
         cellParameters = {TEXT_FIELD},
-        width = 140,
+        width = 120,
       })
       layouts[layout] = extended
     end

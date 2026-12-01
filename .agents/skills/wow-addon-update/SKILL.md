@@ -19,7 +19,7 @@ Age lines. Under each it adds a `collector` line from **AuctionatorNeutralHouse_
 a generated data addon (`collector-data`, rewritten hourly by the
 `wow-addon-data` user timer from `modules/desktop/wow-addon-data.nix`; never
 edit it by hand, and it isn't a dependent to review). `Deposits.lua` adds a
-Deposit column ("unused / full", "~" for estimates from the vendor sell price)
+Deposit column ("unused deposit (share of time left)", "~" for estimates from the vendor sell price)
 to the Cancelling tab: it hooks
 `C_AuctionHouse.PostItem`/`PostCommodity` to record each post's deposit (saved
 per character in `AUCTIONATOR_NEUTRAL_HOUSE_DEPOSITS`) and wraps

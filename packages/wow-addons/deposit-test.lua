@@ -111,7 +111,7 @@ C_AuctionHouse.PostItem(loc(1), 3, 1, 0, 500)
 now = now + 6 * 3600
 local r = show({row(11, 1, 1, 18 * 3600)})[1]
 assert(r.depositLost == 240 and r.depositUnused == 180, r.depositLost .. " " .. tostring(r.depositUnused))
-assert(r.depositSource == "post" and r.depositText == "1s 80c / 2s 40c", r.depositText)
+assert(r.depositSource == "post" and r.depositText == "1s 80c (75%)", r.depositText)
 -- Recorded by ID: later lists need no time match.
 r = show({row(11, 1, 1, 999)})[1]
 assert(r.depositLost == 240 and r.depositUnused == 180)
@@ -135,7 +135,7 @@ C_AuctionHouse.PostItem(loc(3), 2, 1, 0, 500)
 rows = show({row(31, 3, 1, 3 * 3600), row(99, 9, 1, 3600)})
 assert(rows[1].depositLost == 20 and rows[1].depositUnused == 8 and rows[1].depositSource == "estimate",
   "faction 8h estimate: " .. tostring(rows[1].depositLost) .. " " .. tostring(rows[1].depositUnused))
-assert(rows[1].depositText == "~8c / 20c", rows[1].depositText)
+assert(rows[1].depositText == "~8c (38%)", rows[1].depositText)
 assert(rows[2].depositLost == nil and rows[2].depositText == nil, "no sell price: blank")
 -- At Booty Bay, 20h left: must be 24h, at 300%. Sell price 0: the 1c minimum.
 npcFaction = nil

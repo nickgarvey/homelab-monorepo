@@ -552,7 +552,7 @@ if depositsFile then
     "cancelling: 24h commodity, 1h in (" .. tostring(rows[81] and rows[81].depositUnused) .. ")")
   check(rows[82] and rows[82].depositLost == 20 and rows[82].depositUnused == 10,
     "cancelling: 2h item, 1h in (" .. tostring(rows[82] and rows[82].depositUnused) .. ")")
-  check(rows[81] and rows[81].depositText == "920 / 960", "cancelling: Deposit text (" .. tostring(rows[81] and rows[81].depositText) .. ")")
+  check(rows[81] and rows[81].depositText == "920 (96%)", "cancelling: Deposit text (" .. tostring(rows[81] and rows[81].depositText) .. ")")
   check(rows[83] and rows[83].depositLost == nil, "cancelling: unrecorded auction with no item data left blank")
 
   tab:Sort(layout[#layout].headerParameters[1], Auctionator.Constants.SORT.DESCENDING)
