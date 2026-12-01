@@ -4,6 +4,9 @@ let
   # Helium resolves its install dir via `readlink -f`, so WidevineCdm must sit
   # beside the real binary; the symlinkJoin below cannot place it there.
   helium-with-widevine = helium-browser-pkg.overrideAttrs (old: {
+    # Chromium dlopens GTK, so autoPatchelf leaves it off the runpath. The Qt
+    # UI falls back to GTK for printing; without it every print job fails.
+    appendRunpaths = (old.appendRunpaths or [ ]) ++ [ "${pkgs.gtk3}/lib" ];
     postInstall = (old.postInstall or "") + ''
       ln -s ${pkgs.widevine-cdm}/share/google/chrome/WidevineCdm "$libExecPath/WidevineCdm"
     '';
