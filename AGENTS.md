@@ -19,6 +19,7 @@ homelab-esp32-devices).
 | `agents/` | Agents run in OpenShell sandboxes on k3s: per-agent image, sandbox policy, provider profile and instructions. | `agents/README.md` |
 | `hardware/` | PCB designs, one directory per board: the circuit in SKiDL, the KiCad project, layout scripts and fab outputs. Tools are in `nix develop .#pcb`. | — |
 | `pki/` | The private root CA: its certificate, its sops-encrypted key, and the scripts that create it and sign intermediates. | `pki/README.md` |
+| `.agents/skills/` | Agent skills, one `SKILL.md` per skill. pi reads them here; Claude Code reads them through the `.claude/skills` symlink. | — |
 
 ## The flake
 
