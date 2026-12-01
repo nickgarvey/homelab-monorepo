@@ -13,9 +13,14 @@
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
 
-  # The (systemd) initrd asks for the LUKS passphrase and
+  # The (systemd) initrd asks for the TPM2 PIN (or the LUKS passphrase) and
   # resumes from hibernation via the HibernateLocation EFI variable that
   # systemd-hibernate writes, so no resume_offset is needed for the swapfile.
+  # The TPM2+PIN key slot (sealed to PCR 7, Secure Boot state) is enrolled by hand:
+  #   sudo systemd-cryptenroll --tpm2-device=auto --tpm2-with-pin=yes \
+  #     --tpm2-pcrs=7 /dev/disk/by-partlabel/disk-main-luks
+  # Re-enroll (add --wipe-slot=tpm2) if a firmware or Secure Boot change
+  # makes the PIN stop working; the passphrase in slot 0 always works.
 
   networking.hostName = "winterhold";
 

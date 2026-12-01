@@ -28,6 +28,10 @@
             name = "cryptroot";
             passwordFile = "/tmp/winterhold-luks.key";
             settings.allowDiscards = true;
+            # Slot 0 is the passphrase; a TPM2+PIN slot is enrolled by hand
+            # (docs in hosts/winterhold/configuration.nix). With this the
+            # initrd asks for the PIN first and falls back to the passphrase.
+            settings.crypttabExtraOpts = [ "tpm2-device=auto" ];
             content = {
               type = "btrfs";
               extraArgs = [ "-f" ];
