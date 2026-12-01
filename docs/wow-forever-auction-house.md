@@ -196,8 +196,11 @@ WoW Forever MCP serves it next to the auction data, and DuckDB reads it from
   profession (about 97% of recipe items match; the rest are not in
   Battle.net's index).
 - **Skill levels:** forever-db's `sla` gives the skill at which a recipe turns
-  green and grey (`trivial_low`, `trivial_high`), not the skill needed to
-  learn it.
+  yellow (`trivial_low`) and grey (`trivial_high`); green is halfway between.
+  It does not give the skill needed to learn it (orange), which is usually
+  about `trivial_low` − 20. Checked on 2026-12-01 against Wowhead Forever,
+  e.g. Runecloth Reagent Bag: `sla` 230/260, Wowhead 215/230/245/260.
+  Skill-up chance from yellow to grey is about (grey − skill) / (grey − yellow).
 - **Updates:** wow-gamedata (`k8s/manifests/wow-gamedata/README.md`) checks
   for a new release every 15 minutes and keeps every release, raw and as
   Parquet. It switches to a new one only if every table keeps at least 90% of
@@ -497,7 +500,7 @@ SELECT q.quest_id, q.name, q.level FROM gd_quest_items JOIN gd_quests q USING (q
 SELECT * FROM gd_vendors WHERE item_id = 8924;
 
 -- A recipe item: the spell it teaches, the profession, and where it turns
--- green and grey.
+-- yellow and grey.
 SELECT * FROM gd_recipe_items WHERE name LIKE 'Recipe: Savory Turtle Stew';
 ```
 

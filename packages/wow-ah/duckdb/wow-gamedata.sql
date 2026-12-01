@@ -83,7 +83,7 @@ CREATE OR REPLACE VIEW gd_quest_items AS
 
 -- Recipe items: the spell an item teaches (ieff trigger 6) and its skill
 -- line (sla: skill_line is the Battle.net profession id; trivial_low and
--- trivial_high are the skill where the recipe turns green and grey; min_rank
+-- trivial_high are the skill where the recipe turns yellow and grey; min_rank
 -- is as recorded, mostly 1, so the skill needed to learn it is not here).
 CREATE OR REPLACE VIEW gd_recipe_items AS
   SELECT e.item_id, i.name, e.spell_id, s.skill_line, s.min_rank, s.trivial_low, s.trivial_high
