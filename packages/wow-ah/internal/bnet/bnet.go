@@ -197,7 +197,7 @@ func (c *Client) Get(ctx context.Context, endpoint, path, namespace string, ifMo
 	defer resp.Body.Close()
 	out := &Response{Status: resp.StatusCode, Namespace: resp.Header.Get("Battlenet-Namespace")}
 	if lm := resp.Header.Get("Last-Modified"); lm != "" {
-		if t, err := http.ParseTime(lm); err == nil {
+		if t, err := parseHTTPTime(lm); err == nil {
 			out.LastModified = t.UTC()
 		}
 	}
@@ -216,6 +216,16 @@ func (c *Client) Get(ctx context.Context, endpoint, path, namespace string, ifMo
 		c.mu.Unlock()
 	}
 	return nil, fmt.Errorf("%s: HTTP %d", endpoint, resp.StatusCode)
+}
+
+// parseHTTPTime reads an HTTP date. Battle.net writes days before the 10th
+// without the leading zero ("Tue, 1 Dec 2026 02:26:12 GMT"), which
+// http.ParseTime rejects.
+func parseHTTPTime(v string) (time.Time, error) {
+	if t, err := http.ParseTime(v); err == nil {
+		return t, nil
+	}
+	return time.Parse("Mon, 2 Jan 2006 15:04:05 GMT", v)
 }
 
 // House is one auction house of the region's index.
