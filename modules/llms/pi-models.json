@@ -1,5 +1,26 @@
 {
   "providers": {
+    "amazon-bedrock": {
+      "models": [
+        {
+          "id": "us.amazon.ergo-1.0",
+          "name": "Amazon Ergo 1.0 (Bedrock)",
+          "api": "bedrock-converse-stream",
+          "reasoning": true,
+          "input": [
+            "text"
+          ],
+          "contextWindow": 128000,
+          "maxTokens": 32768,
+          "cost": {
+            "input": 1.10,
+            "output": 3.30,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
+    },
     "ninfer": {
       "baseUrl": "http://127.0.0.1:8080/v1",
       "api": "openai-completions",

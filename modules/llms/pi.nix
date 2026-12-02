@@ -25,8 +25,12 @@
 # The hosted-provider API keys in secrets/llm-api-keys.yaml are the only
 # credentials managed here: DeepSeek, Fireworks and OpenAI, all of which pi has
 # a built-in provider and model catalog for, so the key in the environment is
-# all they need. pi's other providers live in ~/.pi/agent/auth.json, which pi
-# owns and nix does not touch.
+# all they need, and a Bedrock API key for the amazon-bedrock provider. Its one
+# model, Amazon Ergo, is not in pi's catalog and is listed in pi-models.json.
+# The Bedrock key is a long-term key with an expiry; renew it at
+# https://us-east-1.console.aws.amazon.com/bedrock-runtime/api-keys?region=us-east-1
+# and replace bedrock-api-key in the sops file. pi's other providers live in
+# ~/.pi/agent/auth.json, which pi owns and nix does not touch.
 
 { config, lib, pkgs, inputs, ... }:
 
@@ -76,6 +80,11 @@ in
       owner = "ngarvey";
     };
 
+    sops.secrets.bedrock-api-key = {
+      sopsFile = ../../secrets/llm-api-keys.yaml;
+      owner = "ngarvey";
+    };
+
     home-manager.sharedModules = [ inputs.pi-nix.homeModules.default ];
 
     home-manager.users.ngarvey.programs.pi.coding-agent = {
@@ -84,6 +93,8 @@ in
       environment.DEEPSEEK_API_KEY.file = config.sops.secrets.deepseek-api-key.path;
       environment.FIREWORKS_API_KEY.file = config.sops.secrets.fireworks-api-key.path;
       environment.OPENAI_API_KEY.file = config.sops.secrets.openai-api-key.path;
+      environment.AWS_BEARER_TOKEN_BEDROCK.file = config.sops.secrets.bedrock-api-key.path;
+      environment.AWS_REGION.value = "us-east-1";
 
       models = pkgs.writeText "pi-models.json" (builtins.toJSON hostModels);
 
