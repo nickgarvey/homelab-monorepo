@@ -2,8 +2,10 @@
 -- database and scan code, under stubs of the WoW API with a simulated clock,
 -- and checks every scan's prices land in the right table. Given Deposits.lua
 -- too, it checks the deposit columns in Auctionator's own Cancelling tab.
+-- Given BuyList.lua too, it checks the buy list becomes a shopping list
+-- through Auctionator's own API and search strings.
 --
---   lua compat-test.lua <Auctionator folder> <AuctionatorNeutralHouse/NeutralHouse.lua> [<.../Deposits.lua>]
+--   lua compat-test.lua <Auctionator folder> <AuctionatorNeutralHouse/NeutralHouse.lua> [<.../Deposits.lua> [<.../BuyList.lua>]]
 --
 -- Loaded from the Auctionator folder: Source/Database/Mixin.lua,
 -- Source_ModernAH/IncrementalScan/Mixins/Frame.lua,
@@ -12,7 +14,7 @@
 -- Source/Utilities/Sorting.lua and Source_ModernAH/Tabs/DataProviders/Cancelling.lua.
 -- Exits non-zero after the checks if any failed, naming them.
 
-local auctionatorDir, companionFile, depositsFile = arg[1], arg[2], arg[3]
+local auctionatorDir, companionFile, depositsFile, buyListFile = arg[1], arg[2], arg[3], arg[4]
 assert(auctionatorDir and companionFile, "usage: compat-test.lua AUCTIONATOR_DIR NEUTRALHOUSE_LUA [DEPOSITS_LUA]")
 
 local failures = 0
@@ -559,6 +561,57 @@ if depositsFile then
   check(tab.results[1].id == 81 and tab.results[2].id == 82, "cancelling: sorts by Deposit")
   tab:Sort("quantity", Auctionator.Constants.SORT.ASCENDING)
   check(tab.results[#tab.results].id == 81, "cancelling: Auctionator's own columns still sort")
+end
+
+---------------------------------------------------------------------------
+-- Buy lists: BuyList.lua against Auctionator's own search strings and
+-- shopping list API, with a fake list manager.
+
+if buyListFile then
+  Auctionator.Constants.AdvancedSearchDivider = ";"
+  Auctionator.API = {v1 = {}}
+  Auctionator.Search = {}
+  function strjoin(sep, ...) return table.concat({...}, sep) end
+  function GetMoneyString(c) return tostring(c) end
+  WHITE_FONT_COLOR = {WrapTextInColorCode = function(_, s) return s end}
+  local lists = {}
+  local function newList(name)
+    local l = {name = name, items = {}}
+    function l:AppendItems(items) for _, i in ipairs(items) do table.insert(self.items, i) end end
+    function l:GetAllItems() return self.items end
+    return l
+  end
+  Auctionator.Shopping = {
+    Events = {ListImportFinished = "ListImportFinished"},
+    ListManager = {
+      GetIndexForName = function(_, name) return lists[name] and 1 or nil end,
+      Delete = function(_, name) lists[name] = nil end,
+      Create = function(_, name) lists[name] = newList(name) end,
+      GetByName = function(_, name) return lists[name] end,
+    },
+  }
+  load("Source/API/Internal.lua")
+  load("Source/Search/Advanced.lua")
+  load("Source/API/v1/ShoppingLists.lua")
+
+  AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 5000, name = "Compat carry", items = {
+    {id = 5996, name = "Draught of Water Breathing", qty = 26, max = 629, list = 1350},
+    {id = 249409, name = "Cerulean Dye", qty = 7, max = 10849, list = 0},
+  }}
+  AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED = nil
+  dofile(buyListFile)
+  local frameHandler = frames[#frames]._scripts.OnEvent
+  local ok, err = pcall(frameHandler, nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", Enum.PlayerInteractionType.Auctioneer)
+  check(ok, "buy list: import runs (" .. tostring(err) .. ")")
+  local l = lists["Compat carry"]
+  check(l and #l.items == 2, "buy list: shopping list created with both items")
+  local term = l and Auctionator.Search.SplitAdvancedSearch(l.items[1])
+  check(term and term.searchString == "Draught of Water Breathing" and term.isExact,
+    "buy list: exact name search (" .. tostring(l and l.items[1]) .. ")")
+  check(term and term.maxPrice and term.maxPrice >= 629 and term.maxPrice < 630,
+    "buy list: max price parses back to the cap (" .. tostring(term and term.maxPrice) .. ")")
+  check(term and term.quantity == 26, "buy list: quantity parses back")
+  check(AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED == 5000, "buy list: stamp saved")
 end
 
 if failures > 0 then

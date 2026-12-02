@@ -148,10 +148,22 @@ method", steps 1–9:
 4. Give the user a table: buy limit on the source house, quantity, list
    price at the destination (its lowest settled floor, never the current
    ask after a jump), net each, and the evidence (real buys, floor range).
-5. When the user is at the source AH, have them scan and `/reload`, read
+5. Once the user picks a plan, load it into the game as a buy list. Write a
+   TSV to the scratchpad, one item per line: item id, exact item name, quantity,
+   buy limit per unit and list price per unit at the destination (copper;
+   tab-separated; lines starting with # are skipped). Then run
+   `nix run .#wow-addons -- buy-list <file> --name "Carry <date>"`. After a
+   `/reload`, the next auctioneer the user opens turns it into an
+   Auctionator shopping list: an exact-name search per item, capped at the
+   buy limit, with the quantity filled in the buy dialog. Tooltips get a
+   "Buy list" line with the cap and the list price. The cap checks only the
+   cheapest listing, so tell the user to check the dialog's price per unit.
+   A new list replaces the old one; `buy-list clear` removes it.
+6. When the user is at the source AH, have them scan and `/reload`, read
    the scan for the buy prices, and drop anything whose price rose past the
-   limit or whose cheap listings are gone.
-6. Remind them of the listing rules: match the floor on commodities,
+   limit or whose cheap listings are gone. Rewrite the buy list without
+   them, so the same `/reload` loads the corrected list.
+7. Remind them of the listing rules: match the floor on commodities,
    undercut slightly on auctions, and reprice every few hours where the
    deposit is near zero.
 

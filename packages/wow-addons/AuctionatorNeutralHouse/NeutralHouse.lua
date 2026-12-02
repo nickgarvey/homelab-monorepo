@@ -10,7 +10,9 @@
 -- has finished writing. Every auctioneer visit prints which table is in use.
 -- Item tooltips show Auctionator's price from both tables, one line each, and
 -- under each the collector's price when AuctionatorNeutralHouse_Data is installed.
--- Deposits.lua, in the same addon, adds a Deposit column to the Cancelling tab.
+-- Deposits.lua, in the same addon, adds a Deposit column to the Cancelling tab,
+-- and BuyList.lua loads buy lists (AuctionatorNeutralHouse_BuyList) as
+-- Auctionator shopping lists.
 --
 -- packages/wow-addons/compat-test.lua runs this file against a given
 -- Auctionator version's own scan and tooltip code; run it before updating

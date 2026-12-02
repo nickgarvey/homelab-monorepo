@@ -1,7 +1,9 @@
 # wow-addons: snapshots of talos's WoW Forever addons, our AuctionatorNeutralHouse
-# addon (neutral-house prices, a Deposit column in the Cancelling tab), its compatibility check against an Auctionator version
-# (`nix run .#wow-addons -- check`), and the collector-price data addon its
-# tooltips read (`collector-data`, hourly from modules/desktop/wow-addon-data.nix).
+# addon (neutral-house prices, a Deposit column in the Cancelling tab, buy lists
+# as Auctionator shopping lists), its compatibility check against an Auctionator
+# version (`nix run .#wow-addons -- check`), the collector-price data addon its
+# tooltips read (`collector-data`, hourly from modules/desktop/wow-addon-data.nix),
+# and the buy-list data addon (`buy-list`, written from the wow-trading skill).
 # Imported by packages/outputs.nix.
 { nixpkgs, system }:
 let
@@ -16,6 +18,7 @@ let
       ./compat-test.lua
       ./unit-test.lua
       ./deposit-test.lua
+      ./buylist-test.lua
       ./s3-setup.sql
     ];
   };
@@ -39,6 +42,7 @@ in
     for v in "" missing no-created-event; do
       lua ${share}/deposit-test.lua ${share}/AuctionatorNeutralHouse/Deposits.lua $v
     done
+    lua ${share}/buylist-test.lua ${share}/AuctionatorNeutralHouse/BuyList.lua
     luac -p ${share}/AuctionatorNeutralHouse/*.lua ${share}/compat-test.lua
 
     # Two houses; 110 has an older and a newer commodities snapshot (only the
@@ -68,6 +72,28 @@ in
     "
     test -f $TMPDIR/out/AuctionatorNeutralHouse_Data.toc
     run | grep -q '^unchanged'
+
+    # buy-list: a TSV with a comment, two items and a blank line; a bad file
+    # leaves the old list in place.
+    printf '# id\tname\tqty\tmax\tlist\n5996\tDraught of Water Breathing\t26\t629\t1350\n249409\tCerulean Dye\t7\t10849\t0\n\n' > $TMPDIR/buy.tsv
+    bl() { WOW_DIR=$TMPDIR/wow ${lib.getExe package} buy-list "$@"; }
+    bl $TMPDIR/buy.tsv --name "Test carry" --out $TMPDIR/bl
+    lua -e "
+      dofile('$TMPDIR/bl/BuyList.lua')
+      local l = AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST
+      assert(l.name == 'Test carry' and l.generated > 0, 'name, stamp')
+      assert(#l.items == 2, 'two items')
+      local i = l.items[1]
+      assert(i.id == 5996 and i.name == 'Draught of Water Breathing' and i.qty == 26 and i.max == 629 and i.list == 1350, 'fields')
+    "
+    test -f $TMPDIR/bl/AuctionatorNeutralHouse_BuyList.toc
+    bl status $TMPDIR/bl | grep -q '^Test carry: 2 items'
+    printf '5996\tBad\t0\t629\t0\n' > $TMPDIR/bad.tsv
+    if bl $TMPDIR/bad.tsv --out $TMPDIR/bl; then echo "bad buy list accepted"; exit 1; fi
+    grep -q 'Test carry' $TMPDIR/bl/BuyList.lua
+    test ! -e $TMPDIR/bl/BuyList.lua.new
+    bl clear $TMPDIR/bl
+    test ! -e $TMPDIR/bl
     touch $out
   '';
 }

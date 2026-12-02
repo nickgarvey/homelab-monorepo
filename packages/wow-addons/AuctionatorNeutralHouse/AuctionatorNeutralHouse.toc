@@ -1,11 +1,13 @@
 ## Interface: 16001
 ## Title: Auctionator Neutral House
-## Notes: Keeps Auctionator's prices from the neutral (Blackwater) auction house in their own table, apart from the faction house's, and shows each auction's unused deposit in the Cancelling tab
+## Notes: Keeps Auctionator's prices from the neutral (Blackwater) auction house in their own table, apart from the faction house's, shows each auction's unused deposit in the Cancelling tab, and loads buy lists from the homelab as shopping lists
 ## Author: homelab-monorepo (packages/wow-addons)
-## Version: 1.5.0
+## Version: 1.6.0
 ## RequiredDeps: Auctionator
-## OptionalDeps: AuctionatorNeutralHouse_Data
+## OptionalDeps: AuctionatorNeutralHouse_Data, AuctionatorNeutralHouse_BuyList
+## SavedVariables: AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED
 ## SavedVariablesPerCharacter: AUCTIONATOR_NEUTRAL_HOUSE_DEPOSITS
 
 NeutralHouse.lua
 Deposits.lua
+BuyList.lua
