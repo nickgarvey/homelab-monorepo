@@ -294,6 +294,55 @@ class); `game_search` and `game_item` are forever-db's.
   Lesser Troll's Blood Elixir: 5 at 1.4–3g). Those are listings that
   vanished at LONG or VERY_LONG time left, so cancels are not ruled out.
 
+## Effort by item type
+
+How much relisting an item needs depends mostly on its type. No commodity
+market on 116 is quiet: every type had more units posted below the floor in a
+day than were bought. The types still differ by up to tenfold.
+
+Measured on 116 from 2026-11-30 06:00 to 12-02 00:04 UTC (42 hours), over
+every commodity with real buys. The ratio is units in new listings priced
+below the previous hour's floor, per day, divided by units really bought
+(partial fills) per day. Median per subclass:
+
+| Type | Undercut volume ÷ buys | Median vendor sell |
+|---|---|---|
+| Explosives | 3.9 | 4.25s |
+| Elixirs | 4.3 | 75c |
+| Permanent (enchants, shield spikes) | 5.2 | 2.25s |
+| Parts | 5.3 | 2.5s |
+| Food & Drink | 5.9 | 30c |
+| Potions, Bandages, Consumable Other | 7–8 | varies |
+| Cooking materials, Metal & Stone | 11–13 | |
+| Leather, Cloth, Quest | 14–16 | |
+| Herb | 19 | 1s |
+| Elemental | 34 | 4s |
+
+110 ranks the types the same way, at similar levels. Ammunition has almost no
+undercutting but trades at copper prices.
+
+Single-item auctions on 116 (gear, recipes, bags, pets) mostly expire. In the
+same window only 20–35% of listings, by subclass, disappeared at LONG or
+VERY_LONG time left, which is an upper bound on sales. The user's own
+listings agree: recipes sold 0 of 34 posted and pets 1 of 10.
+wowfah's EU-weighted data for 24–30 Nov has recipes at 22.5% bought and
+77.5% expired, against 51% bought for trade goods and 40% for consumables
+(<https://wowfah.com/reports/wow-forever-auctions-sold-or-expired>). Trade
+goods sell, but against the most competition.
+
+So the least work is crafted food and elixirs with a vendor sell price under
+about 10c to 1s. They get little undercutting, and relisting them costs next
+to nothing. Explosives and parts get little undercutting too, but their
+vendor prices make every relist on 116 cost several silver, so list them for
+2h.
+
+A commodity undercut by a small stack does not need relisting. Buyers take
+the cheaper stack first, and then yours is at the front again. Relist only
+when the units priced below yours add up to more than a few hours of real
+buys. wowfah reports that a partly sold commodity listing refunds the deposit
+in proportion to the units sold
+(<https://wowfah.com/guides/wow-forever-commodities-and-items>).
+
 ## Arbitrage method
 
 This method chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit for
