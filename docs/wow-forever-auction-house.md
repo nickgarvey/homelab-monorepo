@@ -294,6 +294,47 @@ class); `game_search` and `game_item` are forever-db's.
   Lesser Troll's Blood Elixir: 5 at 1.4–3g). Those are listings that
   vanished at LONG or VERY_LONG time left, so cancels are not ruled out.
 
+## The daily cycle
+
+Measured over 2026-11-29 04:26 to 12-02 01:04 UTC (about three days): every
+commodity listed in at least 90% of hourly snapshots (1,320 items on 110, 846
+on 116). Each hourly floor is taken relative to the item's median over the 24
+hours around it, which removes trends, then averaged over items per hour. The
+shape repeats from day to day: the hourly profiles of different days
+correlate 0.82–0.88 on 110 and 0.64–0.84 on 116, and the standard error per
+hour is about 1%. Weekday effects need more weeks of data. Hours below are US
+Pacific (UTC − 8).
+
+| Pacific time | 110 floor | 116 floor | Units listed (both) |
+|---|---|---|---|
+| 8–11pm | lowest, about 0% | about 0% | highest, +5–12% |
+| midnight–4am | +0.5–3% | lowest, about −1% | falling |
+| 5–9am | +3–4% | about 0% | lowest, −17 to −24% |
+| 9am–3pm | highest, +4–5% | rising to +3–4% | recovering |
+| 4–7pm | +1–4% | 0–4% | back to average |
+
+- **Why:** new listings peak in the US evening (about 31,000 an hour on 110
+  at 8pm, against 15,000 at 3am). Overnight, listings expire and nobody
+  reposts. Buying stays flat on 110 (375–450 partial fills an hour all day),
+  so the thin morning books cost buyers more. On 116, buying runs from about
+  125 fills an hour at 2–4am to about 195 at 4–7pm.
+- **For carries, 110 → 116:** buy on 110 in the US evening, about 5% cheaper
+  than midday. Post on 116 in the morning, when about a quarter fewer units
+  sit ahead of you, so that your listings are up through the afternoon and
+  early evening, when prices and buying peak.
+- **The swing is wider for some types:** reagents, elemental, herbs, Consumable
+  Other, parts and enchanting materials swing 15–30% over the day; food,
+  elixirs, potions, cloth and junk 2–10%.
+- **Single items do not cycle reliably.** The median item's floor is about
+  1% lower in the evening than at midday, which is less than the cut. The
+  items with the biggest evening–midday gaps (Mithril Casing, Greater Frost
+  Protection Potion, Waylaid Crate: Apprentice Fabrics, Relic Coffer Key)
+  are buyouts: someone clears the cheap end at some hour, mostly in the thin
+  Pacific morning (Mithril Casing went from 22s to 200s at 10am on 12-01),
+  and the floor decays over the next hours as sellers undercut it. Being a
+  seller while such a spike decays pays; buying in the evening to resell at
+  midday on the same house does not.
+
 ## Effort by item type
 
 How much relisting an item needs depends mostly on its type. No commodity
