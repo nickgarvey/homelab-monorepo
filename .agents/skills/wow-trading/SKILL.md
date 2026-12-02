@@ -19,17 +19,39 @@ WoW Forever is not WoW Classic. Use the garvey.sh WoW Forever MCP
 (`mcp__claude_ai_garvey_sh_WoW_Forever__*`) and DuckDB, not the forever-ah.com
 MCP, unless the user agrees to it for history we lack.
 
-## Required input: the investment budget
+## Required input: the budget and when the user can check back
 
 Any request to find opportunities (section 3: flips, crafting, cross-house
-carries) needs the amount of gold the user is willing to invest. If the
-request doesn't state it, ask for it before doing any analysis (no re-sync,
-no queries), in one short question, and wait for the answer. Don't assume
-it from the logs, their gold balance or an earlier session. Reviewing past
-trades (sections 1–2) doesn't need it.
+carries) needs two things before any analysis (no re-sync, no queries):
+
+1. **The investment budget:** how much gold the user is willing to invest.
+   Don't assume it from the logs, their gold balance or an earlier session.
+2. **The check interval:** when the user can next check the auction house:
+   2h, 8h or 24h. The user can't watch the auction house all day. If they
+   don't say, propose the default for the current US Pacific time and ask
+   them to confirm it:
+   - from 5pm to 9pm: **2h** (after work);
+   - any other time: **8h** (the work day, or overnight).
+
+Ask for whatever is missing in one short message, and wait for the answer.
+Reviewing past trades (sections 1–2) needs neither.
 
 Every recommendation then fits inside that budget: the total buy cost of all
 suggested items, plus deposits, stays at or under it.
+
+The interval sets the listing length, and every pick is scored at that
+length:
+- **Deposit:** on Blackwater it is 25%, 100% or 300% of the vendor sell price
+  for 2h, 8h or 24h; on a faction house 5%, 20% or 60%. It is lost on each
+  expiry.
+- **Break-even sell-through** = deposit ÷ (deposit + net per unit). Drop an
+  item whose break-even is above about 35%, and show the figure in the
+  tables.
+- **Size:** what sells within one interval, not a day. Count real buys on
+  the destination over the same hours of the day, and keep the 25% cap on
+  that share.
+- **Advice:** never tell the user to reprice or relist more often than the
+  interval.
 
 ## 1. Read the user's logs
 
@@ -143,8 +165,8 @@ method", steps 1–9:
    destination town caps the price), the size (no more than a day's real
    buys minus what is listed ahead of you at the floor, and within the
    budget, spread over the best items rather than all on one), who buys it
-   (`item_demand`), and the deposit (2h listings when the 24h deposit is
-   large).
+   (`item_demand`), and the deposit at the agreed check interval (see
+   "Required input").
 4. Give the user a table: buy limit on the source house, quantity, list
    price at the destination (its lowest settled floor, never the current
    ask after a jump), net each, and the evidence (real buys, floor range).
@@ -164,8 +186,7 @@ method", steps 1–9:
    limit or whose cheap listings are gone. Rewrite the buy list without
    them, so the same `/reload` loads the corrected list.
 7. Remind them of the listing rules: match the floor on commodities,
-   undercut slightly on auctions, and reprice every few hours where the
-   deposit is near zero.
+   undercut slightly on auctions, and list for the agreed check interval.
 
 Afterwards, check the outcome in Journalator (Posting → Invoices), and add
 what you learn to the doc's method.
@@ -189,8 +210,8 @@ Checks that caught errors before:
   reset, which the same analysis had identified. By 14:00 the floors were 8s
   and 7s, and nothing sold. Recommend the pre-reset floor, or the price
   where the units-gone actually happened. Drop items that only pay at the
-  reset price. Where the deposit is near zero, tell the user to check and
-  reprice every few hours rather than wait out a 24h listing.
+  reset price. List for the agreed check interval; never plan on repricing
+  more often than that.
 - **forever-ah's sales estimate and our units gone both count cancels.** One
   seller cancelling and relisting 5–8 writs at a time looked like 4–5 sales a
   day. Before calling it demand, check for same-hour relists: listings that
@@ -223,8 +244,8 @@ Edges our tools give the user over other players. Look for these:
 - Always give three tables, each a complete plan for the whole budget on its
   own (the user picks one; they are alternatives, not added together):
   1. **High risk, high reward**: the biggest net and ROI, accepting thin
-     evidence (few real buys, few fill hours), a floor that moved, pricey
-     single units, or large deposits.
+     evidence (few real buys, few fill hours), a floor that moved, or pricey
+     single units.
   2. **Balanced**: good ROI with solid demand (real buys in many hours) and a
      floor that held.
   3. **Conservative**: the strongest evidence only: many real buys, a floor
@@ -232,7 +253,8 @@ Edges our tools give the user over other players. Look for these:
      cap, and the budget spread over several items so one bad market costs
      little.
   Each table has, per item: buy limit, quantity, buy cost, list price, net
-  per unit, total net, ROI %, and the evidence (real buys a day, floor
+  per unit, total net, ROI %, the deposit and break-even sell-through at the
+  agreed listing length, and the evidence (real buys a day, floor
   range); then a totals row (investment, total net, ROI %) against the
   budget. An item may appear in more than one table. If a tier has nothing
   that qualifies, say so rather than pad it.

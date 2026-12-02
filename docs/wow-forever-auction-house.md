@@ -385,8 +385,8 @@ goods sell, but against the most competition.
 So the least work is crafted food and elixirs with a vendor sell price under
 about 10c to 1s. They get little undercutting, and relisting them costs next
 to nothing. Explosives and parts get little undercutting too, but their
-vendor prices make every relist on 116 cost several silver, so list them for
-2h.
+vendor prices make every expiry on 116 cost several silver: at 8h or 24h
+listings, they pay only where the margin is wide.
 
 A commodity undercut by a small stack does not need relisting. Buyers take
 the cheaper stack first, and then yours is at the front again. Relist only
@@ -440,10 +440,16 @@ The difference is in steps 2–4.
    an item stays dear on 116; demand that only Alliance has keeps it on 110.
 8. **Check the deposit, and choose the listing length.** Deposit = the vendor
    sell price × the destination's rate, and it is lost on every expiry and
-   every cancel. On 116, list anything with a vendor sell price above about
-   10c for 2h only, and reprice by letting the 2h listing run out rather than
-   cancelling it. List for 24h only where the deposit is near zero (writs,
-   essences, most new Forever foods).
+   every cancel. The listing length is the time until the user next checks
+   the auction house (2h, 8h or 24h), not the length with the smallest
+   deposit. The user can't relist every two hours. Score each item at that
+   length: break-even sell-through = deposit ÷ (deposit + net per unit), and
+   drop items above about 35%. At 24h on 116 the deposit is 3× the vendor
+   sell price. White Spider Meat (1.12s vendor, about 1.8s net) needs 65% of
+   its listings to sell. Items with a vendor sell price near zero pass at
+   any length: writs, essences, most new Forever foods, Sharpening Wheel,
+   Iron Oven and dyes. Let an unsold listing expire rather than cancel it:
+   the deposit is lost either way.
 
    Long listings cost the user real money. From 2026-11-29 to 12-02 they
    lost 17.35g in deposits against 30.7g net from the auction house, most of
