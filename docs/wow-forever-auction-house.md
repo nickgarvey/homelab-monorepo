@@ -338,9 +338,24 @@ The difference is in steps 2–4.
    Demand that only Horde has (Horde quests, Horde-only recipes) is a reason
    an item stays dear on 116; demand that only Alliance has keeps it on 110.
 8. **Check the deposit, and choose the listing length.** Deposit = the vendor
-   sell price × the destination's rate. Where the 24h deposit is large
-   (Unstable Trigger: 30s on 116), list for 2h (2.5s) and repost; where it is
-   near zero, list for 24h.
+   sell price × the destination's rate, and it is lost on every expiry and
+   every cancel. On 116, list anything with a vendor sell price above about
+   10c for 2h only, and reprice by letting the 2h listing run out rather than
+   cancelling it. List for 24h only where the deposit is near zero (writs,
+   essences, most new Forever foods).
+
+   Long listings cost the user real money. From 2026-11-29 to 12-02 they
+   lost 17.35g in deposits against 30.7g net from the auction house, most of
+   it on 8h and 24h listings on 116 and on cancels to reprice:
+
+   | Item | Vendor sell | 24h deposit on 116 | Deposits lost | Sold |
+   |---|---|---|---|---|
+   | Advanced Target Dummy | 25s | 75s each | 7.0g | 5 of 36 posted (5.1g) |
+   | Solid Dynamite | 3.5s | 10.5s each | 2.1g | 40 of 120 |
+   | Explosive Sheep | 10s | 30s each | 1.5g | 22 of 48 |
+   | Frost Protection Potion | 3s | 9s each | 1.4g | 2 of 49 |
+
+   Unstable Trigger (30s for 24h, 2.5s for 2h) is the same case.
 9. **Re-check just before buying.** Prices move within the hour. Have the
    user scan the source house, `/reload`, and read the scan
    (`journalator auctionator prices --items …`). Drop anything whose buy
