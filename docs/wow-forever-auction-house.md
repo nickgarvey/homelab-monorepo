@@ -435,6 +435,17 @@ The difference is in steps 2–4.
    in a day, minus what is already listed ahead of you at the floor. First
    Aid Kit had about 28 units bought on 116 in a day and 108 listed, so the
    cap was about 20.
+
+   Then check the user's own Journalator logs for each pick:
+   - **What they already have listed.** Posted units minus units sold and
+     expired come off the cap. Some of the units "at the floor" may be the
+     user's own.
+   - **Their own sell-through.** If they sold few of the item at the floor
+     price, drop it, whatever the real buys say. On 2026-12-02, partial
+     fills on 116 showed about 100 Elixir of Ogre Strength and 40 Mightfish
+     Steak bought a day, yet the user had sold 0 of 96 and 10 of 70 at the
+     floor. Items they sold out (Flank au Poivre 80 of 80, Troll's Blood
+     Elixir 8 of 8) are the strongest evidence there is.
 7. **Find who buys it.** Run `item_demand` and `game_item` on the survivors.
    Demand that only Horde has (Horde quests, Horde-only recipes) is a reason
    an item stays dear on 116; demand that only Alliance has keeps it on 110.
