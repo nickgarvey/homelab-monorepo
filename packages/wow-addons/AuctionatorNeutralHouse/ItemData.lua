@@ -39,7 +39,7 @@ end
 -- Local work is not throttled much; only server requests are.
 local PER_FRAME = 200         -- links looked up per frame
 local SCAN_PER_FRAME = 5000   -- replicate rows read per frame
-local MAX_LOADING = 20        -- item ids requested from the server and not yet answered
+local MAX_LOADING = 500       -- item ids requested from the server and not yet answered (Auctionator's full scan has no cap)
 local TIMEOUT_SECONDS = 5     -- ask again when the server has not answered by then
 local REPORT_SECONDS = 10     -- progress line in chat while a request list runs
 local MAX_TRIES = 5

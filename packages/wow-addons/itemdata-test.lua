@@ -206,7 +206,7 @@ check(Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items) == 200, "200 lookups in th
 Frames(1)
 check(Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items) == 300 and Idle(), "all 300 after 2 frames, then idle")
 
--- 6. Server side: one request per item id, at most 20 out at once, and
+-- 6. Server side: one request per item id, many out at once, and
 -- cached items are not held up behind uncached ones.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
@@ -228,7 +228,7 @@ Frames(30)
 local once = true
 for i = 1, 60 do if requested[60000 + i] ~= 1 then once = false end end
 check(once, "each uncached item id requested exactly once, whatever its suffix count")
-check(maxOut <= 20 and maxOut == 20, "at most 20 requests out at once: " .. maxOut)
+check(maxOut > 20 and maxOut <= 60, "more than the old cap of 20 out at once: " .. maxOut)
 check(Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.variants) == 300, "all 300 suffix variants recorded: "
   .. Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.variants))
 check(Idle(), "idle when done")
@@ -261,6 +261,21 @@ local d = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
 check(requested[209690] == nil and d.failed["209690:"] == 0, "unknown id: no request, failed")
 check(requested[70002] == 1 and d.failed["70002:"] == 1, "server-rejected id: one request, failed")
 check(Idle(), "idle within 5 frames")
+
+-- 9. The cap: 600 items the server is slow to answer, at most 500 out.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
+local slow = {}
+for i = 1, 600 do
+  ITEMS[80000 + i] = {name = "Slow " .. i, quality = 1, ilvl = 1, req = 0, equip = "", sell = 1, class = 7, subclass = 0, bind = 0}
+  neverLoads[80000 + i] = true
+  slow[i] = {80000 + i, 0}
+end
+AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 7, items = slow}
+dofile(path)
+Fire("PLAYER_LOGIN")
+Frames(5)
+check(maxOut == 500, "at most 500 requests out at once: " .. maxOut)
 
 if failures > 0 then
   print(failures .. " failed")
