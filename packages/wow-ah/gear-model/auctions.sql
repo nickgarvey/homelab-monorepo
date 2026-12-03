@@ -1,0 +1,101 @@
+-- Per-auction outcomes and per-snapshot cheapest prices of gear on houses 110 and 116, the market side of the gear demand model.
+--
+-- Run by gear_model.py, which sets these variables first:
+--   wowah_root  local copy of s3://wow-ah (aws s3 sync), e.g. ~/wow-ah
+--   wowgd_root  local copy of s3://wow-gamedata, e.g. ~/wow-gamedata
+--   since       first snapshot time to read (TIMESTAMPTZ)
+-- It leaves three tables for the script: snaps, auctions, snap_var.
+--
+-- Per auction (auction_id is unique within a house): first and last sighting,
+-- the time_left at each, unit price. Outcome flags:
+--   is_new        first seen after the house's first snapshot (its age is known)
+--   vanished      gone before the house's last snapshot
+--   van_long      vanished with LONG or VERY_LONG left (> 2h: a sale or a cancel, not an expiry)
+--   relist        a new auction of the same item+bonus at +-15% appears in the
+--                 snapshot it was last seen in or the next one (cancel/expire and repost)
+--   relist_any    the same with any bonus of the item (bots repost suffix items this way)
+--   sale_strict   van_long, no relist of either kind, and (where Battle.net gives a
+--                 vendor sell price) unit price above 1.25x that price
+--   sale_8h       sale_strict within 8h of first sighting (a stand-in for "sold
+--                 during one 8h listing")
+
+SET TimeZone = 'UTC';
+
+-- forever-db items from the release current.json names.
+SET VARIABLE wowgd_version = (SELECT version FROM read_json(getvariable('wowgd_root') || '/current.json', columns = {version: 'VARCHAR'}));
+CREATE OR REPLACE TABLE gd_item AS
+  SELECT * FROM read_parquet(
+    getvariable('wowgd_root') || '/tables/item/version=' || getvariable('wowgd_version') || '/*.parquet', hive_partitioning = false);
+
+-- Battle.net vendor sell price, current version of each item.
+CREATE OR REPLACE TABLE vendor AS
+  SELECT item_id, sell_price AS vendor_price
+  FROM read_parquet(getvariable('wowah_root') || '/items/*/*.parquet', hive_partitioning = true)
+  QUALIFY row_number() OVER (PARTITION BY item_id ORDER BY last_modified DESC, fetched_at DESC) = 1;
+
+CREATE OR REPLACE TEMP TABLE gl AS
+  SELECT l.house, l.snapshot_time, l.auction_id, l.item_id,
+         coalesce(l.bonus_lists[1], 0) AS bonus, l.quantity, l.unit_price, l.time_left
+  FROM read_parquet([getvariable('wowah_root') || '/listings/house=110/*/auctions-*.parquet',
+                     getvariable('wowah_root') || '/listings/house=116/*/auctions-*.parquet'],
+                    hive_partitioning = true) l
+  JOIN gd_item i USING (item_id)
+  WHERE l.snapshot_time >= getvariable('since') AND l.date >= getvariable('since')::DATE
+    AND i.class IN (2, 4) AND l.unit_price > 0;
+
+CREATE OR REPLACE TABLE snaps AS
+  SELECT house, snapshot_time,
+         lead(snapshot_time) OVER (PARTITION BY house ORDER BY snapshot_time) AS nxt,
+         min(snapshot_time) OVER (PARTITION BY house) AS first_snap,
+         max(snapshot_time) OVER (PARTITION BY house) AS last_snap
+  FROM (SELECT DISTINCT house, snapshot_time FROM gl);
+
+CREATE OR REPLACE TEMP TABLE life AS
+  SELECT house, auction_id, any_value(item_id) AS item_id, any_value(bonus) AS bonus,
+         min(snapshot_time) AS first_seen, max(snapshot_time) AS last_seen,
+         arg_min(time_left, snapshot_time) AS first_time_left,
+         arg_max(time_left, snapshot_time) AS last_time_left,
+         arg_min(unit_price, snapshot_time) AS unit_price,
+         count(*) AS sightings
+  FROM gl GROUP BY 1, 2;
+
+CREATE OR REPLACE TEMP TABLE ev AS
+  SELECT l.*, s.nxt,
+         l.first_seen > s.first_snap AS is_new,
+         l.last_seen < s.last_snap AS vanished,
+         l.last_time_left IN ('LONG', 'VERY_LONG') AS last_long
+  FROM life l JOIN snaps s ON s.house = l.house AND s.snapshot_time = l.last_seen;
+
+CREATE OR REPLACE TEMP TABLE rel AS
+  SELECT v.house, v.auction_id,
+         bool_or(n.bonus = v.bonus) AS relist,
+         true AS relist_any
+  FROM ev v
+  JOIN ev n ON n.house = v.house AND n.item_id = v.item_id AND n.is_new AND n.auction_id <> v.auction_id
+           AND n.first_seen IN (v.last_seen, v.nxt)
+           AND n.unit_price BETWEEN v.unit_price * 0.85 AND v.unit_price * 1.15
+  WHERE v.vanished
+  GROUP BY 1, 2;
+
+CREATE OR REPLACE TABLE auctions AS
+  SELECT e.house, e.auction_id, e.item_id, e.bonus, e.first_seen, e.last_seen,
+         e.first_time_left, e.last_time_left, e.unit_price, e.sightings, e.is_new, e.vanished,
+         e.vanished AND e.last_long AS van_long,
+         coalesce(r.relist, false) AS relist, coalesce(r.relist_any, false) AS relist_any,
+         v.vendor_price,
+         e.vanished AND e.last_long AND r.auction_id IS NULL
+           AND (v.vendor_price IS NULL OR e.unit_price > 1.25 * v.vendor_price) AS sale_strict,
+         e.vanished AND e.last_long AND r.auction_id IS NULL
+           AND (v.vendor_price IS NULL OR e.unit_price > 1.25 * v.vendor_price)
+           AND e.last_seen - e.first_seen < INTERVAL 8 HOUR AS sale_8h
+  FROM ev e
+  LEFT JOIN rel r USING (house, auction_id)
+  LEFT JOIN vendor v USING (item_id);
+
+-- Cheapest single-unit buyout per item+bonus per snapshot: what CheapUpgrades
+-- keeps from a scan (it ignores stacks > 1).
+CREATE OR REPLACE TABLE snap_var AS
+  SELECT house, snapshot_time, item_id, bonus,
+         min(unit_price) FILTER (quantity = 1) AS min_price,
+         count(*) AS n_auctions
+  FROM gl GROUP BY ALL;
