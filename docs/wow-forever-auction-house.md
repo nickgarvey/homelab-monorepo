@@ -486,10 +486,10 @@ The deposit column is what the game charged for the 8h listing on 116.
 
 | Listed (UTC) | Item | Route | Bought at | Listed at | 8h deposit | Predicted sell / 8h | Break-even | Net if sold | Outcome |
 |---|---|---|---|---|---|---|---|---|---|
-| 2026-12-03 06:18 | Shadoweave Robe | 110→116 | 1g33s | 4g30s90c | 57s38c | not scored (picked by hand from vanish prices) | 20% | 2g33s | pending |
+| 2026-12-03 06:18 | Shadoweave Robe | 110→116 | 1g33s | 4g30s90c | 57s38c | not scored (picked by hand from vanish prices) | 20% | 2g33s | sold 14:23 (8h05m); net 2g33s27c, as predicted |
 | 2026-12-03 07:02 | Scarlet Gauntlets | 110→116 | 3g00s | 7g54s | 34s03c | 26% | 9% | 3g41s | pending |
 | 2026-12-03 07:02 | Lei of Lilies | 110→116 | 6g70s | 11g10s | 1g30s | 56% (own history 25%) | 32% | 2g74s | pending |
-| 2026-12-03 07:03 | Blue Suede Shoes | 110→116 | 96s79c | 2g45s | 96s65c | 14% | 46% | 1g11s | pending |
+| 2026-12-03 07:03 | Blue Suede Shoes | 110→116 | 96s79c | 2g45s | 96s65c | 14% | 46% | 1g11s | sold 14:23 (7h20m); net 1g11s46c, as predicted, despite the 14% forecast |
 | 2026-12-03 07:04 | Minor Recombobulator | 110→116 | 69s98c | 1g50s | 6s | about 25% | 9% | 58s | pending |
 
 What the first listings taught (2026-12-03):
