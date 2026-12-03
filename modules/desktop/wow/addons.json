@@ -16,26 +16,25 @@
   },
   "cheap-upgrades": {
     "project": 1796167,
-    "file": 9839362,
-    "version": "CheapUpgrades-0.18.12.zip",
-    "fileName": "CheapUpgrades-0.18.12.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9839/362/CheapUpgrades-0.18.12.zip",
-    "hash": "sha256-y0u/U/j6RNOTfvgZ2LxmgmF8TxyiMngcIpIKJ8JeAic=",
+    "file": 9968792,
+    "version": "CheapUpgrades-0.18.18.zip",
+    "fileName": "CheapUpgrades-0.18.18.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9968/792/CheapUpgrades-0.18.18.zip",
+    "hash": "sha256-dxgIJJ8cYfRFjU8lfVphdFyBmahpgn5b2wnaczc5/Fc=",
     "zipFolders": [
       "CheapUpgrades"
     ],
     "folders": [
       "CheapUpgrades"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "dbm-core": {
     "project": 3358,
-    "file": 9748503,
-    "version": "12.1.24",
-    "fileName": "DBM-Core-12.1.24.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9748/503/DBM-Core-12.1.24.zip",
-    "hash": "sha256-0SnUGJbflUbt0nd2EOo3mNIfCQr0FV4COOH5K9Quln8=",
+    "file": 9840002,
+    "version": "12.1.26",
+    "fileName": "DBM-Core-12.1.26.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9840/2/DBM-Core-12.1.26.zip",
+    "hash": "sha256-tm5P4PQiZ0AzwdYMcvlqcwC34iTCTcmQ5mcMoDK8dqM=",
     "zipFolders": [
       "DBM-Brawlers",
       "DBM-Core",
@@ -51,8 +50,7 @@
       "DBM-GUI",
       "DBM-StatusBarTimers",
       "DBM-VPVEM"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "dbm-dungeons": {
     "project": 314994,
@@ -83,16 +81,15 @@
     "folders": [
       "DBM-Party-Forever",
       "DBM-Party-Vanilla"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "dbm-vanilla": {
     "project": 16442,
-    "file": 9748528,
-    "version": "DBM-Vanilla_SoD-r836",
-    "fileName": "DBM-Vanilla_SoD-r836.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9748/528/DBM-Vanilla_SoD-r836.zip",
-    "hash": "sha256-mYfWrWuBP22X1jA4YZAG4DEyGGiben/X9L+bfX7UPtY=",
+    "file": 9767225,
+    "version": "DBM-Vanilla_SoD-r837",
+    "fileName": "DBM-Vanilla_SoD-r837.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9767/225/DBM-Vanilla_SoD-r837.zip",
+    "hash": "sha256-2EwqIdjeIk+oZ4d7TY5I9WCeEPY224/fLjBEielHsRA=",
     "zipFolders": [
       "DBM-Azeroth",
       "DBM-Raids-Vanilla"
@@ -100,8 +97,7 @@
     "folders": [
       "DBM-Azeroth",
       "DBM-Raids-Vanilla"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "details": {
     "project": 61284,
@@ -129,16 +125,15 @@
       "Details_Streamer",
       "Details_TinyThreat",
       "Details_Vanguard"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "gearquest-forever": {
     "project": 1698950,
-    "file": 9845757,
-    "version": "v1.4.2",
-    "fileName": "GearQuestForever-v1.4.2.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9845/757/GearQuestForever-v1.4.2.zip",
-    "hash": "sha256-5kYj4aMt/C3kIQ5rKbfDqFh+Sq3XWXrM20QksMypy0Y=",
+    "file": 9981614,
+    "version": "v1.4.6",
+    "fileName": "GearQuestForever-v1.4.6.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9981/614/GearQuestForever-v1.4.6.zip",
+    "hash": "sha256-34iM1ib2RymlvcyXz48UJ6A3qE9p+oVlmW0RjAw2MlM=",
     "zipFolders": [
       "GearQuestForever",
       "GearQuestForever_DRUID",
@@ -166,8 +161,7 @@
       "GearQuestForever_SHAMAN",
       "GearQuestForever_WARLOCK",
       "GearQuestForever_WARRIOR"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "journalator": {
     "project": 453921,
@@ -187,46 +181,43 @@
       "Journalator_Display",
       "Journalator_OptionsUI",
       "Journalator_Statistics"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "leatrix-maps": {
     "project": 298842,
-    "file": 9744784,
-    "version": "1.60.36-forever",
-    "fileName": "Leatrix_Maps-1.60.36-forever.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9744/784/Leatrix_Maps-1.60.36-forever.zip",
-    "hash": "sha256-ofJ3OUuWUyCrLe5I4Q2hnnkGUjKL3o9pJyvstQzN20Y=",
+    "file": 9959095,
+    "version": "1.60.39-forever",
+    "fileName": "Leatrix_Maps-1.60.39-forever.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9959/95/Leatrix_Maps-1.60.39-forever.zip",
+    "hash": "sha256-/JBN5gbZfmm2F4wgi2b9YcCy9JHRCKZ0Pu/nq4VfFc0=",
     "zipFolders": [
       "Leatrix_Maps"
     ],
     "folders": [
       "Leatrix_Maps"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "leatrix-plus": {
     "project": 94855,
-    "file": 9744906,
-    "version": "1.60.37-forever",
-    "fileName": "Leatrix_Plus-1.60.37-forever.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9744/906/Leatrix_Plus-1.60.37-forever.zip",
-    "hash": "sha256-PeR5o7iEN/7ZQnHwLUa+GlgnR2JWm3mYowHqJWWwJRA=",
+    "file": 9976767,
+    "version": "1.60.40-forever",
+    "fileName": "Leatrix_Plus-1.60.40-forever.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9976/767/Leatrix_Plus-1.60.40-forever.zip",
+    "hash": "sha256-Kyq7D7+hFiVbR0mVJnK3QCNtVPELFrj8qTHlqRRQcAk=",
     "zipFolders": [
       "Leatrix_Plus"
     ],
     "folders": [
       "Leatrix_Plus"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "questie": {
     "project": 334372,
-    "file": 9818864,
-    "version": "v12.15.0",
-    "fileName": "Questie-v12.15.0.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9818/864/Questie-v12.15.0.zip",
-    "hash": "sha256-noFXxJ5hkogmBI0mcjMvHOD4MpSCfLA1GpP5aRWHaNI=",
+    "file": 9980054,
+    "version": "v12.18.0",
+    "fileName": "Questie-v12.18.0.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9980/54/Questie-v12.18.0.zip",
+    "hash": "sha256-6L1VBBkxWZaPfECeTZIZCRrCRZ1KbOyoERbC5N1wZm0=",
     "zipFolders": [
       "Questie",
       "QuestieTrace"
@@ -235,17 +226,16 @@
       "Questie",
       "QuestieTrace"
     ],
-    "requiresQuestiedbContract": 4,
-    "failingSince": "2026-12-03"
+    "requiresQuestiedbContract": 5
   },
   "questiedb": {
     "github": "Questie/QuestieDB",
     "asset": "QuestieDB-{version}-all.zip",
-    "tag": "v1.1.6",
-    "version": "1.1.6",
-    "fileName": "QuestieDB-1.1.6-all.zip",
-    "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.6/QuestieDB-1.1.6-all.zip",
-    "hash": "sha256-ewPWFnkQ++UFTDdVOktBEIYjN+NuMBG835bttlZn2QA=",
+    "tag": "v1.1.10",
+    "version": "1.1.10",
+    "fileName": "QuestieDB-1.1.10-all.zip",
+    "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.10/QuestieDB-1.1.10-all.zip",
+    "hash": "sha256-u65b4WjfiyQ0FX0K3BW4CPNLY6jkja/QkgiY2TNaK+E=",
     "zipFolders": [
       "QuestieDB"
     ],
@@ -254,8 +244,7 @@
     ],
     "questiedbContract": [
       1,
-      4
-    ],
-    "failingSince": "2026-12-03"
+      5
+    ]
   }
 }
