@@ -1,18 +1,17 @@
 {
   "auctionator": {
     "project": 6124,
-    "file": 9761689,
-    "version": "352",
-    "fileName": "Auctionator-352.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9761/689/Auctionator-352.zip",
-    "hash": "sha256-9TlzRDTa1tn2fXL3+PQbXCOAYjWIG39WQthUSfhjuDU=",
+    "file": 9950251,
+    "version": "358",
+    "fileName": "Auctionator-358.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9950/251/Auctionator-358.zip",
+    "hash": "sha256-MgadzMfWniOYofYBp/RbkNIP7pO0/BbiY3dXhR5ChT0=",
     "zipFolders": [
       "Auctionator"
     ],
     "folders": [
       "Auctionator"
-    ],
-    "failingSince": "2026-12-03"
+    ]
   },
   "cheap-upgrades": {
     "project": 1796167,
