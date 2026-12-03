@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 )
@@ -31,12 +30,8 @@ const UpdaterPrefix = "update-"
 // UpdaterScheduleID is UpdaterRun's Schedule, daily at 09:00 UTC.
 const UpdaterScheduleID = "flake-bot-updaters"
 
-// Worktrees: the updaters run in one; the other holds the base, evaluated to
-// find which targets their changes touch.
-const (
-	UpdaterWorktree     = "updaters"
-	UpdaterBaseWorktree = "updaters-base"
-)
+// UpdaterWorktree is where the updaters run and their commits are built.
+const UpdaterWorktree = "updaters"
 
 // UpdaterTrailer marks the commits UpdaterRun makes for an updater.
 const UpdaterTrailer = "Flake-Bot: updater"
@@ -225,44 +220,11 @@ func UpdaterCommitMessage(app, output string) string {
 	return subject + "\n\nHuman Text:\nNone\n\nLLM Text:\n" + strings.TrimSpace(body) + "\n\n" + UpdaterTrailer + "\n"
 }
 
-// ChangedBuildRequest builds what Head (in the updaters worktree) changed
-// from Base.
-type ChangedBuildRequest struct {
-	Base string
-	Head string
-}
-
-// BuildChanged builds the targets whose derivation Head changed from Base.
-func (a *Activities) BuildChanged(ctx context.Context, req ChangedBuildRequest) (BuildResult, error) {
-	g := a.Git
-	wt := g.Worktree(UpdaterWorktree)
-	head, err := g.RevParse(ctx, wt, "HEAD")
-	if err != nil {
-		return BuildResult{}, err
-	}
-	if head != req.Head {
-		return BuildResult{}, temporal.NewNonRetryableApplicationError(
-			fmt.Sprintf("worktree %s is at %s, not %s", UpdaterWorktree, short(head), short(req.Head)), "WorktreeMoved", nil)
-	}
-	baseWt, err := g.Checkout(ctx, UpdaterBaseWorktree, req.Base, "")
-	if err != nil {
-		return BuildResult{}, err
-	}
-	stop := heartbeatEvery(ctx, time.Minute)
-	defer stop()
-	base, err := a.Nix.Evaluate(ctx, baseWt, req.Base)
-	if err != nil {
-		return BuildResult{}, err
-	}
-	activity.RecordHeartbeat(ctx, "base evaluated")
-	return a.Nix.BuildChanged(ctx, wt, req.Head, base, func(stage string) { activity.RecordHeartbeat(ctx, stage) })
-}
-
 // UpdaterRunResult is what an UpdaterRun did, shown in the Temporal UI.
 type UpdaterRunResult struct {
 	Prepare  UpdatersPrep
 	Updaters []UpdaterResult `json:",omitempty"`
-	// Build is of the targets the updaters' commits changed.
+	// Build is of every target at the updaters' last commit.
 	Build *BuildResult `json:",omitempty"`
 	Land  *LandResult  `json:",omitempty"`
 }
@@ -272,8 +234,9 @@ type UpdaterRunResult struct {
 const updaterAttempts = 2
 
 // UpdaterRun runs every updater on origin/dev, each committing what it
-// changed, builds the targets those commits changed, pushes them to celler
-// and fast-forwards dev. A build failure lands nothing. An updater that held
+// changed, builds every target (what the commits did not change is already
+// built, so only theirs cost anything), pushes them to celler and
+// fast-forwards dev. A build failure lands nothing. An updater that held
 // something back still lands what it did change; the run then fails, so it
 // shows.
 func UpdaterRun(ctx workflow.Context) (UpdaterRunResult, error) {
@@ -329,18 +292,13 @@ func updaterAttempt(ctx workflow.Context) (UpdaterRunResult, error) {
 		return res, nil
 	}
 
-	var b BuildResult
-	if err := workflow.ExecuteActivity(long, a.BuildChanged, ChangedBuildRequest{Base: res.Prepare.Base, Head: head}).Get(ctx, &b); err != nil {
+	b, err := buildAndPush(ctx, long, UpdaterWorktree, head)
+	if err != nil {
 		return res, err
 	}
 	res.Build = &b
-	if len(b.Targets) > 0 {
-		if err := workflow.ExecuteActivity(long, a.PushCeller, b.Built()).Get(ctx, nil); err != nil {
-			return res, err
-		}
-		if !b.OK() {
-			return res, temporal.NewNonRetryableApplicationError(failedSummary(b), ErrTypeBuildFailed, nil, res)
-		}
+	if !b.OK() {
+		return res, temporal.NewNonRetryableApplicationError(failedSummary(b), ErrTypeBuildFailed, nil, res)
 	}
 	var l LandResult
 	if err := workflow.ExecuteActivity(step, a.Land, LandRequest{Base: res.Prepare.Base, Head: head}).Get(ctx, &l); err != nil {

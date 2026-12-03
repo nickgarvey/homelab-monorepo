@@ -12,17 +12,16 @@ systems for hosts to switch to without building (ait nix-b77Zn). It runs on wabb
 |---|---|---|
 | `UpdateRun` | `flake-bot-update`, daily 10:00 UTC | Rebuilds `flake-update` (a local branch) as `origin/dev` + one fresh `nix flake update` commit + the patches it carried, builds every target and pushes what built to celler. If every target built: a lock update alone fast-forwards `dev` on GitHub; with anything else on top, it opens or updates a pull request (see "Pull requests"). A failed run pushes nothing to GitHub |
 | `DevBuild` | `flake-bot-dev`, every 15 minutes | Builds `origin/dev`'s head if `manifest.json` does not cover it yet, pushes what built to celler and merges it into `manifest.json` |
-| `UpdaterRun` | `flake-bot-updaters`, daily 09:00 UTC | Runs every updater app (see "Updaters") on `origin/dev`, one commit each for what they changed, builds the targets those commits changed and pushes them to celler, and fast-forwards `dev`. A build failure pushes nothing. An updater that held something back still lands the rest; the run then fails with `HeldBack` |
+| `UpdaterRun` | `flake-bot-updaters`, daily 09:00 UTC | Runs every updater app (see "Updaters") on `origin/dev`, one commit each for what they changed, builds every target (anything the commits did not change is already built) and pushes what built to celler, and fast-forwards `dev`. A build failure pushes nothing. An updater that held something back still lands the rest; the run then fails with `HeldBack` |
 
 Targets are every `nixosConfiguration` (its toplevel) and every `checks.x86_64-linux`
 entry. Each is evaluated on its own; all that evaluate are built in one
-`nix build --keep-going`. Both workflows fail, with the failed targets in the error,
+`nix build --keep-going`. Every workflow fails, with the failed targets in the error,
 when any target fails; `DevBuild` still publishes the hosts that built.
 
 The worker runs one activity at a time, so builds never compete and the jobs'
 git steps never share the clone. Its state is in `/var/lib/flake-bot`: `repo` (the
-clone), `work/update`, `work/dev`, `work/updaters` and `work/updaters-base` (a worktree
-each), `logs` (one build log per commit, one log per updater run).
+clone), `work/update`, `work/dev` and `work/updaters` (a worktree each), `logs` (one build log per commit, one log per updater run).
 
 ## Carried patches
 

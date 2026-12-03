@@ -146,58 +146,9 @@ func (n *Nix) Targets(ctx context.Context, dir string) ([]Target, error) {
 // does not hide the others, then builds all that evaluated in one
 // `nix build --keep-going`. heartbeat is called as work progresses.
 func (n *Nix) Build(ctx context.Context, dir, rev string, heartbeat func(string)) (BuildResult, error) {
-	res, outs, err := n.evaluate(ctx, dir, rev)
-	if err != nil {
-		return res, err
-	}
-	heartbeat("evaluated")
-	return n.build(ctx, dir, res, outs, heartbeat)
-}
-
-// Evaluate evaluates every target in dir, without building: each result has
-// its DrvPath, or its Error.
-func (n *Nix) Evaluate(ctx context.Context, dir, rev string) (BuildResult, error) {
-	res, _, err := n.evaluate(ctx, dir, rev)
-	return res, err
-}
-
-// BuildChanged builds only the targets of dir whose derivation differs from
-// base's (an Evaluate of the commit before): new targets, changed ones, and
-// ones that evaluated in base but no longer do. The result holds just those;
-// none means the change touches no target.
-func (n *Nix) BuildChanged(ctx context.Context, dir, rev string, base BuildResult, heartbeat func(string)) (BuildResult, error) {
-	res, outs, err := n.evaluate(ctx, dir, rev)
-	if err != nil {
-		return res, err
-	}
-	heartbeat("evaluated")
-	before := map[Target]TargetResult{}
-	for _, t := range base.Targets {
-		before[Target{Kind: t.Kind, Name: t.Name}] = t
-	}
-	changed := BuildResult{Rev: rev}
-	var changedOuts []string
-	for i, t := range res.Targets {
-		b, ok := before[Target{Kind: t.Kind, Name: t.Name}]
-		same := ok && b.DrvPath == t.DrvPath && (t.DrvPath != "" || b.Error != "")
-		if same {
-			continue
-		}
-		changed.Targets = append(changed.Targets, t)
-		changedOuts = append(changedOuts, outs[i])
-	}
-	if len(changed.Targets) == 0 {
-		return changed, nil
-	}
-	return n.build(ctx, dir, changed, changedOuts, heartbeat)
-}
-
-// evaluate evaluates every target in dir; outs are their out paths ("" for
-// one that failed to evaluate).
-func (n *Nix) evaluate(ctx context.Context, dir, rev string) (BuildResult, []string, error) {
 	targets, err := n.Targets(ctx, dir)
 	if err != nil {
-		return BuildResult{}, nil, err
+		return BuildResult{}, err
 	}
 	res := BuildResult{Rev: rev, Targets: make([]TargetResult, len(targets))}
 	outs := make([]string, len(targets))
@@ -232,15 +183,10 @@ func (n *Nix) evaluate(ctx context.Context, dir, rev string) (BuildResult, []str
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
-		return res, nil, ctx.Err()
+		return res, ctx.Err()
 	}
-	return res, outs, nil
-}
+	heartbeat("evaluated")
 
-// build builds the targets of res that evaluated (outs are their out paths,
-// by index) in one `nix build --keep-going`, and marks each built or failed.
-func (n *Nix) build(ctx context.Context, dir string, res BuildResult, outs []string, heartbeat func(string)) (BuildResult, error) {
-	rev := res.Rev
 	var installables []string
 	for _, t := range res.Targets {
 		if t.DrvPath != "" {
