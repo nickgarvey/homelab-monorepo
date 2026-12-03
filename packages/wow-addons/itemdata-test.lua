@@ -1,0 +1,196 @@
+-- Unit test of AuctionatorNeutralHouse's ItemData.lua against a fake game
+-- client, for the flake check.
+--
+--   lua itemdata-test.lua <AuctionatorNeutralHouse/ItemData.lua>
+
+local path = arg[1]
+local failures = 0
+local function check(cond, what)
+  print((cond and "ok    " or "FAIL  ") .. what)
+  if not cond then failures = failures + 1 end
+end
+
+local frames, messages, clock, build
+local loaded, requested, neverLoads, replicate
+
+-- item id -> GetItemInfo values; class 4 = armor, 7 = trade goods.
+local ITEMS = {
+  [9756] = {name = "Nomad Trousers", quality = 2, ilvl = 14, req = 9, equip = "INVTYPE_LEGS", sell = 54, class = 4, subclass = 1, bind = 2},
+  [10331] = {name = "Scarlet Gauntlets", quality = 3, ilvl = 38, req = 33, equip = "INVTYPE_HAND", sell = 3403, class = 4, subclass = 3, bind = 2},
+  [2589] = {name = "Linen Cloth", quality = 1, ilvl = 5, req = 0, equip = "", sell = 13, class = 7, subclass = 5, bind = 0},
+  [99999] = {name = "Never Loads", quality = 1, ilvl = 1, req = 0, equip = "", sell = 1, class = 4, subclass = 1, bind = 0},
+}
+local SUFFIX = {[12719] = {name = "of the Whale", stats = {ITEM_MOD_STAMINA_SHORT = 3, ITEM_MOD_SPIRIT_SHORT = 3}}}
+
+local function LinkParts(link)
+  local id = tonumber(link:match("item:(%d+)"))
+  local bonus = tonumber(link:match("item:%d+::::::::%d*:%d*:[^:]*:[^:]*:1:(%d+)"))
+  return id, bonus
+end
+
+local function Reset()
+  frames, messages, clock, build = {}, {}, 100, "1.16.0.64000"
+  loaded, requested, neverLoads, replicate = {}, {}, {[99999] = true}, {}
+  function CreateFrame()
+    local f = {events = {}, scripts = {}}
+    function f:RegisterEvent(e) self.events[e] = true end
+    function f:SetScript(name, fn) self.scripts[name] = fn end
+    table.insert(frames, f)
+    return f
+  end
+  function GetTime() return clock end
+  time = os.time
+  function GetBuildInfo() return build:match("^(%d+%.%d+%.%d+)%.(%d+)$") end
+  function UnitLevel() return 30 end
+  C_Item = {
+    GetItemInfo = function(x)
+      local id, bonus = x, nil
+      if type(x) == "string" then id, bonus = LinkParts(x) end
+      local it = ITEMS[id]
+      if not it or not loaded[id] then return nil end
+      local name = it.name .. (bonus and SUFFIX[bonus] and (" " .. SUFFIX[bonus].name) or "")
+      local link = type(x) == "string" and x or ("item:" .. id)
+      return name, link, it.quality, it.ilvl, it.req, "", "", 1, it.equip, 0, it.sell, it.class, it.subclass, it.bind
+    end,
+    GetItemStats = function(link)
+      local _, bonus = LinkParts(link)
+      return bonus and SUFFIX[bonus] and SUFFIX[bonus].stats or {ITEM_MOD_STAMINA_SHORT = 1}
+    end,
+    RequestLoadItemDataByID = function(id)
+      requested[id] = (requested[id] or 0) + 1
+      if not neverLoads[id] then loaded[id] = true end
+    end,
+  }
+  C_TooltipInfo = {GetHyperlink = function(link)
+    local id, bonus = LinkParts(link)
+    return {lines = {
+      {leftText = ITEMS[id].name .. (bonus and (" " .. SUFFIX[bonus].name) or "")},
+      {leftText = "Legs", rightText = "Cloth"},
+      {leftText = ""},
+    }}
+  end}
+  C_AuctionHouse = {
+    GetNumReplicateItems = function() return #replicate end,
+    GetReplicateItemLink = function(i) return replicate[i + 1] end,
+    GetNumItemSearchResults = function() return 0 end,
+  }
+  Auctionator = {Constants = {IsForever = true}, Utilities = {Message = function(m) table.insert(messages, m) end}}
+end
+
+local function Fire(event, arg)
+  for _, f in ipairs(frames) do
+    if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, arg) end
+  end
+end
+
+-- Run every OnUpdate for n frames, advancing the clock by dt each.
+local function Frames(n, dt)
+  for _ = 1, n do
+    clock = clock + (dt or 0.02)
+    for _, f in ipairs(frames) do
+      if f.scripts.OnUpdate then f.scripts.OnUpdate(f, dt or 0.02) end
+    end
+  end
+end
+
+local function Idle()
+  for _, f in ipairs(frames) do
+    if f.scripts.OnUpdate then return false end
+  end
+  return true
+end
+
+-- 1. A request list: gear with and without a suffix, a non-gear item, and an
+-- item the server never loads.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
+AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 1, items = {{9756, 12719}, {10331, 0}, {2589, 0}, {99999, 0}, {9756, 12719}}}
+dofile(path)
+loaded[10331] = true -- already in the client's cache
+Fire("PLAYER_LOGIN")
+check(messages[1] and messages[1]:find("looking up 4 requested items", 1, true) ~= nil,
+  "login: 4 distinct requests queued: " .. tostring(messages[1]))
+Frames(600, 0.05)
+local store = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
+check(Idle(), "the worker stops when the queue is empty")
+check(store.build == "1.16.0.64000", "build recorded")
+local scarlet = store.items[10331]
+check(scarlet and scarlet.sell == 3403 and scarlet.req == 33 and scarlet.class == 4, "cached item recorded with its sell price")
+local v = store.variants["10331:"]
+check(v and v.name == "Scarlet Gauntlets" and v.stats.ITEM_MOD_STAMINA_SHORT == 1, "unsuffixed gear variant with stats")
+local whale = store.variants["9756:12719"]
+check(whale and whale.name == "Nomad Trousers of the Whale", "suffixed variant keyed item:bonus, with the suffixed name")
+check(whale and whale.stats.ITEM_MOD_SPIRIT_SHORT == 3, "suffix stats from GetItemStats")
+check(whale and whale.lines[1] == "Nomad Trousers of the Whale" and whale.lines[2] == "Legs\tCloth" and #whale.lines == 2,
+  "tooltip lines, left\\tright, blanks dropped")
+check(store.items[9756] and store.items[9756].name == "Nomad Trousers", "plain item keeps the unsuffixed name")
+check(requested[9756] and requested[9756] >= 1, "an uncached item was requested from the server")
+check(store.items[2589] and store.items[2589].sell == 13 and store.variants["2589:"] == nil, "non-gear: item only, no variant")
+check(store.failed["99999:"] == 6 and store.items[99999] == nil, "never-loading item marked failed after its tries")
+check(requested[99999] == 5, "it was requested 5 times: " .. tostring(requested[99999]))
+check(messages[#messages]:find("request list done; 3 items, 2 gear variants recorded, 1 failed", 1, true) ~= nil,
+  "done message: " .. tostring(messages[#messages]))
+
+-- 2. After a /reload, known and failed items are not looked up again.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = store
+dofile(path)
+Fire("PLAYER_LOGIN")
+check(#messages == 0 and Idle(), "nothing requested again after a reload")
+
+-- 3. A full scan: each distinct link once; a new suffix of a known item is new.
+replicate = {
+  "|cnIQ2:|Hitem:9756::::::::24:1490:::1:12719::::::|h[Nomad Trousers of the Whale]|h|r",
+  "|cnIQ2:|Hitem:9756::::::::24:1490:::1:12719::::::|h[Nomad Trousers of the Whale]|h|r",
+  "|cnIQ2:|Hitem:9756::::::::24:1490:::1:12720::::::|h[Nomad Trousers of the Owl]|h|r",
+  "|cnIQ3:|Hitem:10331::::::::1:1491::1::1:28:5247:::::|h[Scarlet Gauntlets]|h|r",
+}
+SUFFIX[12720] = {name = "of the Owl", stats = {ITEM_MOD_INTELLECT_SHORT = 3}}
+loaded[9756] = true
+Fire("REPLICATE_ITEM_LIST_UPDATE")
+Frames(20)
+check(store.variants["9756:12720"] and store.variants["9756:12720"].stats.ITEM_MOD_INTELLECT_SHORT == 3,
+  "full scan: new suffix recorded")
+check(store.variants["10331:"] ~= nil and store.variants["10331:1"] == nil,
+  "modifiers after the bonus count are not read as bonus ids")
+check(Idle(), "idle after the scan")
+
+-- 4. A new game build starts over.
+Reset()
+build = "1.16.1.65000"
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = store
+AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 2, items = {{2589, 0}}}
+dofile(path)
+loaded[2589] = true
+Fire("PLAYER_LOGIN")
+Frames(5)
+check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.build == "1.16.1.65000" and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[9756] == nil
+  and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[2589] ~= nil, "new build: data started over")
+
+-- 5. Throttle: at most 3 lookups a frame.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
+local many = {}
+for i = 1, 30 do
+  ITEMS[50000 + i] = {name = "Thing " .. i, quality = 1, ilvl = 1, req = 0, equip = "", sell = i, class = 7, subclass = 0, bind = 0}
+  loaded[50000 + i] = true
+  many[i] = {50000 + i, 0}
+end
+AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 3, items = many}
+dofile(path)
+for i = 1, 30 do loaded[50000 + i] = true end
+Fire("PLAYER_LOGIN")
+Frames(1)
+local n = 0
+for _ in pairs(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items) do n = n + 1 end
+check(n == 3, "3 lookups in the first frame, got " .. n)
+Frames(10)
+n = 0
+for _ in pairs(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items) do n = n + 1 end
+check(n == 30, "all 30 after 11 frames, got " .. n)
+
+if failures > 0 then
+  print(failures .. " failed")
+  os.exit(1)
+end
+print("all passed")

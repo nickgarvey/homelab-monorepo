@@ -20,6 +20,7 @@ let
       ./unit-test.lua
       ./deposit-test.lua
       ./buylist-test.lua
+      ./itemdata-test.lua
       ./s3-setup.sql
     ];
   };
@@ -44,6 +45,7 @@ in
       lua ${share}/deposit-test.lua ${share}/AuctionatorNeutralHouse/Deposits.lua $v
     done
     lua ${share}/buylist-test.lua ${share}/AuctionatorNeutralHouse/BuyList.lua
+    lua ${share}/itemdata-test.lua ${share}/AuctionatorNeutralHouse/ItemData.lua
     luac -p ${share}/AuctionatorNeutralHouse/*.lua ${share}/compat-test.lua
 
     # Two houses; 110 has an older and a newer commodities snapshot (only the
@@ -95,6 +97,23 @@ in
     test ! -e $TMPDIR/bl/BuyList.lua.new
     bl clear $TMPDIR/bl
     test ! -e $TMPDIR/bl
+
+    ir() { WOW_DIR=$TMPDIR/wow ${lib.getExe package} item-requests "$@"; }
+    printf '# id\tbonus\n9756\t12719\n9756\t12719\n10331\t0\n2589\n' > $TMPDIR/req.tsv
+    ir $TMPDIR/req.tsv --out $TMPDIR/ir | grep -q '(3 items)'
+    lua -e "
+      dofile('$TMPDIR/ir/ItemRequests.lua')
+      local r = AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS
+      assert(r.generated > 0 and #r.items == 3, 'three distinct items')
+      assert(r.items[1][1] == 9756 and r.items[1][2] == 12719 and r.items[3][1] == 2589 and r.items[3][2] == 0, 'fields')
+    "
+    test -f $TMPDIR/ir/AuctionatorNeutralHouse_ItemRequests.toc
+    ir status $TMPDIR/ir | grep -q '^3 items requested'
+    printf 'x\t1\n' > $TMPDIR/badreq.tsv
+    if ir $TMPDIR/badreq.tsv --out $TMPDIR/ir; then echo "bad item requests accepted"; exit 1; fi
+    test ! -e $TMPDIR/ir/ItemRequests.lua.new
+    ir clear $TMPDIR/ir
+    test ! -e $TMPDIR/ir
     touch $out
   '';
 }
