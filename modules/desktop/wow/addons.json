@@ -224,9 +224,13 @@
     "folders": [
       "Questie",
       "QuestieTrace"
-    ]
+    ],
+    "requiresQuestiedbContract": 4
   },
   "questiedb": {
+    "github": "Questie/QuestieDB",
+    "asset": "QuestieDB-{version}-all.zip",
+    "tag": "v1.1.6",
     "version": "1.1.6",
     "fileName": "QuestieDB-1.1.6-all.zip",
     "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.6/QuestieDB-1.1.6-all.zip",
@@ -236,6 +240,10 @@
     ],
     "folders": [
       "QuestieDB"
+    ],
+    "questiedbContract": [
+      1,
+      4
     ]
   }
 }

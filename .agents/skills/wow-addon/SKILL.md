@@ -1,6 +1,6 @@
 ---
 name: wow-addon
-description: Install, update or remove a World of Warcraft: Forever addon on talos — pin the release built for Forever in modules/desktop/wow/addons.json with wow-addon-pin, commit, and deploy talos so home-manager installs it. Use when asked to install, add, update or remove a WoW addon, to check for addon updates, or to list the installed ones.
+description: Install, update or remove a World of Warcraft: Forever addon on talos — pin the release built for Forever in modules/desktop/wow/addons.json with wow-addon-pin, commit, and deploy talos so home-manager installs it; flake-bot re-pins updates on dev daily. Use when asked to install, add, update or remove a WoW addon, to check for addon updates, or to list the installed ones.
 ---
 
 # WoW Forever addons on talos
@@ -36,23 +36,29 @@ tree's `addons.json`.
 | Command | Does |
 |---|---|
 | `list` | the pins: name, version, source, installed folders |
-| `outdated` | CurseForge pins with a newer Forever release (URL pins: check by hand) |
+| `outdated` | pins with a newer release (fixed-URL pins: check by hand) |
 | `set NAME PROJECT [FILE_ID]` | pin to that CurseForge file, or the newest release built for Forever (stops if there is none) |
-| `set-url NAME URL VERSION` | pin to a zip that isn't on CurseForge, e.g. a GitHub release asset |
+| `set-github NAME OWNER/REPO ASSET [TAG]` | pin to a GitHub release asset (`ASSET` with `{version}` for the tag minus its `v`), the latest release unless `TAG` |
+| `set-url NAME URL VERSION` | pin to a fixed zip URL (never updated automatically) |
 | `remove NAME` | drop the pin |
-| `--only F1,F2` (with `set`/`set-url`) | install only these of the zip's folders |
+| `update` | re-pin everything outdated; what flake-bot runs daily |
+| `hold NAME [REASON]`, `unhold NAME` | keep `outdated`/`update` off a pin (after a rollback), or let them back on |
+| `--only F1,F2` (with `set*`) | install only these of the zip's folders |
 
 `set` downloads the zip, checks its size against CurseForge, that every entry
 sits under a top-level folder with a `.toc`, and that no other pin installs
 the same folder. Re-pinning keeps the entry's installed folders and reports
 folders the new zip adds; if the new zip drops one, it stops and asks for
-`--only`.
+`--only`. It also refuses a version that fails a check: an Auctionator that fails
+our addon's compatibility check, or a pin that would leave Questie without a
+QuestieDB providing the contract its TOC names (`X-QuestieDB-Contract`;
+QuestieDB's range is in its `src/config.lua`). The build checks the contracts too.
 
 Zips that ship folders for other game flavors are pinned with `--only`: DBM's
 core zip (`DBM-Core,DBM-GUI,DBM-StatusBarTimers,DBM-VPVEM`) and its dungeons
 zip (`DBM-Party-Forever,DBM-Party-Vanilla`). QuestieDB is not on CurseForge:
-it is a GitHub release (`Questie/QuestieDB`, the `-all` zip) pinned with
-`set-url`.
+it is a GitHub release pinned with
+`set-github questiedb Questie/QuestieDB 'QuestieDB-{version}-all.zip'`.
 
 ## Finding the project ID
 
@@ -62,7 +68,18 @@ it is a GitHub release (`Questie/QuestieDB`, the `-all` zip) pinned with
   Project". Do not guess an ID; similar names are common (forks, "Classic"
   ports).
 
-## Install, update or remove
+## Updates arrive by themselves
+
+flake-bot's `UpdaterRun` (Temporal, wabbajack, daily 09:00 UTC) runs the
+`update-wow-addons` app (`modules/desktop/wow/outputs.nix`, i.e. `wow-addon-pin
+update`) on `dev`, builds talos with the new pins and fast-forwards `dev` with a
+"wow: update …" commit. The next talos deploy installs them. A version that
+failed a check is held back: the others still land, the run fails with
+`HeldBack` and the `FlakeBotUpdaterHeldBack` alert fires; its output in the
+Temporal UI says which and why. Run it now:
+`temporal schedule trigger --schedule-id flake-bot-updaters --namespace flake-bot`.
+
+## Install, pin by hand, or remove
 
 1. Fresh worktree off `dev`.
 2. `wow-addon-pin set …` (or `set-url`, or `remove`). Auctionator, and any

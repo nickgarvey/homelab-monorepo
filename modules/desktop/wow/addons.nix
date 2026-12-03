@@ -2,21 +2,33 @@
 #
 # Everything for WoW on this host lives in this directory:
 #   addons.nix      this module: the pinned addons and our addon
-#   addons.json     the lock: one entry per zip (CurseForge, or a URL for an
-#                   addon not on CurseForge), edited with `wow-addon-pin`
-#                   (./pin.bash, installed here)
+#   addons.json     the lock: one entry per zip (CurseForge, a GitHub release,
+#                   or a fixed URL), edited with `wow-addon-pin`
+#                   (./pin.nix, ./pin.bash; installed here)
+#   outputs.nix     the update-wow-addons app: flake-bot's UpdaterRun runs it
+#                   on dev daily and lands the re-pinned addons.json there
 #   addon-data.nix  the hourly timer that writes the collector-price data addon
 #
 # Each managed addon folder is a symlink into the Nix store. The data addons
 # written at runtime (AuctionatorNeutralHouse_Data and _BuyList) stay plain
 # folders, and the game's saved variables (WTF/) are never touched.
 #
-# To remove all of it: delete this directory and its import in
-# hosts/talos/configuration.nix, then deploy talos. home-manager removes the
-# addon links; the runtime data addons and WTF/ stay until deleted by hand.
-{ lib, pkgs, ... }:
+# To remove all of it: delete this directory, its import in
+# hosts/talos/configuration.nix and its outputs.nix line in flake.nix, then
+# deploy talos. home-manager removes the addon links; the runtime data addons
+# and WTF/ stay until deleted by hand.
+{ config, lib, pkgs, inputs, ... }:
 let
   lock = lib.importJSON ./addons.json;
+
+  # Questie refuses to start without a QuestieDB that provides the contract
+  # its TOC names; wow-addon-pin records both sides.
+  questiedbContracts = lib.filter (r: r != null) (map (e: e.questiedbContract or null) (lib.attrValues lock));
+  unmetContracts = lib.filterAttrs
+    (_: e: e ? requiresQuestiedbContract && !lib.any
+      (r: e.requiresQuestiedbContract >= lib.elemAt r 0 && e.requiresQuestiedbContract <= lib.elemAt r 1)
+      questiedbContracts)
+    lock;
 
   addonsDir = ".local/share/Steam/steamapps/compatdata/2762441279/pfx/drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns";
 
@@ -57,10 +69,10 @@ let
   managed = pinned ++ ours;
   folders = map (a: a.folder) managed;
 
-  wow-addon-pin = pkgs.writeShellApplication {
-    name = "wow-addon-pin";
-    runtimeInputs = with pkgs; [ coreutils curl gnugrep jq unzip util-linux git ];
-    text = builtins.readFile ./pin.bash;
+  wow-addon-pin = import ./pin.nix {
+    inherit pkgs;
+    nix = config.nix.package;
+    wow-addons = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.wow-addons;
   };
 in
 {
@@ -74,6 +86,12 @@ in
     {
       assertion = !lib.any (f: lib.elem f [ "AuctionatorNeutralHouse_Data" "AuctionatorNeutralHouse_BuyList" ]) folders;
       message = "modules/desktop/wow: AuctionatorNeutralHouse_Data and _BuyList are written at runtime and must not be managed";
+    }
+    {
+      assertion = unmetContracts == { };
+      message = "modules/desktop/wow/addons.json: no pinned QuestieDB provides the contract that "
+        + lib.concatStringsSep ", " (lib.mapAttrsToList (n: e: "${n} needs (${toString e.requiresQuestiedbContract})") unmetContracts)
+        + "; QuestieDB provides " + lib.concatMapStringsSep ", " (r: "${toString (lib.elemAt r 0)}-${toString (lib.elemAt r 1)}") questiedbContracts;
     }
   ];
 

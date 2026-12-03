@@ -1,6 +1,6 @@
 ---
 name: wow-addon-update
-description: Update Auctionator, or any WoW Forever addon that uses it (Journalator, CheapUpgrades, GearQuestForever, …), on talos without breaking our AuctionatorNeutralHouse addon — snapshot first, pin the new version and run the compatibility check against it, review the addons that use Auctionator with one subagent each, fix our addon if needed, deploy, and roll back on request. Use when asked to update Auctionator or "my addons", to check the neutral-house addon still works, or to roll back an addon update.
+description: Update Auctionator, or any WoW Forever addon that uses it (Journalator, CheapUpgrades, GearQuestForever, …), on talos without breaking our AuctionatorNeutralHouse addon — snapshot first, pin the new version and run the compatibility check against it, review the addons that use Auctionator with one subagent each, fix our addon if needed, deploy, and roll back on request. Use when flake-bot held back an Auctionator (FlakeBotUpdaterHeldBack, a HeldBack UpdaterRun), when asked to update Auctionator or "my addons" by hand, to review the dependents after an update landed, to check the neutral-house addon still works, or to roll back an addon update.
 ---
 
 # Updating Auctionator and the addons that use it
@@ -40,13 +40,18 @@ Tool: `nix run .#wow-addons -- <cmd>` (run from the repo; `packages/wow-addons/`
 
 Home-manager installs every addon, ours included, from the pins in
 `modules/desktop/wow/addons.json` (`wow-addon-pin`; see the `wow-addon`
-skill). Auctionator is CurseForge project 6124. An update is a new pin, a
-commit and a deploy of talos; a rollback is `git revert` of that commit and a
-deploy, plus `restore` for the saved variables.
+skill). Auctionator is CurseForge project 6124. flake-bot's `UpdaterRun`
+re-pins every addon on `dev` daily, Auctionator only when the compatibility
+check below passes against the AuctionatorNeutralHouse on `dev`; otherwise it
+holds Auctionator back (the run fails with `HeldBack`, the output in the
+Temporal UI shows the failing check). An update reaches the game as a commit
+on `dev` and a deploy of talos; a rollback is `git revert` of that commit, a
+`wow-addon-pin hold` so the next run doesn't pin it again, and a deploy, plus
+`restore` for the saved variables.
 
 ## Rules
 
-- Update only when the user asks.
+- Pin by hand only when the user asks; routine updates are flake-bot's.
 - **Fix only our addon.** Never edit Auctionator or a dependent. If the problem
   is in one of them, stop and give the user the options: keep the old pin,
   wait for an upstream fix, or work around it from our addon.
@@ -59,7 +64,11 @@ deploy, plus `restore` for the saved variables.
 
 1. **Snapshot**: `snapshot pre-<addon>-<version>`. Note the name for the user.
 2. **Pin** in a fresh worktree: `wow-addon-pin set <name> <project>` (or
-   `wow-addon-pin outdated` to see what is new). Build the new AddOns:
+   `wow-addon-pin outdated` to see what is new). For an Auctionator that
+   fails the check (held back), pin it there without the check to get its
+   files: `WOW_ADDONS_CHECK= wow-addon-pin set auctionator 6124`. After an
+   update flake-bot already landed, the worktree off `dev` has it; compare
+   with the snapshot instead of `$A`. Build the new AddOns:
    `nix build -o result-hm .#nixosConfigurations.talos.config.home-manager.users.ngarvey.home-files`,
    then, with `P=".local/share/Steam/steamapps/compatdata/2762441279/pfx/drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns"`,
    the installed addons are `A="$HOME/$P"` and the new ones `N="$PWD/result-hm/$P"`.
@@ -95,9 +104,12 @@ deploy, plus `restore` for the saved variables.
    - hover an item in the bags away from the AH: `Auction (Alliance)` and
      `Auction (Booty Bay)` with ages, each with a `collector` line beneath
      (price and minutes old), and no separate Auction Age line.
-7. **Keep or roll back**. On "roll back": `git revert` the update's commit on
-   `dev` and deploy talos, then, with WoW closed, `restore <snapshot>` to put
-   the saved variables back.
+7. **Keep or roll back**. On "roll back": in a worktree, `git revert` the
+   update's commit (flake-bot's "wow: update …" or yours) and
+   `wow-addon-pin hold <name> "<why>"` so the next `UpdaterRun` leaves it, commit,
+   ff-merge onto `dev` and deploy talos; then, with WoW closed,
+   `restore <snapshot>` to put the saved variables back. `unhold <name>` once
+   the user wants updates again.
 
 ## Brief for each dependent-addon subagent
 
