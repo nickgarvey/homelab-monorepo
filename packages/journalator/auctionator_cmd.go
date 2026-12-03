@@ -33,13 +33,15 @@ Flags:
   --realm NAME      only this realm, such as "PvP Alliance", or "PvP
                     Neutral" with our AuctionatorNeutralHouse addon (any case)
   --items LIST      only these items: comma-separated item ids (every key
-                    of the item) or full keys such as "gr:15520:of Nature
-                    Protection" (prices, dump, posts, vendor)
+                    of the item) or full keys such as "gr:15520:28"
+                    (prices, dump, posts, vendor)
   --day DAY         prices: latest (default: each item's newest day), today,
                     a scan day number or a date (2026-11-29)
 
-Item keys are the id ("10560"), "gr:<id>:<suffix>" for gear with a random
-suffix, "g:<id>:<item level>" and "p:<species>" for battle pets. Scan day N
+Item keys are the id ("10560"), "gr:<id>:<n>" for gear with a random suffix
+(n indexes Auctionator's suffix list; the output gives the suffix name, and
+realms saved before Auctionator 358 have "gr:<id>:<suffix name>"),
+"g:<id>:<item level>" and "p:<species>" for battle pets. Scan day N
 is the date 2020-01-01 + N days in the game client's time zone. Prices are
 copper per unit; low and high are the lowest and highest of the minimum
 prices that day's scans saw, not the range of all listings.

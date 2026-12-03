@@ -17,10 +17,14 @@ import (
 // (AUCTIONATOR_VENDOR_PRICE_CACHE).
 //
 // The price database maps "<realm> <faction>" to a realm table. Auctionator
-// keeps the realm the character is on as a plain Lua table and writes every
-// other realm as one CBOR string; the game's C_EncodingUtil.SerializeCBOR
-// writes the current realm the same way at logout. A realm table maps item
-// keys (see ParseItemKey) to records:
+// keeps the realm the character is on as a plain Lua table while the game
+// runs. From version 358, at logout it writes every realm with the game's
+// C_EncodingUtil.SerializeCBOR as "parts": a table of CBOR maps of up to
+// 10,000 keys each, with serialized = true (PartsSerialize in
+// Source/Variables/Main.lua). A part may also be a nested parts table or a
+// plain Lua table of item keys. Earlier
+// versions wrote a realm as one CBOR string. A realm table maps item keys
+// (see ParseItemKey) to records:
 //
 //	m  the minimum buyout per unit at the last scan that saw the item
 //	h  {[day] = the highest of that day's scan minimums}
@@ -29,7 +33,8 @@ import (
 //
 // An item record can also be a CBOR string of its own (an older format that
 // Auctionator decodes on load), and the realm table may carry a "version"
-// number. Days are scan days (see scanDayEpoch).
+// number and "suffixes" = true (its suffix keys hold indices, see
+// ParseItemKey). Days are scan days (see scanDayEpoch).
 
 // scanDayEpoch is Auctionator.Constants.SCAN_DAY_0: Lua's
 // time({year=2020, month=1, day=1, hour=0}), midnight on 2020-01-01 in the
@@ -60,15 +65,19 @@ func dayOfDate(date time.Time) int64 {
 // (Auctionator.Utilities.DBKeyFromLink):
 //
 //	"10560"                          an item id
-//	"gr:15520:of Nature Protection"  gear with a random suffix: id and suffix name
+//	"gr:15520:28"                    gear with a random suffix: id and the
+//	                                 suffix's index in suffixLabels
+//	"gr:15520:of Nature Protection"  the same before Auctionator 358: id and
+//	                                 suffix name
 //	"g:12345:200"                    gear at an item level: id and level
 //	"p:39"                           a battle pet: its species id
 type ItemKey struct {
-	Key        string
-	ItemID     int64 // 0 for pets and unknown keys
-	Suffix     string
-	ItemLevel  int64
-	PetSpecies int64
+	Key         string
+	ItemID      int64  // 0 for pets and unknown keys
+	Suffix      string // the suffix name; "#<index>" for an unknown index
+	SuffixIndex int64  // the index in suffixLabels; 0 when the key has a name
+	ItemLevel   int64
+	PetSpecies  int64
 }
 
 var (
@@ -87,6 +96,13 @@ func ParseItemKey(k string) ItemKey {
 	case suffixKeyRe.MatchString(k):
 		m := suffixKeyRe.FindStringSubmatch(k)
 		out.ItemID, out.Suffix = atoi(m[1]), m[2]
+		if idKeyRe.MatchString(m[2]) {
+			out.SuffixIndex = atoi(m[2])
+			out.Suffix = "#" + m[2]
+			if i := out.SuffixIndex; i >= 1 && i <= int64(len(suffixLabels)) {
+				out.Suffix = suffixLabels[i-1]
+			}
+		}
 	case levelKeyRe.MatchString(k):
 		m := levelKeyRe.FindStringSubmatch(k)
 		out.ItemID, out.ItemLevel = atoi(m[1]), atoi(m[2])
@@ -208,6 +224,13 @@ func decodeRealm(name string, v Value) (Realm, error) {
 	if !ok {
 		return r, fmt.Errorf("is a %T, not a table", v)
 	}
+	if b, _ := t.Get("serialized").(bool); b {
+		r.Serialized = true
+		var err error
+		if t, err = decodeParts(t); err != nil {
+			return r, err
+		}
+	}
 	for _, k := range t.SortedKeys() {
 		key, ok := k.(string)
 		if !ok {
@@ -231,6 +254,53 @@ func decodeRealm(name string, v Value) (Realm, error) {
 		r.Items = append(r.Items, p)
 	}
 	return r, nil
+}
+
+// decodeParts merges a parts table (see AuctionatorFile) into one realm
+// table, as Auctionator's DeserializeParts does: parts 1, 2, ... in order,
+// each a CBOR string, a nested parts table or a plain realm table, later keys
+// replacing earlier.
+func decodeParts(parts *Table) (*Table, error) {
+	out := NewTable()
+	for i := int64(1); ; i++ {
+		var part *Table
+		switch p := parts.Get(i).(type) {
+		case nil:
+			return out, nil
+		case string:
+			d, err := decodeCBOR([]byte(p))
+			if err != nil {
+				return nil, fmt.Errorf("part %d: %w", i, err)
+			}
+			if part, _ = d.(*Table); part == nil {
+				return nil, fmt.Errorf("part %d is a %T, not a table", i, d)
+			}
+			if b, _ := part.Get("serialized").(bool); b {
+				if part, err = decodeParts(part); err != nil {
+					return nil, fmt.Errorf("part %d: %w", i, err)
+				}
+			}
+		case *Table:
+			// A nested parts table, or (as DeserializeParts tests it) any
+			// table when part 1 is a string; otherwise the realm's keys as
+			// they are.
+			part = p
+			_, firstIsString := parts.Get(int64(1)).(string)
+			if b, _ := p.Get("serialized").(bool); b || firstIsString {
+				var err error
+				if part, err = decodeParts(p); err != nil {
+					return nil, fmt.Errorf("part %d: %w", i, err)
+				}
+			}
+		default:
+			return nil, fmt.Errorf("part %d is a %T", i, p)
+		}
+		for _, k := range part.Keys() {
+			if err := out.Set(k, part.Get(k)); err != nil {
+				return nil, fmt.Errorf("part %d: %w", i, err)
+			}
+		}
+	}
 }
 
 // dayMap reads {[day] = number}; days are strings or numbers.
@@ -312,16 +382,17 @@ func parseDaySpec(s string, now time.Time) (daySpec, error) {
 }
 
 type keyJSON struct {
-	Realm      string `json:"realm,omitempty"`
-	Key        string `json:"key"`
-	ItemID     int64  `json:"item_id,omitempty"`
-	Suffix     string `json:"suffix,omitempty"`
-	ItemLevel  int64  `json:"item_level,omitempty"`
-	PetSpecies int64  `json:"pet_species,omitempty"`
+	Realm       string `json:"realm,omitempty"`
+	Key         string `json:"key"`
+	ItemID      int64  `json:"item_id,omitempty"`
+	Suffix      string `json:"suffix,omitempty"`
+	SuffixIndex int64  `json:"suffix_index,omitempty"`
+	ItemLevel   int64  `json:"item_level,omitempty"`
+	PetSpecies  int64  `json:"pet_species,omitempty"`
 }
 
 func newKeyJSON(realm string, k ItemKey) keyJSON {
-	return keyJSON{realm, k.Key, k.ItemID, k.Suffix, k.ItemLevel, k.PetSpecies}
+	return keyJSON{realm, k.Key, k.ItemID, k.Suffix, k.SuffixIndex, k.ItemLevel, k.PetSpecies}
 }
 
 type dayJSON struct {

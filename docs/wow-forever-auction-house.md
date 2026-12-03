@@ -143,8 +143,11 @@ What a scan is:
 - Scan day N is the date 2020-01-01 + N days in the game client's time zone.
   Auctionator fixes the day when it loads, so a scan made after midnight
   without a /reload is filed under the day before.
-- Gear with a random suffix is kept under `gr:<id>:<suffix>` as well as under
-  the plain item id; `--items <id>` matches both.
+- Gear with a random suffix is kept under `gr:<id>:<n>` as well as under
+  the plain item id; `--items <id>` matches both. n is an index into
+  Auctionator's suffix list (`Data_Forever/Suffixes.lua`); the output gives
+  the suffix name too. Realms saved before Auctionator 358 use
+  `gr:<id>:<suffix name>`.
 
 The two complement each other. A fresh scan is the price to buy at right
 now, on the house the user is at, so use it for buy-side prices just before

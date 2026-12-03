@@ -118,8 +118,8 @@ func aucRun(t *testing.T, args ...string) []map[string]any {
 
 func TestAuctionatorPrices(t *testing.T) {
 	lines := aucRun(t, "prices", "--items", "10560,15520,2589", aucFixture)
-	if len(lines) != 3 {
-		t.Fatalf("%d lines, want 3: %v", len(lines), lines)
+	if len(lines) != 6 {
+		t.Fatalf("%d lines, want 6: %v", len(lines), lines)
 	}
 	want := []map[string]any{
 		{"realm": "Test Alliance", "key": "10560", "item_id": 10560.0, "last_min": 2394.0,
@@ -133,6 +133,19 @@ func TestAuctionatorPrices(t *testing.T) {
 		{"realm": "Test Horde", "key": "2589", "item_id": 2589.0, "last_min": 500.0, "last_min_text": "5s 00c",
 			"last_seen_day": 2524.0, "last_seen_date": "2026-11-29", "day": 2524.0, "date": "2026-11-29",
 			"available": 20.0, "low": 500.0, "low_text": "5s 00c", "high": 600.0, "high_text": "6s 00c"},
+		// A realm in Auctionator 358's parts format, with a suffix index.
+		{"realm": "Test Parts", "key": "10560", "item_id": 10560.0, "last_min": 2500.0,
+			"last_min_text": "25s 00c", "last_seen_day": 2526.0, "last_seen_date": "2026-12-01",
+			"day": 2526.0, "date": "2026-12-01", "available": 5.0, "low": 2500.0, "low_text": "25s 00c",
+			"high": 2500.0, "high_text": "25s 00c"},
+		{"realm": "Test Parts", "key": "2589", "item_id": 2589.0, "last_min": 480.0,
+			"last_min_text": "4s 80c", "last_seen_day": 2526.0, "last_seen_date": "2026-12-01",
+			"day": 2526.0, "date": "2026-12-01", "available": 11.0, "low": 480.0, "low_text": "4s 80c",
+			"high": 480.0, "high_text": "4s 80c"},
+		{"realm": "Test Parts", "key": "gr:15520:28", "item_id": 15520.0, "suffix": "of Nature Protection",
+			"suffix_index": 28.0, "last_min": 4100.0, "last_min_text": "41s 00c", "last_seen_day": 2526.0,
+			"last_seen_date": "2026-12-01", "day": 2526.0, "date": "2026-12-01", "available": 1.0,
+			"low": 4100.0, "low_text": "41s 00c", "high": 4100.0, "high_text": "41s 00c"},
 	}
 	for i := range want {
 		if !reflect.DeepEqual(lines[i], want[i]) {
@@ -158,7 +171,7 @@ func TestAuctionatorPrices(t *testing.T) {
 }
 
 func TestAuctionatorHistory(t *testing.T) {
-	lines := aucRun(t, "history", "10560", aucFixture)
+	lines := aucRun(t, "history", "--realm", "Test Alliance", "10560", aucFixture)
 	if len(lines) != 2 || lines[0]["day"] != 2524.0 || lines[1]["day"] != 2522.0 ||
 		lines[1]["low"] != 2765.0 || lines[1]["date"] != "2026-11-27" {
 		t.Errorf("history: %v", lines)
@@ -179,6 +192,8 @@ func TestAuctionatorScanInfo(t *testing.T) {
 		"db version 8",
 		"Test Alliance                  7  2524 (2026-11-29)    6",
 		"Test Horde                     2  2524 (2026-11-29)    2",
+		"Test Parts                     5  2526 (2026-12-01)    3",
+		"Test Plain Parts               1  2524 (2026-11-29)    1",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("scan-info lacks %q:\n%s", want, out.String())
@@ -209,6 +224,9 @@ func TestParseItemKey(t *testing.T) {
 	cases := map[string]ItemKey{
 		"10560":                         {Key: "10560", ItemID: 10560},
 		"gr:15520:of Nature Protection": {Key: "gr:15520:of Nature Protection", ItemID: 15520, Suffix: "of Nature Protection"},
+		"gr:15520:28":                   {Key: "gr:15520:28", ItemID: 15520, Suffix: "of Nature Protection", SuffixIndex: 28},
+		"gr:4562:14":                    {Key: "gr:4562:14", ItemID: 4562, Suffix: "of Intellect", SuffixIndex: 14},
+		"gr:4562:99":                    {Key: "gr:4562:99", ItemID: 4562, Suffix: "#99", SuffixIndex: 99},
 		"g:12345:200":                   {Key: "g:12345:200", ItemID: 12345, ItemLevel: 200},
 		"p:39":                          {Key: "p:39", PetSpecies: 39},
 		"version":                       {Key: "version"},

@@ -145,6 +145,29 @@ local alliance = map({
   bytes("version"), uint(2),
 })
 
+-- A realm as Auctionator 358 writes it at logout (PartsSerialize): a table of
+-- CBOR maps of up to 10,000 keys each, plus serialized = true. Forever
+-- suffix keys hold an index into Auctionator.Utilities.SuffixLabels
+-- (28 = "of Nature Protection", 1 and 14 are both "of Intellect"), and the
+-- realm carries suffixes = true. The third part is a nested parts table,
+-- which DeserializeParts also accepts.
+local parts = {
+  map({
+    bytes("10560"), rec(uint(2500), { { "2526", uint(5) } }, { { "2526", uint(2500) } }, nil),
+    bytes("gr:15520:28"), rec(uint(4100), { { "2526", uint(1) } }, { { "2526", uint(4100) } }, nil),
+    bytes("suffixes"), "\245",
+  }),
+  map({
+    bytes("gr:4562:14"), rec(uint(900), { { "2525", uint(2) } }, { { "2525", uint(950) } },
+      { { "2525", uint(900) } }),
+    bytes("gr:4562:99"), rec(uint(10), { { "2525", uint(1) } }, { { "2525", uint(10) } }, nil),
+    bytes("version"), uint(2),
+  }),
+}
+local nested = map({
+  bytes("2589"), rec(uint(480), { { "2526", uint(11) } }, { { "2526", uint(480) } }, nil),
+})
+
 -- A Lua string literal with WoW's escapes, and a few others.
 local function quote(s)
   local nl = 0
@@ -174,7 +197,20 @@ local sv = table.concat({
   "[\"2589\"] = {\n[\"m\"] = 500,\n[\"h\"] = {\n[\"2524\"] = 600,\n[\"2523\"] = 550,\n},\n",
   "[\"l\"] = {\n[\"2524\"] = 500,\n},\n[\"a\"] = {\n[\"2524\"] = 20,\n},\n},\n",
   "[\"4306\"] = ", quote(horde_item), ",\n",
-  "},\r\n}\r\n",
+  "},\r\n",
+  "[\"Test Parts\"] = {\n",
+  quote(parts[1]), ", -- [1]\n",
+  quote(parts[2]), ", -- [2]\n",
+  "{\n", quote(nested), ", -- [1]\n[\"serialized\"] = true,\n}, -- [3]\n",
+  "[\"serialized\"] = true,\n",
+  "},\r\n",
+  -- Parts whose one part is a plain table, as a realm Auctionator has not
+  -- re-serialized can be saved.
+  "[\"Test Plain Parts\"] = {\n{\n",
+  "[\"gr:15502:of the Monkey\"] = {\n[\"m\"] = 7000,\n[\"h\"] = {\n[\"2524\"] = 7000,\n},\n",
+  "[\"l\"] = {\n},\n[\"a\"] = {\n[\"2524\"] = 1,\n},\n},\n",
+  "}, -- [1]\n[\"serialized\"] = true,\n},\r\n",
+  "}\r\n",
   "AUCTIONATOR_POSTING_HISTORY = {\n[\"__dbversion\"] = 1,\n",
   "[\"10560\"] = {\n{\n[\"price\"] = 2500,\n[\"quantity\"] = 4,\n[\"time\"] = ", T, ",\n}, -- [1]\n",
   "{\n[\"price\"] = 2400,\n[\"bidPrice\"] = 2000,\n[\"quantity\"] = 2,\n[\"time\"] = ", T + 100, ",\n}, -- [2]\n},\n",
@@ -192,7 +228,25 @@ assert(AUCTIONATOR_PRICE_DATABASE["Test Alliance"] == alliance, "string literal 
 local lines = {}
 for realm, blob in pairs(AUCTIONATOR_PRICE_DATABASE) do
   if realm ~= "__dbversion" then
-    local db = type(blob) == "string" and CBOR:Deserialize(blob) or blob
+    -- Auctionator's DeserializeParts.
+    local function deserializeParts(raw)
+      local result, i = {}, 1
+      while raw[i] do
+        local data
+        if type(raw[i]) == "table" and (raw[i].serialized or type(raw[1]) == "string") then
+          data = deserializeParts(raw[i])
+        elseif type(raw[i]) == "table" then
+          data = raw[i]
+        else
+          data = CBOR:Deserialize(raw[i])
+        end
+        for k, v in pairs(data) do result[k] = v end
+        i = i + 1
+      end
+      return result
+    end
+    local db = type(blob) == "string" and CBOR:Deserialize(blob)
+      or blob.serialized and deserializeParts(blob) or blob
     for k, v in pairs(db) do
       if type(v) == "string" then v = CBOR:Deserialize(v) end
       if type(v) == "table" then

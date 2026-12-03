@@ -254,16 +254,11 @@ experiment log; ait epic nix-iBNDf).
    to the doc's experiment log with the prediction. When the user next
    checks, read Journalator for the outcome and fill it in.
 
-Auctionator 358 stores its price database as CBOR parts
-(`AUCTIONATOR_PRICE_DATABASE[realm]` is a list of CBOR strings with
-`serialized = true`), and Forever suffix keys are
+Forever suffix keys in Auctionator's price database are
 `gr:<item>:<index into Auctionator.Utilities.SuffixLabels>`
 (`Data_Forever/Suffixes.lua` in the Auctionator addon, which also maps bonus
-ids to indices: of the Eagle 5, of the Tiger 12, of the Monkey 51). Until
-`journalator auctionator` reads that format (nix-iBNDf.1), load the file
-with lua5.1 and decode the parts with Python's cbor2; keys and values are
-byte strings, `m` is the last scan's minimum and `a`/`l`/`h` are per scan
-day.
+ids to indices: of the Eagle 5, of the Tiger 12, of the Monkey 51).
+`journalator auctionator` prints the suffix name and index for each.
 
 Edges our tools give the user over other players. Look for these:
 - **Restock gaps.** Hourly snapshots show items that sell out and stay
