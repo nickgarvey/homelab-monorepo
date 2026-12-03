@@ -10,8 +10,10 @@ let
   };
 
   # flake-bot's updater contract: run in the repo, edit files, print the
-  # commit subject then its body, exit 0 (done), 1 (done, something held
-  # back) or anything else (failed).
+  # commit subject then its body, exit 0 (done), 1 (done, but something needs
+  # a person: an addon failing to update for a week) or anything else
+  # (failed). The subject names what changed in the lock: updates, addons
+  # that started failing, addons that recovered.
   update = pkgs.writeShellApplication {
     name = "update-wow-addons";
     runtimeInputs = [ wow-addon-pin pkgs.coreutils pkgs.gnused ];
@@ -20,9 +22,16 @@ let
       trap 'rm -f "$log"' EXIT
       rc=0
       wow-addon-pin update >"$log" || rc=$?
-      updated=$(sed -n 's/^updated \([^:]*\): .* -> \(.*\)$/\1 \2/p' "$log" | paste -sd, | sed 's/,/, /g')
-      if [[ -n "$updated" ]]; then
-        echo "wow: update $updated"
+      list() { paste -sd, | sed 's/,/, /g'; }
+      parts=()
+      updated=$(sed -n 's/^updated \([^:]*\): .* -> \(.*\)$/\1 \2/p' "$log" | list)
+      failing=$(sed -n 's/^failing \([^ ]*\) since .*/\1/p' "$log" | list)
+      recovered=$(sed -n 's/^recovered \([^ ]*\) .*/\1/p' "$log" | list)
+      [[ -z "$updated" ]] || parts+=("update $updated")
+      [[ -z "$failing" ]] || parts+=("$failing failing")
+      [[ -z "$recovered" ]] || parts+=("$recovered recovered")
+      if (( ''${#parts[@]} )); then
+        (IFS=';'; echo "wow: ''${parts[*]}" | sed 's/;/; /g')
       else
         echo "wow: no addon updates"
       fi

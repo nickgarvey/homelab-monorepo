@@ -12,7 +12,7 @@ systems for hosts to switch to without building (ait nix-b77Zn). It runs on wabb
 |---|---|---|
 | `UpdateRun` | `flake-bot-update`, daily 10:00 UTC | Rebuilds `flake-update` (a local branch) as `origin/dev` + one fresh `nix flake update` commit + the patches it carried, builds every target and pushes what built to celler. If every target built: a lock update alone fast-forwards `dev` on GitHub; with anything else on top, it opens or updates a pull request (see "Pull requests"). A failed run pushes nothing to GitHub |
 | `DevBuild` | `flake-bot-dev`, every 15 minutes | Builds `origin/dev`'s head if `manifest.json` does not cover it yet, pushes what built to celler and merges it into `manifest.json` |
-| `UpdaterRun` | `flake-bot-updaters`, daily 09:00 UTC | Runs every updater app (see "Updaters") on `origin/dev`, one commit each for what they changed, builds every target (anything the commits did not change is already built) and pushes what built to celler, and fast-forwards `dev`. A build failure pushes nothing. An updater that held something back still lands the rest; the run then fails with `HeldBack` |
+| `UpdaterRun` | `flake-bot-updaters`, daily 09:00 UTC | Runs every updater app (see "Updaters") on `origin/dev`, one commit each for what they changed, builds every target (anything the commits did not change is already built) and pushes what built to celler, and fast-forwards `dev`. A build failure pushes nothing. An updater that says something is stuck (exit 1) still lands its changes; the run then fails with `UpdaterStuck` |
 
 Targets are every `nixosConfiguration` (its toplevel) and every `checks.x86_64-linux`
 entry. Each is evaluated on its own; all that evaluate are built in one
@@ -132,9 +132,11 @@ contract:
 - It edits files in the repo (its working directory is the repo's top).
 - Its stdout is the commit message: the subject on the first line, then the body. The
   bot commits in the repo's shape with the trailer `Flake-Bot: updater`.
-- Exit 0: done. Exit 1: done, but it held something back (a new version that failed a
-  check); its changes are committed and the run fails with `HeldBack` after landing.
-  Anything else: failed; its changes are dropped.
+- Exit 0: done, even if some of what it updates failed today: it keeps its own record
+  of failures and decides when one needs a person. Exit 1: done, but something has
+  been stuck that long (`update-wow-addons`: an addon failing to update for 7 days); its
+  changes are committed and the run fails with `UpdaterStuck` after landing. Anything
+  else: failed; its changes are dropped and the run errors.
 
 To add one, define the app in the flake; the next run picks it up. Today:
 `update-wow-addons` (modules/desktop/wow/outputs.nix), which re-pins the WoW Forever
@@ -190,7 +192,7 @@ workflow, so a restarted worker exports them again at once:
 |---|---|
 | `homelab_flake_bot_last_success_timestamp_seconds{workflow}` | close time of the newest successful run |
 | `homelab_flake_bot_last_run_timestamp_seconds{workflow}` | close time of the newest closed run |
-| `homelab_flake_bot_last_run_failed{workflow,reason}` | 1 if that run failed; `reason` is its error type (`BuildFailed`, `PatchConflict`, `FixFailed`, `FixerBudget`, `HeldBack`, `DevMoved`) or status (`Failed`, `TimedOut`, `Terminated`, ...) |
+| `homelab_flake_bot_last_run_failed{workflow,reason}` | 1 if that run failed; `reason` is its error type (`BuildFailed`, `PatchConflict`, `FixFailed`, `FixerBudget`, `UpdaterStuck`, `DevMoved`) or status (`Failed`, `TimedOut`, `Terminated`, ...) |
 | `homelab_flake_bot_last_run_failed_targets{workflow}` | targets that run could not build |
 
 The alerts are in `k8s/manifests/prometheus/rules/flake-bot.yaml` and email once a day
@@ -198,8 +200,8 @@ while they last. They are about the bot failing to run, not about what it found:
 
 | Alert | When |
 |---|---|
-| `FlakeBotRunErrored` | the newest run of any workflow failed for a reason of the bot's own (a step that kept failing, a timeout); not `BuildFailed`, `PatchConflict`, `FixFailed`, `HeldBack`, `FixerBudget`, or a run someone stopped |
-| `FlakeBotUpdaterHeldBack` | the newest `UpdaterRun` held a new version back (severity info) |
+| `FlakeBotRunErrored` | the newest run of any workflow failed for a reason of the bot's own (a step that kept failing, a timeout); not `BuildFailed`, `PatchConflict`, `FixFailed`, `UpdaterStuck`, `FixerBudget`, or a run someone stopped |
+| `FlakeBotUpdaterStuck` | the newest `UpdaterRun` failed with `UpdaterStuck`: an updater says something has been stuck long enough to need a person |
 | `FlakeBotFixerBudget` | litellm refused the fixer for its budget |
 | `FlakeBotUpdateStale` | no successful `UpdateRun` for 3 days; this is also how an update that does not build even after the fixer shows |
 | `FlakeBotDevBuildStale` | no successful `DevBuild` for 12 hours |

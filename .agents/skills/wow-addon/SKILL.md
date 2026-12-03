@@ -72,11 +72,14 @@ it is a GitHub release pinned with
 
 flake-bot's `UpdaterRun` (Temporal, wabbajack, daily 09:00 UTC) runs the
 `update-wow-addons` app (`modules/desktop/wow/outputs.nix`, i.e. `wow-addon-pin
-update`) on `dev`, builds talos with the new pins and fast-forwards `dev` with a
-"wow: update …" commit. The next talos deploy installs them. A version that
-failed a check is held back: the others still land, the run fails with
-`HeldBack` and the `FlakeBotUpdaterHeldBack` alert fires; its output in the
-Temporal UI says which and why. Run it now:
+update`) on `dev`, builds every host with the new pins and fast-forwards `dev` with a
+"wow: update …" commit. The next talos deploy installs them. An addon that
+fails to update (a refused check, or CurseForge/GitHub not answering) stays
+where it is while the others land; the lock records `failingSince` (shown by
+`wow-addon-pin list`) until it updates. Nothing alerts until one has failed for
+7 days straight: then the run fails with `UpdaterStuck` and the
+`FlakeBotUpdaterStuck` alert fires; its output in the Temporal UI says which
+and why. Run it now:
 `temporal schedule trigger --schedule-id flake-bot-updaters --namespace flake-bot`.
 
 ## Install, pin by hand, or remove

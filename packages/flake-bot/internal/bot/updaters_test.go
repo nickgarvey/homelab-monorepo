@@ -60,16 +60,16 @@ func TestUpdaterRunBuildFailureLandsNothing(t *testing.T) {
 	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)
 }
 
-func TestUpdaterRunHeldBackLandsThenFails(t *testing.T) {
+func TestUpdaterRunStuckLandsThenFails(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdaters, mock.Anything).Return(UpdatersPrep{Base: "base", Apps: []string{"update-a"}}, nil)
-	env.OnActivity(a.RunUpdater, mock.Anything, mock.Anything).Return(UpdaterResult{App: "update-a", Commit: "c1", HeldBack: true}, nil)
+	env.OnActivity(a.RunUpdater, mock.Anything, mock.Anything).Return(UpdaterResult{App: "update-a", Commit: "c1", Stuck: true}, nil)
 	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(okBuild("c1"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(a.Land, mock.Anything, LandRequest{Base: "base", Head: "c1"}).Return(LandResult{Landed: true}, nil)
 	env.ExecuteWorkflow(UpdaterRun)
 	err := env.GetWorkflowError()
-	require.Equal(t, ErrTypeHeldBack, appErrType(t, err))
+	require.Equal(t, ErrTypeStuck, appErrType(t, err))
 	require.Contains(t, err.Error(), "update-a")
 	env.AssertCalled(t, "Land", mock.Anything, LandRequest{Base: "base", Head: "c1"})
 }
@@ -102,7 +102,7 @@ func (e exitStatus) ExitCode() int { return int(e) }
 
 // TestRunUpdater runs the real git against a local "GitHub" with a fake nix:
 // the updaters are listed, an updater's edits become a commit in the repo's
-// shape, exit 1 still commits but reports held back, and any other failure
+// shape, exit 1 still commits but reports stuck, and any other failure
 // commits nothing and is cleaned up before the next run.
 func TestRunUpdater(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
@@ -150,7 +150,7 @@ func TestRunUpdater(t *testing.T) {
 
 	res, err := acts.RunUpdater(ctx, UpdaterRequest{App: "update-pins", Rev: prep.Base})
 	require.NoError(t, err)
-	require.False(t, res.HeldBack)
+	require.False(t, res.Stuck)
 	require.NotEmpty(t, res.Commit)
 	wt := g.Worktree(UpdaterWorktree)
 	require.Equal(t, "pins: update to v2", gitT(t, wt, "log", "-1", "--format=%s"))
@@ -162,11 +162,11 @@ func TestRunUpdater(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, same.Commit)
 
-	// Exit 1: committed, held back.
+	// Exit 1: committed, stuck.
 	next, code = "v3\n", 1
 	held, err := acts.RunUpdater(ctx, UpdaterRequest{App: "update-pins", Rev: res.Commit})
 	require.NoError(t, err)
-	require.True(t, held.HeldBack)
+	require.True(t, held.Stuck)
 	require.NotEmpty(t, held.Commit)
 
 	// Exit 2: an error, the edit not committed; the next run starts clean.

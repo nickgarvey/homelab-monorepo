@@ -22,9 +22,11 @@ import (
 //
 //   - it runs with the repo's top as its working directory and edits files;
 //   - it prints the commit subject on its first line, then the body;
-//   - it exits 0 (done), 1 (done, but held something back, e.g. a new
-//     version that fails a check) or anything else (failed: nothing of its
-//     changes is kept).
+//   - it exits 0 (done), 1 (done, but something has been stuck long enough
+//     to need a person, e.g. a pin that failed to update for a week; the
+//     updater decides when) or anything else (failed: nothing of its changes
+//     is kept). It keeps its own record of what fails; a failure that has not
+//     been going on long enough is exit 0.
 const UpdaterPrefix = "update-"
 
 // UpdaterScheduleID is UpdaterRun's Schedule, daily at 09:00 UTC.
@@ -38,7 +40,7 @@ const UpdaterTrailer = "Flake-Bot: updater"
 
 // Error types of failed UpdaterRuns.
 const (
-	ErrTypeHeldBack = "HeldBack"
+	ErrTypeStuck    = "UpdaterStuck"
 	ErrTypeDevMoved = "DevMoved"
 )
 
@@ -114,8 +116,9 @@ type UpdaterRequest struct {
 type UpdaterResult struct {
 	App string
 	// Commit is the commit made of its changes, "" if it changed nothing.
-	Commit   string `json:",omitempty"`
-	HeldBack bool   `json:",omitempty"`
+	Commit string `json:",omitempty"`
+	// Stuck: it exited 1, something needs a person.
+	Stuck bool `json:",omitempty"`
 	// Output is its stdout: the commit message it asked for.
 	Output  string `json:",omitempty"`
 	LogFile string `json:",omitempty"`
@@ -170,7 +173,7 @@ func (a *Activities) RunUpdater(ctx context.Context, req UpdaterRequest) (Update
 		if exitCode(runErr) != 1 {
 			return res, runErr
 		}
-		res.HeldBack = true
+		res.Stuck = true
 	}
 
 	status, err := g.git(ctx, wt, "status", "--porcelain")
@@ -236,9 +239,9 @@ const updaterAttempts = 2
 // UpdaterRun runs every updater on origin/dev, each committing what it
 // changed, builds every target (what the commits did not change is already
 // built, so only theirs cost anything), pushes them to celler and
-// fast-forwards dev. A build failure lands nothing. An updater that held
-// something back still lands what it did change; the run then fails, so it
-// shows.
+// fast-forwards dev. A build failure lands nothing. An updater that says
+// something is stuck (exit 1) still lands what it did change; the run then
+// fails with UpdaterStuck, so it shows.
 func UpdaterRun(ctx workflow.Context) (UpdaterRunResult, error) {
 	var res UpdaterRunResult
 	var err error
@@ -254,15 +257,15 @@ func UpdaterRun(ctx workflow.Context) (UpdaterRunResult, error) {
 	if err != nil {
 		return res, err
 	}
-	var held []string
+	var stuck []string
 	for _, u := range res.Updaters {
-		if u.HeldBack {
-			held = append(held, u.App)
+		if u.Stuck {
+			stuck = append(stuck, u.App)
 		}
 	}
-	if len(held) > 0 {
+	if len(stuck) > 0 {
 		return res, temporal.NewNonRetryableApplicationError(
-			fmt.Sprintf("held back by %s (see each one's output)", strings.Join(held, ", ")), ErrTypeHeldBack, nil, res)
+			fmt.Sprintf("stuck, by %s (see each one's output)", strings.Join(stuck, ", ")), ErrTypeStuck, nil, res)
 	}
 	return res, nil
 }

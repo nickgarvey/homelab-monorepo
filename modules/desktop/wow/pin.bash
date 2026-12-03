@@ -20,9 +20,16 @@
 #                                      after rolling it back), or let them back on
 #   outdated                           pins with a newer release
 #   update                             re-pin every outdated pin to its newest
-#                                      release; prints "updated NAME: OLD -> NEW"
-#                                      or "held back NAME", exits 1 if any was
-#                                      held back
+#                                      release, each in its own run; prints
+#                                      "updated NAME: OLD -> NEW", "failing NAME
+#                                      since DATE", "recovered NAME"
+#
+# Exit status: 0 done; 2 an error (bad arguments, no lock, a failed download
+# or check for `set*`). `update` exits 0 even when pins fail: a failing pin
+# gets failingSince (its first failing day) in the lock until it updates or is
+# current again, and `update` exits 1 only once a pin has been failing for 7
+# days (WOW_ADDONS_STUCK_DAYS), which needs a person. WOW_ADDONS_TODAY
+# overrides today's date (for testing).
 #
 # `set*` take --only FOLDER,FOLDER... to install only those of the zip's
 # top-level folders (many zips ship folders for other game flavors). Without
@@ -49,7 +56,8 @@ api="https://www.curseforge.com/api/v1/mods"
 gh="https://api.github.com/repos"
 ua="Mozilla/5.0"
 
-die() { echo "wow-addon-pin: $*" >&2; exit 1; }
+# Exit 2: exit 1 is `update`'s "a pin is stuck" (see cmd_update).
+die() { echo "wow-addon-pin: $*" >&2; exit 2; }
 
 lock="${WOW_ADDONS_LOCK:-}"
 if [[ -z "$lock" ]]; then
@@ -196,7 +204,7 @@ cmd_list() {
   jq -r 'to_entries[] | [.key, .value.version,
       (if .value.project then "curseforge \(.value.project) \(.value.file)"
        elif .value.github then "github \(.value.github) \(.value.tag)" else "url" end),
-      ((.value.folders|join(" ")) + (if .value.hold then "  [held: \(.value.hold)]" else "" end))] | @tsv' "$lock" |
+      ((.value.folders|join(" ")) + (if .value.hold then "  [held: \(.value.hold)]" else "" end) + (if .value.failingSince then "  [failing since \(.value.failingSince)]" else "" end))] | @tsv' "$lock" |
     column -t -s $'\t' -N NAME,VERSION,SOURCE,FOLDERS
 }
 
@@ -256,7 +264,7 @@ cmd_set_url() {
 cmd_hold() {
   local name="${1:?usage: hold NAME [REASON]}" reason="${2:-held by hand}"
   jq -e --arg n "$name" 'has($n)' "$lock" >/dev/null || die "$name is not pinned"
-  jq --arg n "$name" --arg r "$reason" '.[$n].hold = $r' "$lock" >"$tmp/lock.json"
+  jq --arg n "$name" --arg r "$reason" '.[$n].hold = $r | del(.[$n].failingSince)' "$lock" >"$tmp/lock.json"
   mv "$tmp/lock.json" "$lock"
   echo "holding $name at $(jq -r --arg n "$name" '.[$n].version' "$lock"): $reason"
 }
@@ -277,69 +285,124 @@ cmd_remove() {
   echo "removed $name"
 }
 
-# Each pin with a newer release, providers of QuestieDB contracts first:
-# NAME, the `set*` arguments for the newest release (tab-separated), and its
-# version, one per line. URL pins are reported on stderr.
-newer() {
-  local name kind a b c newest tag
-  while IFS=$'\t' read -r name kind a b c; do
+
+# The pins `outdated` and `update` look at, providers of QuestieDB contracts
+# first (so a new Questie finds the new QuestieDB already pinned). Held and
+# fixed-URL pins are reported on stderr and left out.
+updatable() {
+  local name kind why
+  while IFS=$'\t' read -r name kind why; do
     case "$kind" in
-    curseforge)
-      newest=$(newest_forever "$a")
-      [[ -n "$newest" && "$(jq -r .id <<<"$newest")" != "$b" ]] || continue
-      printf '%s\tset\t%s\t%s\t%s\n' "$name" "$a" "$(jq -r .id <<<"$newest")" "$(jq -r .displayName <<<"$newest")"
-      ;;
-    github)
-      tag=$(latest_tag "$a")
-      [[ "$tag" != "$c" ]] || continue
-      printf '%s\tset-github\t%s\t%s\t%s\t%s\n' "$name" "$a" "$b" "$tag" "${tag#v}"
-      ;;
-    held)
-      echo "$name: held ($a); not updated (unhold $name to update it again)" >&2
-      ;;
-    *)
-      echo "$name: pinned by URL; check its releases by hand" >&2
-      ;;
+    held) echo "$name: held ($why); not updated (unhold $name to update it again)" >&2 ;;
+    url) echo "$name: pinned by URL; check its releases by hand" >&2 ;;
+    *) echo "$name" ;;
     esac
   done < <(jq -r 'to_entries | sort_by(if .value.questiedbContract then 0 else 1 end, .key)[]
-      | [.key] + (if .value.hold then ["held", .value.hold, "", ""]
-                  elif .value.project then ["curseforge", (.value.project|tostring), (.value.file|tostring), ""]
-                  elif .value.github then ["github", .value.github, .value.asset, .value.tag]
-                  else ["url", "", "", ""] end) | @tsv' "$lock")
+      | [.key, (if .value.hold then "held" elif .value.project or .value.github then "release" else "url" end),
+         (.value.hold // "")] | @tsv' "$lock")
+}
+
+# The newest release of pin NAME, if it is not the pinned one: the `set*`
+# command and its arguments, then the version, tab-separated. Nothing if the
+# pin is current. Dies if the release can't be looked up.
+newest_args() {
+  local name="$1" e newest tag
+  e=$(jq -c --arg n "$name" '.[$n]' "$lock")
+  if jq -e .project <<<"$e" >/dev/null; then
+    newest=$(newest_forever "$(jq -r .project <<<"$e")")
+    [[ -n "$newest" ]] || return 0
+    [[ "$(jq -r .id <<<"$newest")" != "$(jq -r .file <<<"$e")" ]] || return 0
+    printf 'set\t%s\t%s\t%s\n' "$(jq -r .project <<<"$e")" "$(jq -r .id <<<"$newest")" "$(jq -r .displayName <<<"$newest")"
+  else
+    tag=$(latest_tag "$(jq -r .github <<<"$e")")
+    [[ -n "$tag" && "$tag" != "$(jq -r .tag <<<"$e")" ]] || return 0
+    printf 'set-github\t%s\t%s\t%s\t%s\n' "$(jq -r .github <<<"$e")" "$(jq -r .asset <<<"$e")" "$tag" "${tag#v}"
+  fi
 }
 
 cmd_outdated() {
-  local name cmd args any=0
-  while IFS=$'\t' read -r name cmd args; do
+  local name line any=0
+  for name in $(updatable); do
+    line=$(newest_args "$name")
+    [[ -n "$line" ]] || continue
     any=1
-    printf '%s\t%s -> %s\n' "$name" "$(jq -r --arg n "$name" '.[$n].version' "$lock")" "${args##*$'\t'}"
-  done < <(newer)
+    printf '%s\t%s -> %s\n' "$name" "$(jq -r --arg n "$name" '.[$n].version' "$lock")" "${line##*$'\t'}"
+  done
   [[ $any == 1 ]] || echo "every pin is on its newest release"
 }
 
-cmd_update() {
-  local line name cmd old held=0
+# update-one NAME: pin NAME to its newest release if it has one. Prints
+# "current" when it has none; fails (with why) when the lookup, the download
+# or a check fails.
+cmd_update_one() {
+  local name="${1:?usage: update-one NAME}" line
   local -a f
-  newer >"$tmp/newer"
-  while IFS= read -r line; do
-    IFS=$'\t' read -r -a f <<<"$line"
-    name="${f[0]}" cmd="${f[1]}"
+  line=$(newest_args "$name")
+  if [[ -z "$line" ]]; then
+    echo current
+    return 0
+  fi
+  IFS=$'\t' read -r -a f <<<"$line"
+  # The last field is the version, not an argument.
+  case "${f[0]}" in
+  set) cmd_set "$name" "${f[@]:1:${#f[@]}-2}" ;;
+  set-github) cmd_set_github "$name" "${f[@]:1:${#f[@]}-2}" ;;
+  esac
+}
+
+# Days an addon may keep failing to update before `update` asks for a person.
+stuck_days="${WOW_ADDONS_STUCK_DAYS:-7}"
+
+days_since() { # YYYY-MM-DD -> whole days from then to today (UTC)
+  echo $(( ($(date -u -d "$today" +%s) - $(date -u -d "$1" +%s)) / 86400 ))
+}
+
+set_failing() { # NAME DATE|"" -> sets or clears .failingSince
+  jq --arg n "$1" --arg d "$2" 'if $d == "" then del(.[$n].failingSince) else .[$n].failingSince = $d end' "$lock" >"$tmp/lock.json"
+  mv "$tmp/lock.json" "$lock"
+}
+
+# update: each pin in its own run, so one that fails leaves the others. A pin
+# that fails (a refused check, or CurseForge or GitHub not answering) gets
+# failingSince, its first failing day, and keeps it until it updates or is
+# current again; the lock changes only on those two days. Exit 1 only when a
+# pin has been failing for $stuck_days days or more: that needs a person.
+cmd_update() {
+  local name old since stuck=()
+  for name in $(updatable); do
     old=$(jq -r --arg n "$name" '.[$n].version' "$lock")
-    # A separate run per addon, so one that fails leaves the others' pins.
-    # The last field is the version, not an argument.
-    if WOW_ADDONS_LOCK="$lock" bash "$0" "$cmd" "$name" "${f[@]:2:${#f[@]}-3}" >"$tmp/set.log" 2>&1; then
-      echo "updated $name: $old -> $(jq -r --arg n "$name" '.[$n].version' "$lock")"
-      grep 'the zip adds' "$tmp/set.log" | sed 's/^/  /' || true
+    since=$(jq -r --arg n "$name" '.[$n].failingSince // ""' "$lock")
+    if WOW_ADDONS_LOCK="$lock" bash "$0" update-one "$name" >"$tmp/one.log" 2>&1; then
+      if ! grep -qx current "$tmp/one.log"; then
+        echo "updated $name: $old -> $(jq -r --arg n "$name" '.[$n].version' "$lock")"
+        grep 'the zip adds' "$tmp/one.log" | sed 's/^/  /' || true
+      fi
+      if [[ -n "$since" ]]; then
+        set_failing "$name" ""
+        echo "recovered $name (failing since $since)"
+      fi
     else
-      held=1
-      echo "held back $name at $old (newest: ${f[-1]}):"
-      sed 's/^/  /' "$tmp/set.log"
+      if [[ -z "$since" ]]; then
+        since="$today"
+        set_failing "$name" "$since"
+        echo "failing $name since $since (at $old):"
+      else
+        echo "still failing $name since $since (at $old):"
+      fi
+      tail -n 20 "$tmp/one.log" | sed 's/^/  /'
+      if (( $(days_since "$since") >= stuck_days )); then
+        stuck+=("$name")
+      fi
     fi
-  done <"$tmp/newer"
-  return "$held"
+  done
+  if (( ${#stuck[@]} )); then
+    echo "stuck for ${stuck_days}+ days: ${stuck[*]}"
+    return 1
+  fi
 }
 
 tmp=$(mktemp -d)
+today="${WOW_ADDONS_TODAY:-$(date -u +%F)}"
 trap 'rm -rf "$tmp"' EXIT
 
 only=""
@@ -363,5 +426,6 @@ hold) shift; cmd_hold "$@" ;;
 unhold) shift; cmd_unhold "$@" ;;
 outdated) cmd_outdated ;;
 update) cmd_update ;;
+update-one) shift; cmd_update_one "$@" ;;
 *) die "usage: wow-addon-pin list | set NAME PROJECT [FILE_ID] | set-github NAME OWNER/REPO ASSET [TAG] | set-url NAME URL VERSION | remove NAME | hold NAME [REASON] | unhold NAME | outdated | update  [--only FOLDER,...]" ;;
 esac

@@ -28,10 +28,10 @@ spec:
         # kept failing (git, nix, S3, GitHub, the fixer's VM) or a timeout.
         # Left out: what a run found (BuildFailed, PatchConflict, FixFailed:
         # an update or dev commit that does not build, even after the fixer;
-        # HeldBack, its own alert), FixerBudget (its own alert), and runs
+        # UpdaterStuck, its own alert), FixerBudget (its own alert), and runs
         # someone stopped.
         - alert: FlakeBotRunErrored
-          expr: homelab_flake_bot_last_run_failed{reason!~"BuildFailed|PatchConflict|FixFailed|HeldBack|FixerBudget|Terminated|Canceled"} == 1
+          expr: homelab_flake_bot_last_run_failed{reason!~"BuildFailed|PatchConflict|FixFailed|UpdaterStuck|FixerBudget|Terminated|Canceled"} == 1
           for: 5m
           labels:
             severity: warning
@@ -50,18 +50,20 @@ spec:
             summary: "The flake-bot fixer is out of budget"
             description: "litellm refused the flake-fixer key for its budget, so a broken flake update was not fixed. The key's spend and next reset: /key/info with that key (k8s/manifests/litellm/README.md). Fix the update by hand on dev, or raise max_budget in register-keys-job.yaml and re-run the Job."
 
-        # An updater kept a new version out because it failed a check (for
-        # update-wow-addons: an Auctionator that breaks AuctionatorNeutralHouse,
-        # or a Questie whose QuestieDB contract no pinned QuestieDB provides).
-        # Its other updates landed; this one waits for a person.
-        - alert: FlakeBotUpdaterHeldBack
-          expr: homelab_flake_bot_last_run_failed{workflow="UpdaterRun", reason="HeldBack"} == 1
+        # An updater says something has been stuck long enough to need a
+        # person. For update-wow-addons: an addon that has failed to update for
+        # 7 days straight (a new Auctionator that breaks AuctionatorNeutralHouse,
+        # a Questie waiting on a QuestieDB contract, a zip that changed shape, or
+        # CurseForge/GitHub not answering). Failures shorter than that do not
+        # alert; the updater tracks them itself.
+        - alert: FlakeBotUpdaterStuck
+          expr: homelab_flake_bot_last_run_failed{workflow="UpdaterRun", reason="UpdaterStuck"} == 1
           for: 5m
           labels:
-            severity: info
+            severity: warning
           annotations:
-            summary: "A flake-bot updater held back a new version"
-            description: "The newest UpdaterRun's result in the Temporal UI (namespace flake-bot) names the updater and its output says what failed. For WoW addons, the wow-addon-update skill covers an Auctionator that fails the compatibility check."
+            summary: "A flake-bot updater has been stuck for a while"
+            description: "The newest UpdaterRun's output in the Temporal UI (namespace flake-bot) names the updater and what keeps failing. For WoW addons: `wow-addon-pin list` shows failingSince; the wow-addon-update skill covers an Auctionator that fails the compatibility check; `wow-addon-pin hold` stops one being tried."
 
         # A daily run, so three days means at least two runs that did not
         # succeed: the bot not running, or updates that do not build even

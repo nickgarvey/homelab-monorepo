@@ -1,6 +1,6 @@
 ---
 name: wow-addon-update
-description: Update Auctionator, or any WoW Forever addon that uses it (Journalator, CheapUpgrades, GearQuestForever, …), on talos without breaking our AuctionatorNeutralHouse addon — snapshot first, pin the new version and run the compatibility check against it, review the addons that use Auctionator with one subagent each, fix our addon if needed, deploy, and roll back on request. Use when flake-bot held back an Auctionator (FlakeBotUpdaterHeldBack, a HeldBack UpdaterRun), when asked to update Auctionator or "my addons" by hand, to review the dependents after an update landed, to check the neutral-house addon still works, or to roll back an addon update.
+description: Update Auctionator, or any WoW Forever addon that uses it (Journalator, CheapUpgrades, GearQuestForever, …), on talos without breaking our AuctionatorNeutralHouse addon — snapshot first, pin the new version and run the compatibility check against it, review the addons that use Auctionator with one subagent each, fix our addon if needed, deploy, and roll back on request. Use when flake-bot keeps failing to update Auctionator (failingSince on its pin, or the FlakeBotUpdaterStuck alert), when asked to update Auctionator or "my addons" by hand, to review the dependents after an update landed, to check the neutral-house addon still works, or to roll back an addon update.
 ---
 
 # Updating Auctionator and the addons that use it
@@ -42,9 +42,10 @@ Home-manager installs every addon, ours included, from the pins in
 `modules/desktop/wow/addons.json` (`wow-addon-pin`; see the `wow-addon`
 skill). Auctionator is CurseForge project 6124. flake-bot's `UpdaterRun`
 re-pins every addon on `dev` daily, Auctionator only when the compatibility
-check below passes against the AuctionatorNeutralHouse on `dev`; otherwise it
-holds Auctionator back (the run fails with `HeldBack`, the output in the
-Temporal UI shows the failing check). An update reaches the game as a commit
+check below passes against the AuctionatorNeutralHouse on `dev`; otherwise Auctionator
+stays where it is and its pin gets `failingSince` (`wow-addon-pin list`); the
+run's output in the Temporal UI shows the failing check. After 7 days of that
+the `FlakeBotUpdaterStuck` alert fires. An update reaches the game as a commit
 on `dev` and a deploy of talos; a rollback is `git revert` of that commit, a
 `wow-addon-pin hold` so the next run doesn't pin it again, and a deploy, plus
 `restore` for the saved variables.
@@ -65,7 +66,7 @@ on `dev` and a deploy of talos; a rollback is `git revert` of that commit, a
 1. **Snapshot**: `snapshot pre-<addon>-<version>`. Note the name for the user.
 2. **Pin** in a fresh worktree: `wow-addon-pin set <name> <project>` (or
    `wow-addon-pin outdated` to see what is new). For an Auctionator that
-   fails the check (held back), pin it there without the check to get its
+   fails the check, pin it there without the check to get its
    files: `WOW_ADDONS_CHECK= wow-addon-pin set auctionator 6124`. After an
    update flake-bot already landed, the worktree off `dev` has it; compare
    with the snapshot instead of `$A`. Build the new AddOns:
