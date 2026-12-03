@@ -7,7 +7,7 @@
     ../../modules/desktop/umbriel.nix
     ../../modules/desktop/openscad.nix
     ../../modules/desktop/openbao-ssh-cert.nix
-    ../../modules/desktop/wow-addon-data.nix
+    ../../modules/desktop/wow/addons.nix
     ../../modules/llms/thinkrail.nix
     ../../modules/services/repo-backup.nix
     ../../modules/services/netconsole.nix

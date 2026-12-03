@@ -1,0 +1,241 @@
+{
+  "auctionator": {
+    "project": 6124,
+    "file": 9761689,
+    "version": "352",
+    "fileName": "Auctionator-352.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9761/689/Auctionator-352.zip",
+    "hash": "sha256-9TlzRDTa1tn2fXL3+PQbXCOAYjWIG39WQthUSfhjuDU=",
+    "zipFolders": [
+      "Auctionator"
+    ],
+    "folders": [
+      "Auctionator"
+    ]
+  },
+  "cheap-upgrades": {
+    "project": 1796167,
+    "file": 9839362,
+    "version": "CheapUpgrades-0.18.12.zip",
+    "fileName": "CheapUpgrades-0.18.12.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9839/362/CheapUpgrades-0.18.12.zip",
+    "hash": "sha256-y0u/U/j6RNOTfvgZ2LxmgmF8TxyiMngcIpIKJ8JeAic=",
+    "zipFolders": [
+      "CheapUpgrades"
+    ],
+    "folders": [
+      "CheapUpgrades"
+    ]
+  },
+  "dbm-core": {
+    "project": 3358,
+    "file": 9748503,
+    "version": "12.1.24",
+    "fileName": "DBM-Core-12.1.24.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9748/503/DBM-Core-12.1.24.zip",
+    "hash": "sha256-0SnUGJbflUbt0nd2EOo3mNIfCQr0FV4COOH5K9Quln8=",
+    "zipFolders": [
+      "DBM-Brawlers",
+      "DBM-Core",
+      "DBM-GUI",
+      "DBM-Lairs-Midnight",
+      "DBM-Midnight",
+      "DBM-Raids-Midnight",
+      "DBM-StatusBarTimers",
+      "DBM-VPVEM"
+    ],
+    "folders": [
+      "DBM-Core",
+      "DBM-GUI",
+      "DBM-StatusBarTimers",
+      "DBM-VPVEM"
+    ]
+  },
+  "dbm-dungeons": {
+    "project": 314994,
+    "file": 9748587,
+    "version": "DBM-Dungeons-r273",
+    "fileName": "DBM-Dungeons-r273.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9748/587/DBM-Dungeons-r273.zip",
+    "hash": "sha256-h3YbA6sYaac6AgJ0ncvICHUbty4ZT1Zr1mx34GuYOeY=",
+    "zipFolders": [
+      "DBM-Challenges",
+      "DBM-Delves-Midnight",
+      "DBM-Delves-WarWithin",
+      "DBM-Party-BC",
+      "DBM-Party-BfA",
+      "DBM-Party-Cataclysm",
+      "DBM-Party-Dragonflight",
+      "DBM-Party-Forever",
+      "DBM-Party-Legion",
+      "DBM-Party-Midnight",
+      "DBM-Party-MoP",
+      "DBM-Party-Shadowlands",
+      "DBM-Party-Vanilla",
+      "DBM-Party-WarWithin",
+      "DBM-Party-WoD",
+      "DBM-Party-WotLK",
+      "DBM-WorldEvents"
+    ],
+    "folders": [
+      "DBM-Party-Forever",
+      "DBM-Party-Vanilla"
+    ]
+  },
+  "dbm-vanilla": {
+    "project": 16442,
+    "file": 9748528,
+    "version": "DBM-Vanilla_SoD-r836",
+    "fileName": "DBM-Vanilla_SoD-r836.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9748/528/DBM-Vanilla_SoD-r836.zip",
+    "hash": "sha256-mYfWrWuBP22X1jA4YZAG4DEyGGiben/X9L+bfX7UPtY=",
+    "zipFolders": [
+      "DBM-Azeroth",
+      "DBM-Raids-Vanilla"
+    ],
+    "folders": [
+      "DBM-Azeroth",
+      "DBM-Raids-Vanilla"
+    ]
+  },
+  "details": {
+    "project": 61284,
+    "file": 9801507,
+    "version": "Details.20261124.15450.172",
+    "fileName": "Details-Details.20261124.15450.172.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9801/507/Details-Details.20261124.15450.172.zip",
+    "hash": "sha256-/f4FQD/g0nWhD2advrJ44AfJkQjTAuqtsNwY9Kk1lKU=",
+    "zipFolders": [
+      "Details",
+      "Details_Compare2",
+      "Details_DataStorage",
+      "Details_EncounterDetails",
+      "Details_RaidCheck",
+      "Details_Streamer",
+      "Details_TinyThreat",
+      "Details_Vanguard"
+    ],
+    "folders": [
+      "Details",
+      "Details_Compare2",
+      "Details_DataStorage",
+      "Details_EncounterDetails",
+      "Details_RaidCheck",
+      "Details_Streamer",
+      "Details_TinyThreat",
+      "Details_Vanguard"
+    ]
+  },
+  "gearquest-forever": {
+    "project": 1698950,
+    "file": 9845757,
+    "version": "v1.4.2",
+    "fileName": "GearQuestForever-v1.4.2.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9845/757/GearQuestForever-v1.4.2.zip",
+    "hash": "sha256-5kYj4aMt/C3kIQ5rKbfDqFh+Sq3XWXrM20QksMypy0Y=",
+    "zipFolders": [
+      "GearQuestForever",
+      "GearQuestForever_DRUID",
+      "GearQuestForever_HUNTER",
+      "GearQuestForever_ItemStats",
+      "GearQuestForever_Languages",
+      "GearQuestForever_MAGE",
+      "GearQuestForever_PALADIN",
+      "GearQuestForever_PRIEST",
+      "GearQuestForever_ROGUE",
+      "GearQuestForever_SHAMAN",
+      "GearQuestForever_WARLOCK",
+      "GearQuestForever_WARRIOR"
+    ],
+    "folders": [
+      "GearQuestForever",
+      "GearQuestForever_DRUID",
+      "GearQuestForever_HUNTER",
+      "GearQuestForever_ItemStats",
+      "GearQuestForever_Languages",
+      "GearQuestForever_MAGE",
+      "GearQuestForever_PALADIN",
+      "GearQuestForever_PRIEST",
+      "GearQuestForever_ROGUE",
+      "GearQuestForever_SHAMAN",
+      "GearQuestForever_WARLOCK",
+      "GearQuestForever_WARRIOR"
+    ]
+  },
+  "journalator": {
+    "project": 453921,
+    "file": 9722240,
+    "version": "172",
+    "fileName": "Journalator-172.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9722/240/Journalator-172.zip",
+    "hash": "sha256-z/5mRUJKx4VmAsjobW1vNMKYPGyIm/ivkk0q5ZabpOA=",
+    "zipFolders": [
+      "Journalator",
+      "Journalator_Display",
+      "Journalator_OptionsUI",
+      "Journalator_Statistics"
+    ],
+    "folders": [
+      "Journalator",
+      "Journalator_Display",
+      "Journalator_OptionsUI",
+      "Journalator_Statistics"
+    ]
+  },
+  "leatrix-maps": {
+    "project": 298842,
+    "file": 9744784,
+    "version": "1.60.36-forever",
+    "fileName": "Leatrix_Maps-1.60.36-forever.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9744/784/Leatrix_Maps-1.60.36-forever.zip",
+    "hash": "sha256-ofJ3OUuWUyCrLe5I4Q2hnnkGUjKL3o9pJyvstQzN20Y=",
+    "zipFolders": [
+      "Leatrix_Maps"
+    ],
+    "folders": [
+      "Leatrix_Maps"
+    ]
+  },
+  "leatrix-plus": {
+    "project": 94855,
+    "file": 9744906,
+    "version": "1.60.37-forever",
+    "fileName": "Leatrix_Plus-1.60.37-forever.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9744/906/Leatrix_Plus-1.60.37-forever.zip",
+    "hash": "sha256-PeR5o7iEN/7ZQnHwLUa+GlgnR2JWm3mYowHqJWWwJRA=",
+    "zipFolders": [
+      "Leatrix_Plus"
+    ],
+    "folders": [
+      "Leatrix_Plus"
+    ]
+  },
+  "questie": {
+    "project": 334372,
+    "file": 9818864,
+    "version": "v12.15.0",
+    "fileName": "Questie-v12.15.0.zip",
+    "url": "https://mediafilez.forgecdn.net/files/9818/864/Questie-v12.15.0.zip",
+    "hash": "sha256-noFXxJ5hkogmBI0mcjMvHOD4MpSCfLA1GpP5aRWHaNI=",
+    "zipFolders": [
+      "Questie",
+      "QuestieTrace"
+    ],
+    "folders": [
+      "Questie",
+      "QuestieTrace"
+    ]
+  },
+  "questiedb": {
+    "version": "1.1.6",
+    "fileName": "QuestieDB-1.1.6-all.zip",
+    "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.6/QuestieDB-1.1.6-all.zip",
+    "hash": "sha256-ewPWFnkQ++UFTDdVOktBEIYjN+NuMBG835bttlZn2QA=",
+    "zipFolders": [
+      "QuestieDB"
+    ],
+    "folders": [
+      "QuestieDB"
+    ]
+  }
+}

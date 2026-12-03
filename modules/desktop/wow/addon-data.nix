@@ -1,4 +1,5 @@
 # Hourly refresh of the AuctionatorNeutralHouse_Data WoW addon: the homelab collector's latest Alliance and Booty Bay prices for the item tooltips (packages/wow-addons).
+# Imported by ./addons.nix.
 #
 # `wow-addons collector-data` reads the newest snapshots of houses 110 and 116
 # from s3://wow-ah with the read-only wow-ah profile in ~/.aws/credentials,
