@@ -478,9 +478,26 @@ and why:
 Gear trades and what the model predicted, for checking against
 Journalator. Predictions are per 8h listing on the destination.
 
-| Date (UTC) | Item | Route | Bought at | Listed at | Predicted sell / 8h | Net if sold | Outcome |
-|---|---|---|---|---|---|---|---|
-| 2026-12-03 | Shadoweave Robe | 110→116 | 1g34s | 4g35s | not scored (picked by hand from vanish prices) | 2g36s | pending |
+The deposit column is what the game charged for the 8h listing on 116.
+
+| Listed (UTC) | Item | Route | Bought at | Listed at | 8h deposit | Predicted sell / 8h | Break-even | Net if sold | Outcome |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-03 06:18 | Shadoweave Robe | 110→116 | 1g33s | 4g30s90c | 57s38c | not scored (picked by hand from vanish prices) | 20% | 2g33s | pending |
+| 2026-12-03 07:02 | Scarlet Gauntlets | 110→116 | 3g00s | 7g54s | 34s03c | 26% | 9% | 3g41s | pending |
+| 2026-12-03 07:02 | Lei of Lilies | 110→116 | 6g70s | 11g10s | 1g30s | 56% (own history 25%) | 32% | 2g74s | pending |
+| 2026-12-03 07:03 | Blue Suede Shoes | 110→116 | 96s79c | 2g45s | 96s65c | 14% | 46% | 1g11s | pending |
+| 2026-12-03 07:04 | Minor Recombobulator | 110→116 | 69s98c | 1g50s | 6s | about 25% | 9% | 58s | pending |
+
+What the first listings taught (2026-12-03):
+
+- **Deposits for items without a Battle.net record ran well above our
+  estimate.** The model estimates a missing vendor price from item level and
+  quality. Lei of Lilies was charged 1g30s against an estimated 75s,
+  Scarlet Gauntlets 34s against 19s, and Blue Suede Shoes 96s65c against 0.
+  Blue Suede Shoes then needs 46% sell-through per 8h to break even, which
+  its predicted 14% does not reach. Until the estimate is fixed, take the
+  deposit from Auctionator's posting dialog (or its vendor price cache)
+  before choosing an item, not from the model.
 
 ## Arbitrage method
 
