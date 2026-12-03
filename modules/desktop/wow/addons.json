@@ -11,7 +11,8 @@
     ],
     "folders": [
       "Auctionator"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "cheap-upgrades": {
     "project": 1796167,
@@ -25,7 +26,8 @@
     ],
     "folders": [
       "CheapUpgrades"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "dbm-core": {
     "project": 3358,
@@ -49,7 +51,8 @@
       "DBM-GUI",
       "DBM-StatusBarTimers",
       "DBM-VPVEM"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "dbm-dungeons": {
     "project": 314994,
@@ -80,7 +83,8 @@
     "folders": [
       "DBM-Party-Forever",
       "DBM-Party-Vanilla"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "dbm-vanilla": {
     "project": 16442,
@@ -96,7 +100,8 @@
     "folders": [
       "DBM-Azeroth",
       "DBM-Raids-Vanilla"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "details": {
     "project": 61284,
@@ -124,7 +129,8 @@
       "Details_Streamer",
       "Details_TinyThreat",
       "Details_Vanguard"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "gearquest-forever": {
     "project": 1698950,
@@ -160,7 +166,8 @@
       "GearQuestForever_SHAMAN",
       "GearQuestForever_WARLOCK",
       "GearQuestForever_WARRIOR"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "journalator": {
     "project": 453921,
@@ -180,7 +187,8 @@
       "Journalator_Display",
       "Journalator_OptionsUI",
       "Journalator_Statistics"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "leatrix-maps": {
     "project": 298842,
@@ -194,7 +202,8 @@
     ],
     "folders": [
       "Leatrix_Maps"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "leatrix-plus": {
     "project": 94855,
@@ -208,7 +217,8 @@
     ],
     "folders": [
       "Leatrix_Plus"
-    ]
+    ],
+    "failingSince": "2026-12-03"
   },
   "questie": {
     "project": 334372,
@@ -225,7 +235,8 @@
       "Questie",
       "QuestieTrace"
     ],
-    "requiresQuestiedbContract": 4
+    "requiresQuestiedbContract": 4,
+    "failingSince": "2026-12-03"
   },
   "questiedb": {
     "github": "Questie/QuestieDB",
@@ -244,6 +255,7 @@
     "questiedbContract": [
       1,
       4
-    ]
+    ],
+    "failingSince": "2026-12-03"
   }
 }
