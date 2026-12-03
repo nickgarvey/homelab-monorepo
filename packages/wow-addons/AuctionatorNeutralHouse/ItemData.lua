@@ -12,6 +12,11 @@
 --                      C_Item.GetItemStats of the link, and the tooltip's text
 --                      lines ("left\tright") from C_TooltipInfo.GetHyperlink.
 --   failed[key]     = requests made, for links the client never loaded.
+--   runs            = the last RUNS_KEPT sessions' instrumentation, newest
+--                     last: counters (requests, answers, timeouts, failures by
+--                     reason), a histogram of server answer times, and a
+--                     timeline row every REPORT_SECONDS (done, waiting,
+--                     queued, frame rate), for tuning from outside the game.
 --
 -- Items come from three places:
 --   * a full scan (REPLICATE_ITEM_LIST_UPDATE): every listing's link;
@@ -41,7 +46,11 @@ local PER_FRAME = 200         -- links looked up per frame
 local SCAN_PER_FRAME = 5000   -- replicate rows read per frame
 local MAX_LOADING = 500       -- item ids requested from the server and not yet answered (Auctionator's full scan has no cap)
 local TIMEOUT_SECONDS = 5     -- ask again when the server has not answered by then
-local REPORT_SECONDS = 10     -- progress line in chat while a request list runs
+local REPORT_SECONDS = 10     -- progress line in chat, and a timeline row, while working
+local RUNS_KEPT = 5
+local TIMELINE_MAX = 1080     -- rows: 3 hours at REPORT_SECONDS
+-- Answer-time histogram bucket upper bounds, in seconds.
+local LATENCY_BUCKETS = {0.1, 0.25, 0.5, 1, 2, 5, 10, 30}
 local MAX_TRIES = 5
 local GEAR_CLASS = {[2] = true, [4] = true}  -- Enum.ItemClass.Weapon, Armor
 
@@ -216,14 +225,61 @@ local function Resolve(entry, now)
   return true
 end
 
+-- This session's instrumentation, created on first use and kept in the
+-- saved variables (store.runs) so a /reload brings it out of the game.
+local run
+local function Run()
+  local store = Store()
+  if run == nil or store.runs == nil or store.runs[#store.runs] ~= run then
+    store.runs = type(store.runs) == "table" and store.runs or {}
+    local latency = {}
+    for i = 1, #LATENCY_BUCKETS + 1 do latency[i] = 0 end
+    run = {
+      started = time(), startedGT = GetTime(), version = GetAddOnMetadata and
+        GetAddOnMetadata("AuctionatorNeutralHouse", "Version") or nil,
+      maxLoading = MAX_LOADING, perFrame = PER_FRAME,
+      requested = 0, recorded = 0, requests = 0, rerequests = 0,
+      answersOk = 0, answersFailed = 0, answersOther = 0, timeouts = 0,
+      failed = {unknown = 0, server = 0, tries = 0}, peakWaiting = 0,
+      latency = latency, latencyBuckets = LATENCY_BUCKETS, timeline = {},
+    }
+    table.insert(store.runs, run)
+    while #store.runs > RUNS_KEPT do
+      table.remove(store.runs, 1)
+    end
+  end
+  return run
+end
+
+local function Sample(now)
+  local r = Run()
+  if #r.timeline >= TIMELINE_MAX then
+    return
+  end
+  r.timeline[#r.timeline + 1] = {
+    math.floor(now - r.startedGT + 0.5), requestTotal - requestPending, loading, #deferred,
+    #queue - head + 1, r.requests, r.answersOk + r.answersFailed,
+    GetFramerate and math.floor(GetFramerate() + 0.5) or nil,
+  }
+end
+
 local function Request(id, w, now)
   asked[id] = (asked[id] or 0) + 1
+  local r = Run()
+  r.requests = r.requests + 1
+  if w.sentAt then
+    r.rerequests = r.rerequests + 1
+  end
+  w.sentAt = now
   w.deadline = now + TIMEOUT_SECONDS
   C_Item.RequestLoadItemDataByID(id)
 end
 
-local function Fail(entry)
+-- reason: "unknown" (not in the game), "server" (failed answer), "tries".
+local function Fail(entry, reason)
   Store().failed[entry.key] = asked[entry.id] or 0
+  local f = Run().failed
+  f[reason] = (f[reason] or 0) + 1
   Finish(entry)
 end
 
@@ -241,16 +297,20 @@ end
 
 function Work()
   local now = GetTime()
-  if requestTotal > 0 and now >= nextReport then
+  if now >= nextReport then
     nextReport = now + REPORT_SECONDS
-    Message(string.format("item data: %d of %d requested items done; %d waiting on the server, %d queued behind them",
-      requestTotal - requestPending, requestTotal, loading, #deferred))
+    Sample(now)
+    if requestTotal > 0 then
+      Message(string.format("item data: %d of %d requested items done; %d waiting on the server, %d queued behind them",
+        requestTotal - requestPending, requestTotal, loading, #deferred))
+    end
   end
   for id, w in pairs(waiting) do
     if w.deadline <= now then
+      Run().timeouts = Run().timeouts + 1
       if (asked[id] or 0) >= MAX_TRIES then
         for _, entry in ipairs(w.entries) do
-          Fail(entry)
+          Fail(entry, "tries")
         end
         Release(id)
       else
@@ -264,18 +324,22 @@ function Work()
     local entry = queue[head]
     head = head + 1
     if Resolve(entry, stamp) then
+      Run().recorded = Run().recorded + 1
       Finish(entry)
     elseif C_Item.DoesItemExistByID and not C_Item.DoesItemExistByID(entry.id) then
       -- Not in this game's data (ids from other WoW versions): no request.
-      Fail(entry)
+      Fail(entry, "unknown")
     elseif waiting[entry.id] then
       table.insert(waiting[entry.id].entries, entry)
     elseif (asked[entry.id] or 0) >= MAX_TRIES then
-      Fail(entry)
+      Fail(entry, "tries")
     elseif loading < MAX_LOADING then
       local w = {entries = {entry}}
       waiting[entry.id] = w
       loading = loading + 1
+      if loading > Run().peakWaiting then
+        Run().peakWaiting = loading
+      end
       Request(entry.id, w, now)
     else
       deferred[#deferred + 1] = entry
@@ -284,6 +348,9 @@ function Work()
   if head > #queue then
     queue, head = {}, 1
     if next(waiting) == nil and #deferred == 0 then
+      Sample(now)
+      Run().finished = time()
+      Run().seconds = math.floor(now - Run().startedGT + 0.5)
       frame:SetScript("OnUpdate", nil)
     end
   elseif head > 5000 then
@@ -300,13 +367,31 @@ end
 local function Loaded(id, success)
   local w = waiting[id]
   if w == nil then
+    if run then
+      run.answersOther = run.answersOther + 1
+    end
     return
   end
+  local r = Run()
+  if success then
+    r.answersOk = r.answersOk + 1
+  else
+    r.answersFailed = r.answersFailed + 1
+  end
+  local seconds = GetTime() - (w.sentAt or GetTime())
+  local bucket = #LATENCY_BUCKETS + 1
+  for i, limit in ipairs(LATENCY_BUCKETS) do
+    if seconds <= limit then
+      bucket = i
+      break
+    end
+  end
+  r.latency[bucket] = r.latency[bucket] + 1
   for _, entry in ipairs(w.entries) do
     if success then
       queue[#queue + 1] = entry
     else
-      Fail(entry)
+      Fail(entry, "server")
     end
   end
   Release(id)
@@ -345,6 +430,7 @@ local function LoadRequests()
   end
   requestTotal = requestPending - before
   nextReport = GetTime() + REPORT_SECONDS
+  Run().requested = Run().requested + requestTotal
   if requestTotal > 0 then
     Message(string.format("item data: looking up %d requested items in the background", requestTotal))
   end

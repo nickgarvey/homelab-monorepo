@@ -151,6 +151,17 @@ for _, m in ipairs(messages) do
   if m:find("requested items done;", 1, true) then progress = progress + 1 end
 end
 check(progress >= 2 and progress <= 3, "a progress line every 10 s while it ran (" .. progress .. ")")
+local run = store.runs and store.runs[#store.runs]
+check(run ~= nil and run.requested == 4 and run.recorded == 3, "run: 4 requested, 3 recorded")
+check(run and run.requests == 7 and run.rerequests == 4 and run.timeouts == 5,
+  "run: 7 requests (4 repeats of the silent item), 5 timeouts: " .. tostring(run and run.requests) .. "/"
+  .. tostring(run and run.rerequests) .. "/" .. tostring(run and run.timeouts))
+check(run and run.answersOk == 2 and run.failed.tries == 1, "run: 2 answers, 1 failed on tries")
+local answered = 0
+for _, n in ipairs(run and run.latency or {}) do answered = answered + n end
+check(answered == 2 and run.latency[1] == 2, "answer times in the histogram (next frame: under 0.1 s)")
+check(run and #run.timeline >= 3 and run.finished ~= nil and run.seconds ~= nil,
+  "timeline rows every 10 s, and the run's end: " .. tostring(run and #run.timeline))
 
 -- 2. After a /reload, known and failed items are not looked up again.
 Reset()
@@ -261,6 +272,8 @@ local d = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
 check(requested[209690] == nil and d.failed["209690:"] == 0, "unknown id: no request, failed")
 check(requested[70002] == 1 and d.failed["70002:"] == 1, "server-rejected id: one request, failed")
 check(Idle(), "idle within 5 frames")
+local r8 = d.runs[#d.runs]
+check(r8.failed.unknown == 1 and r8.failed.server == 1 and r8.answersFailed == 1, "run: failures by reason")
 
 -- 9. The cap: 600 items the server is slow to answer, at most 500 out.
 Reset()

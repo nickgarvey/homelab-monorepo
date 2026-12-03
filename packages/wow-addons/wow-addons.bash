@@ -22,6 +22,8 @@
 #                          for our addon to look up in the game client after a
 #                          /reload (AuctionatorNeutralHouse_ItemRequests)
 #   item-requests status|clear [DIR]
+#   item-data status [FILE]  what our addon has recorded about items, and the
+#                          instrumentation of its last runs (after a /reload)
 #
 # Home-manager installs the addons, ours included, as symlinks into the Nix
 # store (modules/desktop/wow/addons.nix); snapshots keep those links as links.
@@ -395,6 +397,52 @@ item_requests() {
   if running; then echo "WoW is running: /reload to start the lookups"; fi
 }
 
+# What ItemData.lua has recorded, and its last runs' instrumentation, from the
+# account's saved variables (written on /reload or logout).
+item_data() {
+  local sv="${1:-}"
+  if [[ -z "$sv" ]]; then
+    sv=$(find "$wow/WTF/Account" -path '*/SavedVariables/AuctionatorNeutralHouse.lua' -not -path '*/WTF/Account/*/*/*/SavedVariables/*' | head -1)
+  fi
+  [[ -n "$sv" && -f "$sv" ]] || die "no AuctionatorNeutralHouse saved variables found"
+  echo "saved $(date -d "@$(stat -c %Y "$sv")" '+%F %T') ($sv)"
+  lua - "$sv" <<'LUA'
+    dofile(arg[1])
+    local d = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
+    if type(d) ~= "table" then print("no item data yet") return end
+    local function n(t) local c = 0 for _ in pairs(t or {}) do c = c + 1 end return c end
+    print(string.format("build %s: %d items, %d gear variants, %d failed", tostring(d.build), n(d.items), n(d.variants), n(d.failed)))
+    for i, r in ipairs(d.runs or {}) do
+      print(string.format("\nrun %d: %s, version %s, cap %s, %s",
+        i, os.date("%F %T", r.started), tostring(r.version), tostring(r.maxLoading),
+        r.finished and ("finished in " .. tostring(r.seconds) .. " s") or "not finished at save"))
+      print(string.format("  requested %d, recorded %d; failed: %d unknown id, %d server, %d out of tries",
+        r.requested, r.recorded, r.failed.unknown or 0, r.failed.server or 0, r.failed.tries or 0))
+      print(string.format("  server: %d requests (%d repeats), %d answered ok, %d failed, %d timeouts, peak %d waiting, %d answers for others",
+        r.requests, r.rerequests, r.answersOk, r.answersFailed, r.timeouts, r.peakWaiting, r.answersOther))
+      local parts = {}
+      for j, c in ipairs(r.latency) do
+        local b = r.latencyBuckets[j]
+        parts[#parts + 1] = (b and ("<=" .. b .. "s") or (">" .. r.latencyBuckets[#r.latencyBuckets] .. "s")) .. " " .. c
+      end
+      print("  answer times: " .. table.concat(parts, ", "))
+      local t = r.timeline or {}
+      local step = math.max(1, math.floor(#t / 12))
+      print("  timeline (s, done, waiting, queued, in queue, requests, answers, fps):")
+      for j = 1, #t, step do
+        local row = {}
+        for k = 1, 8 do row[k] = tostring(t[j][k] or "-") end
+        print("    " .. table.concat(row, " "))
+      end
+      if #t > 0 and (#t - 1) % step ~= 0 then
+        local row = {}
+        for k = 1, 8 do row[k] = tostring(t[#t][k] or "-") end
+        print("    " .. table.concat(row, " "))
+      end
+    end
+LUA
+}
+
 cmd="${1:-}"
 shift || true
 # `check DIR` needs only DIR: flake-bot runs it on wabbajack, which has no game.
@@ -411,6 +459,7 @@ users) users ;;
 collector-data) collector_data "$@" ;;
 buy-list) buy_list "$@" ;;
 item-requests) item_requests "$@" ;;
+item-data) [[ "${1:-}" == status ]] && shift; item_data "$@" ;;
 *) sed -n 's/^#   /  /p' "$0" >&2
    die "usage: wow-addons COMMAND" ;;
 esac
