@@ -198,8 +198,17 @@ WoW Forever MCP serves it next to the auction data, and DuckDB reads it from
   - vendors: which NPC sells what, with price, stack and requirements only
     where an addon recorded them in game (few vendors);
   - recipe items: the spell an item teaches and its profession.
-  It has no recipe reagents. Its licences are mixed (GPL, MIT, CC BY-SA):
-  fine for our private use, not for republishing.
+  It has no recipe reagents and no item effects: its `ieff` links an item to
+  the spell it casts, but its spell table (`seff`) lacks most buff spells.
+  Its licences are mixed (GPL, MIT, CC BY-SA): fine for our private use, not
+  for republishing.
+- **Item effects** (what an item does) are the tooltip text in the Battle.net
+  item record the collector stores (`raw`, `preview_item.spells[].description`):
+  the `effects` of `search_items` and `item`, and the DuckDB view
+  `item_effects`. Use them, not Classic knowledge: Forever changed many
+  items. Every Well Fed food, for one, also adds 5% to experience from kills,
+  and some give a profession skill (Rockscale Cod: +12 Fishing) instead of a
+  stat.
 - **Recipes** come from the Battle.net API through our collector
   (`recipes/` in `s3://wow-ah`, about daily): each recipe's reagents, crafted
   item and quantity. Enchants have no crafted item. Battle.net recipe IDs are
@@ -229,7 +238,7 @@ sources together:
 | `status`, `search_items`, `item`, `snapshots`, `listings`, `item_listings` | the collector's snapshots and item details | Listings and prices |
 
 `search_items` and `item` are Battle.net's item details (vendor sell price,
-class); `game_search` and `game_item` are forever-db's.
+class, effects); `game_search` and `game_item` are forever-db's.
 
 ## Market behaviour
 

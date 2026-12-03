@@ -157,6 +157,7 @@ type ItemOut struct {
 	PurchasePrice int64     `json:"purchase_price,omitempty"`
 	IsStackable   bool      `json:"is_stackable"`
 	MaxCount      int32     `json:"max_count,omitempty"`
+	Effects       []string  `json:"effects,omitempty" jsonschema:"the tooltip text of the item's spells: what it does on use or gives when equipped"`
 	Namespace     string    `json:"data_version" jsonschema:"Blizzard's static data namespace this version came from"`
 	LastModified  time.Time `json:"last_modified"`
 }
@@ -164,7 +165,7 @@ type ItemOut struct {
 func itemOut(r items.Record) ItemOut {
 	return ItemOut{ItemID: r.ItemID, Name: r.Name, Quality: r.Quality, Level: r.Level, RequiredLevel: r.RequiredLevel,
 		ItemClass: r.ItemClass, ItemSubclass: r.ItemSubclass, SellPrice: r.SellPrice, SellPriceText: Money(r.SellPrice),
-		PurchasePrice: r.PurchasePrice, IsStackable: r.IsStackable, MaxCount: r.MaxCount, Namespace: r.Namespace,
+		PurchasePrice: r.PurchasePrice, IsStackable: r.IsStackable, MaxCount: r.MaxCount, Effects: r.Effects(), Namespace: r.Namespace,
 		LastModified: r.LastModified}
 }
 

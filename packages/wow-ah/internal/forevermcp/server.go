@@ -38,7 +38,11 @@ Three sources:
 
 search_items and item are Battle.net's item records as the collector stores
 them (name, quality, class, vendor sell and buy price, every version), and
-search only items seen on an auction house. game_search and game_item are
+search only items seen on an auction house. Their effects are the item's
+tooltip text from the game ("Use: Restores 841 health over 27 sec. ... gain
+10 Stamina for 15 min."): use them for what an item does, not Classic
+knowledge, since Forever changed many items (its foods, for one, also raise
+experience from kills while Well Fed). forever-db has no item effects. game_search and game_item are
 forever-db: every item, NPC, quest and zone in the game, with where an item
 comes from (drops with rates, vendors, quest rewards, recipes), what uses it
 (recipes, quest objectives) and what a recipe item teaches. Item ids are the

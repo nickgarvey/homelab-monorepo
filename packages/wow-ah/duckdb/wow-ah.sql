@@ -35,6 +35,16 @@ CREATE OR REPLACE VIEW items AS
   SELECT * FROM item_versions
   QUALIFY row_number() OVER (PARTITION BY item_id ORDER BY last_modified DESC, fetched_at DESC) = 1;
 
+-- The tooltip text of each current item's spells (raw's
+-- preview_item.spells[].description), one row per spell: what a consumable
+-- does or an equip effect gives.
+CREATE OR REPLACE VIEW item_effects AS
+  SELECT i.item_id, i.name, json_extract_string(s.spell, '$.spell.id')::INTEGER AS spell_id,
+         json_extract_string(s.spell, '$.description') AS description
+  FROM items i,
+       unnest(CAST(json_extract(i.raw, '$.preview_item.spells') AS JSON[])) AS s(spell)
+  WHERE json_extract_string(s.spell, '$.description') IS NOT NULL;
+
 -- The houses and how fresh each one's data is, from the collector's status.
 CREATE OR REPLACE VIEW houses AS
   SELECT h.id AS house, h.name, h.auctions_last_modified, h.commodities_last_modified

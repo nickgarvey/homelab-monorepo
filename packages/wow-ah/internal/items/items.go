@@ -41,6 +41,30 @@ func Key(t time.Time) string {
 	return fmt.Sprintf("items/date=%s/items-%s.parquet", t.Format("2006-01-02"), t.Format("20060102T150405Z"))
 }
 
+// Effects is the tooltip text of the item's spells in its Raw document
+// (preview_item.spells[].description), e.g. "Use: Restores 841 health over
+// 27 sec. ...": what a consumable does or an equip effect gives. It is nil
+// when the item has none or Raw cannot be read.
+func (r Record) Effects() []string {
+	var d struct {
+		PreviewItem struct {
+			Spells []struct {
+				Description string `json:"description"`
+			} `json:"spells"`
+		} `json:"preview_item"`
+	}
+	if r.Raw == "" || json.Unmarshal([]byte(r.Raw), &d) != nil {
+		return nil
+	}
+	var out []string
+	for _, s := range d.PreviewItem.Spells {
+		if s.Description != "" {
+			out = append(out, s.Description)
+		}
+	}
+	return out
+}
+
 // Parse reads /data/wow/item/<id>.
 func Parse(body []byte, namespace string, lastModified, fetched time.Time) (Record, error) {
 	var d struct {
