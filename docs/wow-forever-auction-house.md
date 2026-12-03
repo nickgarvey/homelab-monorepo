@@ -452,6 +452,36 @@ So gear flips are a small, selective trade. Take items with their own
 history of sales on the destination, list just under the cheapest, and
 check that the predicted sell-through beats the 8h deposit's break-even.
 
+### How gear picks are made
+
+The steps are in the wow-trading skill ("Gear flips"). The rules so far,
+and why:
+
+- **At least 50s net per sale.** The user's minimum (2026-12-03): smaller
+  gear flips are not worth the trips and the attention.
+- **Check the buy price against a fresh scan.** On 2026-12-03, about an
+  hour after the model ran, 4 of its 7 picks had moved. Horizon Choker's
+  1g55s copy had sold, leaving 4g38s (7g38s at the user's scan). Three
+  suffixed picks (Feral Harness of the Monkey, Robust Tunic of the Tiger,
+  Ritual Leggings of the Eagle) had cheap copies on 110, but those copies
+  were other suffixes. The wanted suffix cost 1g67s, 2g30s and 92s, against
+  model buys of 88s, 50s and 20s.
+- **The buy list's exact-name search handles suffixes correctly.** It
+  searches the base name, and the cap hides the item while its cheapest
+  copy of the wanted suffix is above the cap. So "not on the shopping list"
+  means "not available at the price".
+- **Treat the model's sell chance as optimistic.** For Lei of Lilies it
+  predicted 56% per 8h, where the item's own history on 116 was 25%.
+
+### Experiment log
+
+Gear trades and what the model predicted, for checking against
+Journalator. Predictions are per 8h listing on the destination.
+
+| Date (UTC) | Item | Route | Bought at | Listed at | Predicted sell / 8h | Net if sold | Outcome |
+|---|---|---|---|---|---|---|---|
+| 2026-12-03 | Shadoweave Robe | 110→116 | 1g34s | 4g35s | not scored (picked by hand from vanish prices) | 2g36s | pending |
+
 ## Arbitrage method
 
 This method chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit for

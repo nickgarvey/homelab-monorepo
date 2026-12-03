@@ -225,6 +225,46 @@ Checks that caught errors before:
 - **Skill.** forever-db's `trivial_low`/`trivial_high` are where a recipe turns
   green and grey, not the skill needed to learn it.
 
+### Gear flips: an experiment in progress
+
+Gear is single-item auctions, so there are no partial fills to count, and
+we are still learning what sells. Treat every gear trade as an experiment:
+record the prediction, then check the outcome (doc: "Gear demand" and its
+experiment log; ait epic nix-iBNDf).
+
+1. Re-sync `~/wow-ah` and run the gear model
+   (`packages/wow-ah/gear-model/README.md`, step 5, with a fresh `--out`). Its
+   `candidates_all.csv` has every pick that beats the 8h deposit's
+   break-even by the margin, with route, buy, list price, net, deposit,
+   p(sell/8h) and the destination's own sale history.
+2. Keep only picks that **net at least 50s per sale** after the cut, and
+   that fit the 5–10g gear budget. To clear 50s, list at the item's median
+   past sale price rather than its 25th percentile if that is still within
+   its sale range.
+3. Check every pick against a fresh scan of 110 before loading it. Gear
+   prices move within the hour: cheap copies sell, and the model's buy
+   price can be gone. For a suffixed item, read the exact suffix
+   (`gr:<item>:<index>`, below): the cheap copies of an item are usually
+   other suffixes.
+4. Give the gear table with, per item: buy limit, list price, net if sold,
+   ROI if sold, 8h deposit, sell chance per 8h, break-even, expected profit
+   per 8h listing and expected ROI per 8h, plus the destination evidence
+   (sales, price range, listed now).
+5. After the user picks, load a buy list with only those items and add them
+   to the doc's experiment log with the prediction. When the user next
+   checks, read Journalator for the outcome and fill it in.
+
+Auctionator 358 stores its price database as CBOR parts
+(`AUCTIONATOR_PRICE_DATABASE[realm]` is a list of CBOR strings with
+`serialized = true`), and Forever suffix keys are
+`gr:<item>:<index into Auctionator.Utilities.SuffixLabels>`
+(`Data_Forever/Suffixes.lua` in the Auctionator addon, which also maps bonus
+ids to indices: of the Eagle 5, of the Tiger 12, of the Monkey 51). Until
+`journalator auctionator` reads that format (nix-iBNDf.1), load the file
+with lua5.1 and decode the parts with Python's cbor2; keys and values are
+byte strings, `m` is the last scan's minimum and `a`/`l`/`h` are per scan
+day.
+
 Edges our tools give the user over other players. Look for these:
 - **Restock gaps.** Hourly snapshots show items that sell out and stay
   empty for hours. Refill them first.
