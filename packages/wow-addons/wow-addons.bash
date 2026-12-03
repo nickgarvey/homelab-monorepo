@@ -425,8 +425,10 @@ item_data() {
           tostring(sc.ahOpen), sc.ourLast and os.date("%T", sc.ourLast) or "-",
           sc.auctionatorLast and os.date("%T", sc.auctionatorLast) or "-"))
       else
-        print(string.format("\nscan %d: %s, AH open %s, request %s (%s); clocks before: ours %s, Auctionator's %s",
-          i, os.date("%F %T", sc.requested), tostring(sc.ahOpen), sc.called and "sent" or "failed", tostring(sc.result),
+        print(string.format("\nscan %d: %s%s, AH open %s, request %s (%s); clocks before: ours %s, Auctionator's %s",
+          i, os.date("%F %T", sc.requested),
+          sc.forced and string.format(" FORCED %d:%02d after the last scan", math.floor(sc.sinceLast / 60), sc.sinceLast % 60) or "",
+          tostring(sc.ahOpen), sc.called and "sent" or "failed", tostring(sc.result),
           sc.ourLast and os.date("%T", sc.ourLast) or "-", sc.auctionatorLast and os.date("%T", sc.auctionatorLast) or "-"))
         print(string.format("  data: %s; rows before %s; %d repeat events ignored; watched %s s",
           sc.dataAt and (sc.rows .. " rows after " .. sc.dataAt .. " s") or (sc.noData and "none (no-data message shown)" or "none yet"),

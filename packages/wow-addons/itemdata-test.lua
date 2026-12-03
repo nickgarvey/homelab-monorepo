@@ -305,6 +305,10 @@ Slash("itemscan")
 check(replicateCalls == 1 and (Last("try again in 15:00") ~= nil or Last("try again in 14:") ~= nil), "a second scan waits 15 minutes")
 local refused = sd.scans[#sd.scans]
 check(refused.refused == "15 minutes" and refused.wait ~= nil and refused.ourLast ~= nil, "refused attempt logged with reason and clocks")
+Slash("itemscan force")
+local forced = sd.scans[#sd.scans]
+check(replicateCalls == 2 and forced.forced == true and forced.sinceLast ~= nil and forced.sinceLast < 60
+  and Last("forcing a scan 0:") ~= nil, "itemscan force skips the 15-minute check and is logged: " .. tostring(forced.sinceLast))
 
 -- 7. Next login on the same build: no pop-up; the missing report is shown.
 Reset()

@@ -712,7 +712,9 @@ local function Refuse(reason, text, wait)
   Message(text)
 end
 
-local function StartScan()
+-- force: skip the addon's 15-minute check, to measure the game's own limit;
+-- the attempt is logged with the time since the last scan.
+local function StartScan(force)
   if not ahOpen then
     Refuse("ah closed", "item data: open an auctioneer first; a full scan needs the auction house window")
     return
@@ -725,13 +727,15 @@ local function StartScan()
     Refuse("busy", "item data: still working through the last " .. job.kind .. "; try again when it is done")
     return
   end
-  local wait = SCAN_COOLDOWN - (time() - LastScan())
-  if wait > 0 then
+  local sinceLast = time() - LastScan()
+  local wait = SCAN_COOLDOWN - sinceLast
+  if wait > 0 and not force then
     Refuse("15 minutes", string.format("item data: the game allows one full scan per 15 minutes; try again in %d:%02d",
       math.floor(wait / 60), wait % 60), wait)
     return
   end
   scanLog = LogAttempt({
+    forced = force or nil, sinceLast = sinceLast,
     requested = time(),
     rowsBefore = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or nil,
     events = {}, polls = {}, startGT = GetTime(),
@@ -788,10 +792,16 @@ end
 SLASH_AUCTIONATORNEUTRALHOUSE1 = "/nh"
 SlashCmdList.AUCTIONATORNEUTRALHOUSE = function(msg)
   local cmd = (msg or ""):match("^%s*(%S*)")
+  local arg = (msg or ""):match("^%s*%S+%s+(%S+)")
   if cmd == "itemscan" then
-    StartScan()
+    if arg == "force" then
+      Message(string.format("item data: forcing a scan %d:%02d after the last one, to test the game's limit",
+        math.floor((time() - LastScan()) / 60), (time() - LastScan()) % 60))
+    end
+    StartScan(arg == "force")
   else
-    Message("/nh itemscan: record every item listed here, at an auctioneer, once per game build")
+    Message("/nh itemscan: record every item listed here, at an auctioneer, once per game build;"
+      .. " /nh itemscan force skips the addon's 15-minute check")
   end
 end
 
