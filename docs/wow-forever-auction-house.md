@@ -405,6 +405,53 @@ buys. wowfah reports that a partly sold commodity listing refunds the deposit
 in proportion to the units sold
 (<https://wowfah.com/guides/wow-forever-commodities-and-items>).
 
+## Gear demand
+
+Gear buyers on our houses look like players using the CheapUpgrades addon:
+upgrades for their spec and level, ranked by gain per gold.
+`packages/wow-ah/gear-model/` re-implements that scoring for the popular
+levelling specs, gives every listed gear item and suffix demand features,
+and backtests them. Its README says how to re-run it after a patch. Measured
+on 2026-12-02 over 2026-11-29 to 12-03:
+
+- **Data:** Battle.net has records for only about a third of the gear ids
+  that get listed (1,594 of 4,759). The GearQuest Forever addon's item-stat
+  table fills in almost all the rest. About 43% of gear listings carry a
+  random suffix. Their stats come from Wowhead's Forever tooltips plus a
+  scaling rule (the README's "Random suffixes").
+- **Who plays what:** the 60.tools census (2.58M characters at level 10+) and
+  Raider.IO talent shares put Hunter (15%, Beast Mastery) first, then
+  Paladin (14%, Retribution), Druid (12%, Feral) and Warrior (11%,
+  Protection to about 40). Paladin and Shaman exist on both factions. The
+  median character was level 22, and about 5% were 60.
+- **CheapUpgrades:** compares an item with the best gear the player owns,
+  lists it if the gain is at least 2%, caps price at 50g by default, and ranks
+  by gain ÷ (price + 0.15 × max(50s, L² × 2.5s)). Unless the player picks a
+  spec, it uses the class's first spec, so Paladins default to Holy and
+  Priests to Discipline.
+- **Sales:** on 110, bots cancel and repost gear every hour, often under a
+  different suffix, and vendor-flippers buy near the vendor price. Count a
+  sale only when a listing vanishes at LONG or VERY_LONG time left, no
+  listing of the same item (any suffix) reappears within ±15% of its price,
+  and the price is above 1.25× vendor. Over the 4 days that gave about 85k
+  sales on 110 and 13k on 116. Of new gear listings, 10.8% on 116 and 5.0% on
+  110 sold within 8h.
+- **What predicts a sale:** whether the listing is CheapUpgrades' headline
+  pick (best gain per gold) for many players at its price. Trained before
+  12-01 16:00 and tested after, it raised 116's per-listing AUC from 0.723
+  to 0.740 (gradient boosting 0.727 to 0.764) over a baseline of price,
+  levels, quality, slot and listing counts. The top tenth of listings sold
+  32.8% of the time against 29.9%. On 110 it added almost nothing (0.004
+  AUC). Price, the number of listings of the same item and quality matter
+  more. Being an upgrade for some players at all adds little. Without the
+  suffix stats the features added nothing.
+- **Price moves:** the model barely helps (24h R² 0.145 to 0.160 on 116).
+  A price reverting toward its own median does most of the work.
+
+So gear flips are a small, selective trade. Take items with their own
+history of sales on the destination, list just under the cheapest, and
+check that the predicted sell-through beats the 8h deposit's break-even.
+
 ## Arbitrage method
 
 This method chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit for

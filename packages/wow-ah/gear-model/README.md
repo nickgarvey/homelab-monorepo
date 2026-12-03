@@ -40,17 +40,12 @@ Everything runs on talos from the repo root. `$G` is a directory for the inputs,
          -init packages/wow-ah/duckdb/wow-ah.sql -cmd '.read packages/wow-ah/duckdb/wow-gamedata.sql' \
          -cmd "SET VARIABLE gear_dir = '$G'" -c '.read packages/wow-ah/gear-model/inputs.sql'
 
-4. Optional: `$G/suffix_stats.parquet` with columns `item_id, bonus_id,
-   suffix_name, stats (MAP), source` gives the stats of each random-suffix
-   bonus list (suffix stats only, base item excluded), keyed by the
-   suffix-resolution names (`stamina`, `healing_power`, `fire_spell_power`,
-   `dodge_pct` in % …); Battle.net- (`STAMINA`, `CRIT_RATING`) or
-   GearQuest-style (`sta`, `crit` in %) keys work too. It was built from
-   Wowhead Forever tooltips plus a fitted item-level scaling rule (see
-   `suffix-resolution.md` beside it). Without it, a suffixed listing is
-   scored with GearQuest's chance-weighted mean roll for that item (so every
-   suffix of an item scores the same), and suffixed items GearQuest lacks are
-   left unscored (flag `unscored` in the features).
+4. Random-suffix stats, `$G/suffix_stats.parquet` (see "Random suffixes"
+   below). Without it, a suffixed listing is scored with GearQuest's
+   chance-weighted mean roll for that item (so every suffix of an item scores
+   the same), and suffixed items GearQuest lacks are left unscored (flag
+   `unscored` in the features). On the first run the suffix stats were what
+   made the demand features useful on 116.
 
 5. The model (about a minute):
 
@@ -95,7 +90,62 @@ Everything runs on talos from the repo root. `$G` is a directory for the inputs,
   headline pick (best gain per gold, CheapUpgrades' ranking, price <= 50g) among what is listed on that house
   at that snapshot. A listing only gets its item's `d_top` if it is the cheapest of that item+suffix.
 
+## Random suffixes
+
+A gear listing's random suffix ("of the Bear") is its one `bonus_lists` id.
+Battle.net has no record of suffix stats, the CheapUpgrades addon asks the game
+client, and forever-db has none. Wowhead's Forever tooltip endpoint applies
+bonus ids:
+
+    https://nether.wowhead.com/forever/tooltip/item/<item_id>?bonus=<bonus_id>
+
+It returns the suffixed name and stat lines (www.wowhead.com item pages answer
+403). Measured on 2026-12-02 from 415 tooltips:
+
+- Each of the 112 bonus ids (12688–13181) has one suffix name on every item.
+  12718–12761 is the main set, 12737–12739 jewelry only, 12905–12920
+  weapon-only (separate ids for one- and two-handers), 13002–13181 a few
+  specific items.
+- Each suffixed item has an integer point value k (what "of Stamina" gives on
+  it), and a suffix gives `round_half_up(alloc[stat] × k)` per stat: single
+  stats 1.0, two-stat suffixes about 0.664 each, of Power 2.0 attack power, of
+  Magic 1.178 spell power, of Healing 2.2 healing and 0.734 spell damage.
+- k follows item level and slot group: head/chest/legs about ilvl/2 − 3.5,
+  shoulders/hands/waist/feet about 0.74 of that, back/wrist/off-hand/shield
+  and rings/necks about 0.55; weapons and ranged have their own curves
+  (`suffix/rule.json`). Two items of one level and slot can differ by 1.
+- On 50 held-out combos the result was exact on 42 and within ±1 on every
+  stat on 49.
+- "of X Protection" and "of X Resistance" add a resistance the tooltip does
+  not show; those rows carry only their stamina.
+
+To rebuild after a patch (`$G` as above, with `gear_items.parquet` and
+`gq_item_rolls.parquet` from step 3):
+
+    WOWAH_ROOT=~/wow-ah nix run nixpkgs#duckdb -- -init packages/wow-ah/duckdb/wow-ah.sql \
+      -cmd "SET VARIABLE gear_dir = '$G'" -c '.read packages/wow-ah/gear-model/suffix/combos.sql'
+    P='python3.withPackages (p: [p.duckdb])'
+    for f in packages/wow-ah/gear-model/suffix/samples/sample*.csv; do   # about 1 request a second, cached
+      nix-shell -p "$P" --run "python3 packages/wow-ah/gear-model/suffix/whfetch.py $f $G/wh/tt"
+    done
+    nix-shell -p "$P" --run "python3 packages/wow-ah/gear-model/suffix/whparse.py $G/wh/tt > $G/wh/parsed.jsonl"
+    nix-shell -p "$P" --run "python3 packages/wow-ah/gear-model/suffix/build.py $G packages/wow-ah/gear-model/suffix/samples/sample4.csv"
+
+The sample lists name which (item, bonus) tooltips to fetch: one item per
+bonus id (sample1), the same items without a bonus (sample0), "of Healing"
+and others across slots and levels for the scaling (sample2, sample3), and
+50 random combos kept out of the fit as a holdout (sample4, the second
+argument of `build.py`, which writes its check to `$G/wh/validation.json`).
+A patch that adds bonus ids needs those ids added to sample1.
+`suffix/gqcheck.py $G` compares the result with GearQuest's roll ranges.
+
+`build.py` writes `suffix_names.parquet` (bonus id, name, allocation) and
+`suffix_stats.parquet` (item_id, bonus_id, suffix_name, `stats` keyed
+`stamina`, `healing_power`, `fire_spell_power` …, `stats_bnet` with
+Battle.net keys, k, and `source`: wowhead_exact, wowhead_item_scaled,
+gearquest or scaled_rule).
+
 ## After a game patch
 
-Re-sync the data, re-run steps 2-5, and check `spec_share`/`CLASS_SHARE` against current census numbers.
+Re-sync the data, re-run steps 2-5 (with the suffix rebuild in step 4), and check `spec_share`/`CLASS_SHARE` against current census numbers.
 If the addon adds stat keys, `map_stats` in `gear_model.py` needs the new Battle.net/GearQuest names.
