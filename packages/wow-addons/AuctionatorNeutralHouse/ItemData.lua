@@ -52,6 +52,9 @@ local TIMELINE_MAX = 1080     -- rows: 3 hours at REPORT_SECONDS
 -- Answer-time histogram bucket upper bounds, in seconds.
 local LATENCY_BUCKETS = {0.1, 0.25, 0.5, 1, 2, 5, 10, 30}
 local MAX_TRIES = 5
+-- Bumped when a fix means earlier failures should be tried again: the saved
+-- failed list is cleared once when it differs.
+local DATA_VERSION = 2
 local GEAR_CLASS = {[2] = true, [4] = true}  -- Enum.ItemClass.Weapon, Armor
 
 local function Message(text)
@@ -73,8 +76,12 @@ local function Store()
   local build = Build()
   if type(store) ~= "table" or store.build ~= build or type(store.items) ~= "table"
       or type(store.variants) ~= "table" or type(store.failed) ~= "table" then
-    store = {build = build, items = {}, variants = {}, failed = {}}
+    store = {build = build, items = {}, variants = {}, failed = {}, dataVersion = DATA_VERSION}
     AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = store
+  end
+  if store.dataVersion ~= DATA_VERSION then
+    store.failed = {}
+    store.dataVersion = DATA_VERSION
   end
   return store
 end
@@ -203,8 +210,14 @@ end
 -- One lookup. Returns false when the item is not loaded yet.
 local function Resolve(entry, now)
   local store = Store()
+  -- The client takes a plain item as its id, not as an "item:<id>" string;
+  -- a link with a bonus id has to be passed as a link.
+  local query = entry.link
+  if query:match("^item:%d+$") then
+    query = entry.id
+  end
   local name, link, quality, ilvl, req, _, _, _, equip, _, sell, class, subclass, bind =
-    C_Item.GetItemInfo(entry.link)
+    C_Item.GetItemInfo(query)
   if not name then
     return false
   end
@@ -225,6 +238,11 @@ local function Resolve(entry, now)
   return true
 end
 
+local function Metadata(field)
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  return get and get("AuctionatorNeutralHouse", field) or nil
+end
+
 -- This session's instrumentation, created on first use and kept in the
 -- saved variables (store.runs) so a /reload brings it out of the game.
 local run
@@ -235,8 +253,7 @@ local function Run()
     local latency = {}
     for i = 1, #LATENCY_BUCKETS + 1 do latency[i] = 0 end
     run = {
-      started = time(), startedGT = GetTime(), version = GetAddOnMetadata and
-        GetAddOnMetadata("AuctionatorNeutralHouse", "Version") or nil,
+      started = time(), startedGT = GetTime(), version = Metadata("Version"),
       maxLoading = MAX_LOADING, perFrame = PER_FRAME,
       requested = 0, recorded = 0, requests = 0, rerequests = 0,
       answersOk = 0, answersFailed = 0, answersOther = 0, timeouts = 0,

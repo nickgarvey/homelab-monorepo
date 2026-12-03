@@ -45,6 +45,8 @@ local function Reset()
   C_Item = {
     GetItemInfo = function(x)
       local id, bonus = x, nil
+      -- Like the game client: a bare "item:<id>" string is not accepted.
+      if type(x) == "string" and x:match("^item:%d+$") then return nil end
       if type(x) == "string" then id, bonus = LinkParts(x) end
       local it = ITEMS[id]
       if not it or not loaded[id] then return nil end
@@ -289,6 +291,18 @@ dofile(path)
 Fire("PLAYER_LOGIN")
 Frames(5)
 check(maxOut == 500, "at most 500 requests out at once: " .. maxOut)
+
+-- 10. Failures saved under an older data version are cleared once, so they
+-- are tried again.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = {build = "1.16.0.64000", items = {}, variants = {}, failed = {["2589:"] = 5}}
+AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 8, items = {{2589, 0}}}
+dofile(path)
+loaded[2589] = true
+Fire("PLAYER_LOGIN")
+Frames(3)
+check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[2589] ~= nil and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.failed["2589:"] == nil
+  and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.dataVersion == 2, "old failures cleared and retried")
 
 if failures > 0 then
   print(failures .. " failed")
