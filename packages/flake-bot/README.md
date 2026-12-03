@@ -12,16 +12,17 @@ systems for hosts to switch to without building (ait nix-b77Zn). It runs on wabb
 |---|---|---|
 | `UpdateRun` | `flake-bot-update`, daily 10:00 UTC | Rebuilds `flake-update` (a local branch) as `origin/dev` + one fresh `nix flake update` commit + the patches it carried, builds every target and pushes what built to celler. If every target built: a lock update alone fast-forwards `dev` on GitHub; with anything else on top, it opens or updates a pull request (see "Pull requests"). A failed run pushes nothing to GitHub |
 | `DevBuild` | `flake-bot-dev`, every 15 minutes | Builds `origin/dev`'s head if `manifest.json` does not cover it yet, pushes what built to celler and merges it into `manifest.json` |
+| `UpdaterRun` | `flake-bot-updaters`, daily 09:00 UTC | Runs every updater app (see "Updaters") on `origin/dev`, one commit each for what they changed, builds the targets those commits changed and pushes them to celler, and fast-forwards `dev`. A build failure pushes nothing. An updater that held something back still lands the rest; the run then fails with `HeldBack` |
 
 Targets are every `nixosConfiguration` (its toplevel) and every `checks.x86_64-linux`
 entry. Each is evaluated on its own; all that evaluate are built in one
 `nix build --keep-going`. Both workflows fail, with the failed targets in the error,
 when any target fails; `DevBuild` still publishes the hosts that built.
 
-The worker runs one activity at a time, so builds never compete and the two jobs'
+The worker runs one activity at a time, so builds never compete and the jobs'
 git steps never share the clone. Its state is in `/var/lib/flake-bot`: `repo` (the
-clone), `work/update` and `work/dev` (a worktree each), `logs` (one build log per
-commit).
+clone), `work/update`, `work/dev`, `work/updaters` and `work/updaters-base` (a worktree
+each), `logs` (one build log per commit, one log per updater run).
 
 ## Carried patches
 
@@ -121,6 +122,25 @@ run rebuilds it on the newest `dev` and force-pushes the branch again.
 The bot pushes nothing else to GitHub but `dev` (only fast-forwards, by the ruleset).
 It opens pull requests with the App's Pull requests permission.
 
+## Updaters
+
+An updater is a flake app named `update-<something>` (`apps.x86_64-linux`) that keeps
+pins in the repo current itself; the bot knows nothing about what it updates.
+`UpdaterRun` finds them on `dev` and runs each with `nix run .#update-<something>` in
+its worktree, with `GITHUB_TOKEN` set to the App's token for GitHub's API. The
+contract:
+
+- It edits files in the repo (its working directory is the repo's top).
+- Its stdout is the commit message: the subject on the first line, then the body. The
+  bot commits in the repo's shape with the trailer `Flake-Bot: updater`.
+- Exit 0: done. Exit 1: done, but it held something back (a new version that failed a
+  check); its changes are committed and the run fails with `HeldBack` after landing.
+  Anything else: failed; its changes are dropped.
+
+To add one, define the app in the flake; the next run picks it up. Today:
+`update-wow-addons` (modules/desktop/wow/outputs.nix), which re-pins the WoW Forever
+addons in `modules/desktop/wow/addons.json`.
+
 ## Manifest
 
 `s3://flake-bot/manifest.json` on RGW (`https://rgw.home.garvey.sh/flake-bot/manifest.json`,
@@ -156,6 +176,8 @@ A host that failed to build keeps its previous entry.
 temporal schedule trigger --schedule-id flake-bot-update --namespace flake-bot ...
 ```
 
+(`flake-bot-updaters` for `UpdaterRun`, `flake-bot-dev` for `DevBuild`)
+
 with the connection flags of an identity that may write to the namespace, or from the
 Temporal UI.
 
@@ -169,7 +191,7 @@ workflow, so a restarted worker exports them again at once:
 |---|---|
 | `homelab_flake_bot_last_success_timestamp_seconds{workflow}` | close time of the newest successful run |
 | `homelab_flake_bot_last_run_timestamp_seconds{workflow}` | close time of the newest closed run |
-| `homelab_flake_bot_last_run_failed{workflow,reason}` | 1 if that run failed; `reason` is its error type (`BuildFailed`, `PatchConflict`, `FixFailed`, `FixerBudget`) or status (`Failed`, `TimedOut`, `Terminated`, ...) |
+| `homelab_flake_bot_last_run_failed{workflow,reason}` | 1 if that run failed; `reason` is its error type (`BuildFailed`, `PatchConflict`, `FixFailed`, `FixerBudget`, `HeldBack`, `DevMoved`) or status (`Failed`, `TimedOut`, `Terminated`, ...) |
 | `homelab_flake_bot_last_run_failed_targets{workflow}` | targets that run could not build |
 
 The alerts are in `k8s/manifests/prometheus/rules/flake-bot.yaml` and email once a day
@@ -177,7 +199,8 @@ while they last. They are about the bot failing to run, not about what it found:
 
 | Alert | When |
 |---|---|
-| `FlakeBotRunErrored` | the newest run of either workflow failed for a reason of the bot's own (a step that kept failing, a timeout); not `BuildFailed`, `PatchConflict`, `FixFailed`, `FixerBudget`, or a run someone stopped |
+| `FlakeBotRunErrored` | the newest run of any workflow failed for a reason of the bot's own (a step that kept failing, a timeout); not `BuildFailed`, `PatchConflict`, `FixFailed`, `HeldBack`, `FixerBudget`, or a run someone stopped |
+| `FlakeBotUpdaterHeldBack` | the newest `UpdaterRun` held a new version back (severity info) |
 | `FlakeBotFixerBudget` | litellm refused the fixer for its budget |
 | `FlakeBotUpdateStale` | no successful `UpdateRun` for 3 days; this is also how an update that does not build even after the fixer shows |
 | `FlakeBotDevBuildStale` | no successful `DevBuild` for 12 hours |

@@ -325,11 +325,20 @@ func failedSummary(b BuildResult) string {
 	return fmt.Sprintf("%d of %d targets failed at %s: %s", len(names), len(b.Targets), short(b.Rev), strings.Join(names, ", "))
 }
 
-// EnsureSchedules creates the two Schedules if they do not exist: UpdateRun
-// daily at 10:00 UTC, DevBuild every 15 minutes. Existing ones are left as
-// they are. The worker calls it at start.
+// EnsureSchedules creates the Schedules if they do not exist: UpdaterRun
+// daily at 09:00 UTC, UpdateRun daily at 10:00 UTC, DevBuild every 15
+// minutes. Existing ones are left as they are. The worker calls it at start.
 func EnsureSchedules(ctx context.Context, c client.ScheduleClient) error {
 	for _, s := range []client.ScheduleOptions{
+		{
+			ID: UpdaterScheduleID,
+			Spec: client.ScheduleSpec{
+				Calendars:    []client.ScheduleCalendarSpec{{Hour: []client.ScheduleRange{{Start: 9}}}},
+				TimeZoneName: "UTC",
+			},
+			Action: &client.ScheduleWorkflowAction{ID: UpdaterScheduleID, Workflow: UpdaterRun,
+				TaskQueue: TaskQueue, WorkflowExecutionTimeout: 20 * time.Hour},
+		},
 		{
 			ID: UpdateScheduleID,
 			Spec: client.ScheduleSpec{

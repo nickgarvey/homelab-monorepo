@@ -20,7 +20,7 @@ import (
 )
 
 // Workflows are the workflow types exported, by their Temporal type names.
-var Workflows = []string{"UpdateRun", "DevBuild"}
+var Workflows = []string{"UpdateRun", "DevBuild", "UpdaterRun"}
 
 // Run is one closed run as the metrics see it.
 type Run struct {

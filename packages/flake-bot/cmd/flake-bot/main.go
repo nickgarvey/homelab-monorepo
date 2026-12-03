@@ -188,6 +188,7 @@ func run(c *config) error {
 	})
 	w.RegisterWorkflow(bot.UpdateRun)
 	w.RegisterWorkflow(bot.DevBuild)
+	w.RegisterWorkflow(bot.UpdaterRun)
 	w.RegisterActivity(acts)
 	return w.Run(worker.InterruptCh())
 }
