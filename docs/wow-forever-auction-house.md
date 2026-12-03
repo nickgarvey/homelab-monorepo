@@ -495,9 +495,16 @@ What the first listings taught (2026-12-03):
   quality. Lei of Lilies was charged 1g30s against an estimated 75s,
   Scarlet Gauntlets 34s against 19s, and Blue Suede Shoes 96s65c against 0.
   Blue Suede Shoes then needs 46% sell-through per 8h to break even, which
-  its predicted 14% does not reach. Until the estimate is fixed, take the
-  deposit from Auctionator's posting dialog (or its vendor price cache)
-  before choosing an item, not from the model.
+  its predicted 14% does not reach. Battle.net had no record for Lei of
+  Lilies or Scarlet Gauntlets, and gave Blue Suede Shoes a sell price of 0.
+- **Wowhead's Forever tooltip has the true vendor sell price.**
+  `https://nether.wowhead.com/forever/tooltip/item/<id>` shows "Sell
+  Price", and for all four items listed that day it equalled the deposit
+  charged to the copper: Lei of Lilies 1g30s, Scarlet Gauntlets 34s03c,
+  Blue Suede Shoes 96s65c, Shadoweave Robe 57s38c. That also confirms the 8h
+  deposit on Blackwater is exactly 100% of the vendor sell price. Take the
+  deposit from there for any item whose Battle.net sell price is missing or
+  0. Auctionator's vendor price cache had none of these items.
 
 ## Arbitrage method
 
