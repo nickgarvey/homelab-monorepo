@@ -11,31 +11,39 @@
 --                      ("<itemID>:" with none): the suffixed name,
 --                      C_Item.GetItemStats of the link, and the tooltip's text
 --                      lines ("left\tright") from C_TooltipInfo.GetHyperlink.
---   failed[key]     = requests made, for links the client never loaded.
+--   failed[key]     = seconds spent asking, for links the client never loaded.
+--   lastScan, scannedBuild = when `/nh itemscan` last ran, and for which game
+--                     build it completed.
 --   runs            = the last RUNS_KEPT sessions' instrumentation, newest
---                     last: counters (requests, answers, timeouts, failures by
---                     reason), a histogram of server answer times, and a
---                     timeline row every REPORT_SECONDS (done, waiting,
---                     queued, frame rate), for tuning from outside the game.
+--                     last: counters (requests, answers, failures by reason),
+--                     a histogram of server answer times, and a timeline row
+--                     every REPORT_SECONDS, for tuning from outside the game.
 --
--- Items come from three places:
---   * a full scan (REPLICATE_ITEM_LIST_UPDATE): every listing's link;
---   * search results (ITEM_SEARCH_RESULTS_UPDATED,
---     COMMODITY_SEARCH_RESULTS_UPDATED);
---   * a request list, AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS from the
---     AuctionatorNeutralHouse_ItemRequests addon (written by
---     `nix run .#wow-addons -- item-requests`): item ids and bonus ids the
---     homelab wants, worked through after login.
--- Each link is looked up once per game build; a new build starts the data
--- over. Local work is barely throttled (PER_FRAME links a frame); the server
--- is: an item the client has not loaded is asked for once per item id,
--- whatever the number of suffixes waiting on it, with at most MAX_LOADING ids
--- outstanding. Its links are looked up as soon as ITEM_DATA_LOAD_RESULT says
--- it arrived, so the pace follows the server's answers; an id with no answer
--- is asked again after TIMEOUT_SECONDS, up to MAX_TRIES requests in all; an
--- id the client does not know (C_Item.DoesItemExistByID) or the server
--- reports failed is marked failed at once. While a
--- request list runs, a progress line goes to chat every REPORT_SECONDS.
+-- The data is static within a game build, so it is gathered once per build:
+--   * `/nh itemscan` at an auctioneer runs a full scan
+--     (C_AuctionHouse.ReplicateItems, which works only with the auction house
+--     open and at most once every 15 minutes). The scan brings the item info
+--     of nearly every listing with it, so every listed item and suffix is
+--     recorded at almost no extra cost to the server.
+--   * A request list, AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS from the
+--     AuctionatorNeutralHouse_ItemRequests addon (`nix run .#wow-addons --
+--     item-requests`), fills gaps: item ids and bonus ids the homelab wants
+--     that the scan did not see, looked up after login.
+--   * Full scans run by other addons and search results are recorded too.
+-- A new game build starts the data over, and login then shows a pop-up
+-- asking for /nh itemscan. At login and after each scan or request list, a
+-- chat line says how many items the collector last saw listed on either
+-- house (AUCTIONATOR_NEUTRAL_HOUSE_DATA, from AuctionatorNeutralHouse_Data)
+-- have no item data yet, so it is clear whether another scan is needed.
+--
+-- Items the client has not loaded are asked for one at a time
+-- (C_Item.RequestLoadItemDataByID), once per item id however many suffixes
+-- wait on it, with at most MAX_LOADING ids out. As Auctionator and Baganator
+-- do, an unanswered id is asked again every REASK_SECONDS, and given up after
+-- GIVE_UP_SECONDS; an id the client does not know (C_Item.DoesItemExistByID)
+-- or the server reports failed is given up at once. Local work is barely
+-- throttled. While a scan or request list runs, a progress line goes to chat
+-- every REPORT_SECONDS.
 
 if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForever) then
   return
@@ -44,17 +52,18 @@ end
 -- Local work is not throttled much; only server requests are.
 local PER_FRAME = 200         -- links looked up per frame
 local SCAN_PER_FRAME = 5000   -- replicate rows read per frame
-local MAX_LOADING = 500       -- item ids requested from the server and not yet answered (Auctionator's full scan has no cap)
-local TIMEOUT_SECONDS = 5     -- ask again when the server has not answered by then
+local MAX_LOADING = 100       -- item ids asked of the server and not yet answered
+local REASK_SECONDS = 0.4     -- ask an unanswered id again after this (as Auctionator does)
+local GIVE_UP_SECONDS = 30    -- stop asking for an id after this long
+local SCAN_COOLDOWN = 15 * 60 -- the game allows one full scan per 15 minutes
 local REPORT_SECONDS = 10     -- progress line in chat, and a timeline row, while working
 local RUNS_KEPT = 5
 local TIMELINE_MAX = 1080     -- rows: 3 hours at REPORT_SECONDS
 -- Answer-time histogram bucket upper bounds, in seconds.
 local LATENCY_BUCKETS = {0.1, 0.25, 0.5, 1, 2, 5, 10, 30}
-local MAX_TRIES = 5
 -- Bumped when a fix means earlier failures should be tried again: the saved
 -- failed list is cleared once when it differs.
-local DATA_VERSION = 2
+local DATA_VERSION = 3
 local GEAR_CLASS = {[2] = true, [4] = true}  -- Enum.ItemClass.Weapon, Armor
 
 local function Message(text)
@@ -126,18 +135,23 @@ local function MakeLink(id, bonus)
 end
 
 -- queue: links ready to look up. waiting[itemID]: links of an item asked of
--- the server, {entries, deadline}; one request per item id, however
--- many suffixes wait on it. deferred: links of uncached items held back
--- while MAX_LOADING requests are out.
+-- the server, {entries, lastAt}; one request per item id, however many
+-- suffixes wait on it. deferred: links of uncached items held back while
+-- MAX_LOADING ids are out.
 local queue, head = {}, 1
 local queued = {}
 local waiting, loading = {}, 0
--- asked[itemID]: requests sent this session, capped at MAX_TRIES in total,
--- even when the server says an item loaded but its link still has no info.
-local asked = {}
+-- firstAsked[itemID]: when this session first asked for it. An id is given up
+-- GIVE_UP_SECONDS after that, even when the server says it loaded but its
+-- link still has no info, so nothing is asked for without end.
+local firstAsked = {}
 local deferred = {}
-local requestTotal, requestPending = 0, 0
+-- job: the scan or request list being worked through, for progress lines and
+-- the summary at its end: {kind, total, pending, reading, auctions,
+-- itemsBefore, variantsBefore, failedBefore}.
+local job
 local nextReport = 0
+local ahOpen = false
 local frame = CreateFrame("Frame")
 
 -- Known: the plain item is recorded, and for gear its variant too.
@@ -154,7 +168,7 @@ end
 
 local Work
 
-local function Enqueue(link, fromRequest)
+local function Enqueue(link, forJob)
   local id, bonuses = ParseLink(link)
   if not id then
     return
@@ -165,9 +179,10 @@ local function Enqueue(link, fromRequest)
     return
   end
   queued[key] = true
-  queue[#queue + 1] = {link = link, id = id, key = key, request = fromRequest}
-  if fromRequest then
-    requestPending = requestPending + 1
+  queue[#queue + 1] = {link = link, id = id, key = key, job = forJob}
+  if forJob then
+    forJob.total = forJob.total + 1
+    forJob.pending = forJob.pending + 1
   end
   frame:SetScript("OnUpdate", Work)
 end
@@ -190,20 +205,81 @@ local function TooltipLines(link)
   return lines
 end
 
+local function Count(t)
+  local n = 0
+  for _ in pairs(t) do n = n + 1 end
+  return n
+end
+
+local function NewJob(kind)
+  local store = Store()
+  return {kind = kind, total = 0, pending = 0, reading = false, auctions = 0,
+    itemsBefore = Count(store.items), variantsBefore = Count(store.variants), failedBefore = Count(store.failed)}
+end
+
+-- How many items the collector last saw listed on either house have no
+-- item data yet; nil without the collector's data addon.
+local function MissingReport()
+  local data = AUCTIONATOR_NEUTRAL_HOUSE_DATA
+  if type(data) ~= "table" or type(data.houses) ~= "table" then
+    return
+  end
+  local store = Store()
+  local listed, missing, failed = {}, 0, 0
+  for _, house in pairs(data.houses) do
+    for id in pairs(type(house) == "table" and house.items or {}) do
+      listed[id] = true
+    end
+  end
+  local total = 0
+  for id in pairs(listed) do
+    total = total + 1
+    if store.items[id] == nil then
+      missing = missing + 1
+      if store.failed[id .. ":"] then
+        failed = failed + 1
+      end
+    end
+  end
+  if total == 0 then
+    return
+  end
+  if missing == 0 then
+    Message(string.format("item data: all %d items listed on Alliance and Booty Bay have data", total))
+  else
+    Message(string.format("item data: %d of %d items listed on Alliance and Booty Bay have no data yet"
+      .. " (%d of them could not be loaded); /nh itemscan at an auctioneer to fill them", missing, total, failed))
+  end
+end
+
+-- The job's summary, once its links are all looked up (and, for a scan, all
+-- its rows read).
+local function JobDone(j)
+  if j ~= job or j.pending > 0 or j.reading then
+    return
+  end
+  local store = Store()
+  local items = Count(store.items) - j.itemsBefore
+  local variants = Count(store.variants) - j.variantsBefore
+  local failed = Count(store.failed) - j.failedBefore
+  if j.kind == "scan" then
+    store.scannedBuild = Build()
+    Message(string.format("item data: scanned %d auctions; %d new items, %d new gear variants, %d failed."
+      .. " /reload to save.", j.auctions, items, variants, failed))
+  else
+    Message(string.format("item data: request list done; %d new items, %d new gear variants, %d failed."
+      .. " /reload to save.", items, variants, failed))
+  end
+  job = nil
+  MissingReport()
+end
+
 local function Finish(entry)
   queued[entry.key] = nil
-  if entry.request then
-    requestPending = requestPending - 1
-    if requestPending == 0 and requestTotal > 0 then
-      local store = Store()
-      local items, variants, failed = 0, 0, 0
-      for _ in pairs(store.items) do items = items + 1 end
-      for _ in pairs(store.variants) do variants = variants + 1 end
-      for _ in pairs(store.failed) do failed = failed + 1 end
-      Message(string.format("item data: request list done; %d items, %d gear variants recorded, %d failed",
-        items, variants, failed))
-      requestTotal = 0
-    end
+  local j = entry.job
+  if j then
+    j.pending = j.pending - 1
+    JobDone(j)
   end
 end
 
@@ -254,10 +330,10 @@ local function Run()
     for i = 1, #LATENCY_BUCKETS + 1 do latency[i] = 0 end
     run = {
       started = time(), startedGT = GetTime(), version = Metadata("Version"),
-      maxLoading = MAX_LOADING, perFrame = PER_FRAME,
-      requested = 0, recorded = 0, requests = 0, rerequests = 0,
-      answersOk = 0, answersFailed = 0, answersOther = 0, timeouts = 0,
-      failed = {unknown = 0, server = 0, tries = 0}, peakWaiting = 0,
+      maxLoading = MAX_LOADING, perFrame = PER_FRAME, reask = REASK_SECONDS, giveUp = GIVE_UP_SECONDS,
+      requested = 0, scanned = 0, recorded = 0, requests = 0, rerequests = 0,
+      answersOk = 0, answersFailed = 0, answersOther = 0,
+      failed = {unknown = 0, server = 0, timeout = 0}, peakWaiting = 0,
       latency = latency, latencyBuckets = LATENCY_BUCKETS, timeline = {},
     }
     table.insert(store.runs, run)
@@ -274,27 +350,29 @@ local function Sample(now)
     return
   end
   r.timeline[#r.timeline + 1] = {
-    math.floor(now - r.startedGT + 0.5), requestTotal - requestPending, loading, #deferred,
+    math.floor(now - r.startedGT + 0.5), job and (job.total - job.pending) or 0, loading, #deferred,
     #queue - head + 1, r.requests, r.answersOk + r.answersFailed,
     GetFramerate and math.floor(GetFramerate() + 0.5) or nil,
   }
 end
 
 local function Request(id, w, now)
-  asked[id] = (asked[id] or 0) + 1
+  firstAsked[id] = firstAsked[id] or now
   local r = Run()
   r.requests = r.requests + 1
-  if w.sentAt then
+  if w.lastAt then
     r.rerequests = r.rerequests + 1
+  else
+    w.sentAt = now
   end
-  w.sentAt = now
-  w.deadline = now + TIMEOUT_SECONDS
+  w.lastAt = now
   C_Item.RequestLoadItemDataByID(id)
 end
 
--- reason: "unknown" (not in the game), "server" (failed answer), "tries".
-local function Fail(entry, reason)
-  Store().failed[entry.key] = asked[entry.id] or 0
+-- reason: "unknown" (not in the game), "server" (failed answer), "timeout".
+local function Fail(entry, reason, now)
+  local since = firstAsked[entry.id]
+  Store().failed[entry.key] = since and math.floor((now or GetTime()) - since + 0.5) or 0
   local f = Run().failed
   f[reason] = (f[reason] or 0) + 1
   Finish(entry)
@@ -317,24 +395,22 @@ function Work()
   if now >= nextReport then
     nextReport = now + REPORT_SECONDS
     Sample(now)
-    if requestTotal > 0 then
+    if job then
       local f = Run().failed
-      Message(string.format("item data: %d of %d requested items done; %d waiting on the server, %d queued behind them;"
-        .. " failed: %d unknown id, %d by the server, %d out of tries",
-        requestTotal - requestPending, requestTotal, loading, #deferred, f.unknown or 0, f.server or 0, f.tries or 0))
+      Message(string.format("item data: %d of %d %s done; %d waiting on the server, %d queued behind them;"
+        .. " failed: %d unknown id, %d by the server, %d timed out",
+        job.total - job.pending, job.total, job.kind == "scan" and "scanned items" or "requested items",
+        loading, #deferred, f.unknown or 0, f.server or 0, f.timeout or 0))
     end
   end
   for id, w in pairs(waiting) do
-    if w.deadline <= now then
-      Run().timeouts = Run().timeouts + 1
-      if (asked[id] or 0) >= MAX_TRIES then
-        for _, entry in ipairs(w.entries) do
-          Fail(entry, "tries")
-        end
-        Release(id)
-      else
-        Request(id, w, now)
+    if now - firstAsked[id] >= GIVE_UP_SECONDS then
+      for _, entry in ipairs(w.entries) do
+        Fail(entry, "timeout", now)
       end
+      Release(id)
+    elseif now - w.lastAt >= REASK_SECONDS then
+      Request(id, w, now)
     end
   end
   local stamp = time()
@@ -347,11 +423,11 @@ function Work()
       Finish(entry)
     elseif C_Item.DoesItemExistByID and not C_Item.DoesItemExistByID(entry.id) then
       -- Not in this game's data (ids from other WoW versions): no request.
-      Fail(entry, "unknown")
+      Fail(entry, "unknown", now)
     elseif waiting[entry.id] then
       table.insert(waiting[entry.id].entries, entry)
-    elseif (asked[entry.id] or 0) >= MAX_TRIES then
-      Fail(entry, "tries")
+    elseif firstAsked[entry.id] and now - firstAsked[entry.id] >= GIVE_UP_SECONDS then
+      Fail(entry, "timeout", now)
     elseif loading < MAX_LOADING then
       local w = {entries = {entry}}
       waiting[entry.id] = w
@@ -366,7 +442,7 @@ function Work()
   end
   if head > #queue then
     queue, head = {}, 1
-    if next(waiting) == nil and #deferred == 0 then
+    if next(waiting) == nil and #deferred == 0 and not (job and job.reading) then
       Sample(now)
       Run().finished = time()
       Run().seconds = math.floor(now - Run().startedGT + 0.5)
@@ -410,30 +486,78 @@ local function Loaded(id, success)
     if success then
       queue[#queue + 1] = entry
     else
-      Fail(entry, "server")
+      Fail(entry, "server", GetTime())
     end
   end
   Release(id)
 end
 
--- A full scan's rows, read a batch per frame.
+-- A full scan's rows, read a batch per frame. A scan started by /nh itemscan
+-- belongs to that job; one another addon ran is recorded without a summary.
 local scanFrame = CreateFrame("Frame")
+local scanAwaited
 local function ReadReplicate()
   local total = C_AuctionHouse.GetNumReplicateItems() or 0
+  local j = scanAwaited and job and job.kind == "scan" and job or nil
+  scanAwaited = nil
+  if j then
+    j.reading, j.auctions = true, total
+    Run().scanned = Run().scanned + total
+  end
   local index = 0
   scanFrame:SetScript("OnUpdate", function()
     local stop = math.min(index + SCAN_PER_FRAME, total)
     for i = index, stop - 1 do
       local link = C_AuctionHouse.GetReplicateItemLink(i)
       if link then
-        Enqueue(link, false)
+        Enqueue(link, j)
       end
     end
     index = stop
     if index >= total then
       scanFrame:SetScript("OnUpdate", nil)
+      if j then
+        j.reading = false
+        JobDone(j)
+        frame:SetScript("OnUpdate", Work)
+      end
     end
   end)
+end
+
+local function LastScan()
+  local ours = Store().lastScan or 0
+  local theirs = Auctionator.SavedState and Auctionator.SavedState.TimeOfLastReplicateScan or 0
+  return math.max(ours, theirs)
+end
+
+local function StartScan()
+  if not ahOpen then
+    Message("item data: open an auctioneer first; a full scan needs the auction house window")
+    return
+  end
+  if job then
+    Message("item data: still working through the last " .. job.kind .. "; try again when it is done")
+    return
+  end
+  local wait = SCAN_COOLDOWN - (time() - LastScan())
+  if wait > 0 then
+    Message(string.format("item data: the game allows one full scan per 15 minutes; try again in %d:%02d",
+      math.floor(wait / 60), wait % 60))
+    return
+  end
+  local now = time()
+  Store().lastScan = now
+  -- Auctionator keeps its own 15-minute clock; tell it a scan just ran.
+  if Auctionator.SavedState then
+    Auctionator.SavedState.TimeOfLastReplicateScan = now
+  end
+  job = NewJob("scan")
+  job.reading = true
+  scanAwaited = true
+  nextReport = GetTime() + REPORT_SECONDS
+  C_AuctionHouse.ReplicateItems()
+  Message("item data: full scan started; the game may pause for a few seconds when it arrives")
 end
 
 local function LoadRequests()
@@ -441,21 +565,45 @@ local function LoadRequests()
   if type(list) ~= "table" or type(list.items) ~= "table" then
     return
   end
-  local before = requestPending
+  local j = NewJob("request list")
+  job = j
   for _, item in ipairs(list.items) do
     if type(item) == "table" and tonumber(item[1]) then
-      Enqueue(MakeLink(tonumber(item[1]), tonumber(item[2])), true)
+      Enqueue(MakeLink(tonumber(item[1]), tonumber(item[2])), j)
     end
   end
-  requestTotal = requestPending - before
   nextReport = GetTime() + REPORT_SECONDS
-  Run().requested = Run().requested + requestTotal
-  if requestTotal > 0 then
-    Message(string.format("item data: looking up %d requested items in the background", requestTotal))
+  Run().requested = Run().requested + j.total
+  if j.total > 0 then
+    Message(string.format("item data: looking up %d requested items in the background", j.total))
+  else
+    job = nil
+  end
+end
+
+if StaticPopupDialogs then
+  StaticPopupDialogs.AUCTIONATOR_NEUTRAL_HOUSE_ITEMSCAN = {
+    text = "Neutral House: this game build has no item scan yet.\n\n"
+      .. "At an auctioneer, type /nh itemscan to record every listed item's"
+      .. " vendor price and stats for the homelab. Once per patch.",
+    button1 = OKAY or "OK",
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+  }
+end
+
+SLASH_AUCTIONATORNEUTRALHOUSE1 = "/nh"
+SlashCmdList.AUCTIONATORNEUTRALHOUSE = function(msg)
+  local cmd = (msg or ""):match("^%s*(%S*)")
+  if cmd == "itemscan" then
+    StartScan()
+  else
+    Message("/nh itemscan: record every item listed here, at an auctioneer, once per game build")
   end
 end
 
 frame:RegisterEvent("PLAYER_LOGIN")
+frame:RegisterEvent("AUCTION_HOUSE_SHOW")
+frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
 frame:RegisterEvent("REPLICATE_ITEM_LIST_UPDATE")
 frame:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
 frame:RegisterEvent("COMMODITY_SEARCH_RESULTS_UPDATED")
@@ -464,7 +612,22 @@ frame:SetScript("OnEvent", function(_, event, a1, ...)
   if event == "ITEM_DATA_LOAD_RESULT" then
     Loaded(a1, select(1, ...))
   elseif event == "PLAYER_LOGIN" then
+    if Store().scannedBuild ~= Build() and StaticPopup_Show then
+      StaticPopup_Show("AUCTIONATOR_NEUTRAL_HOUSE_ITEMSCAN")
+    end
+    MissingReport()
     LoadRequests()
+  elseif event == "AUCTION_HOUSE_SHOW" then
+    ahOpen = true
+  elseif event == "AUCTION_HOUSE_CLOSED" then
+    ahOpen = false
+    if scanAwaited then
+      scanAwaited = nil
+      if job and job.kind == "scan" then
+        job = nil
+      end
+      Message("item data: the auction house closed before the scan arrived; /nh itemscan again in 15 minutes")
+    end
   elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
     ReadReplicate()
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and a1 then

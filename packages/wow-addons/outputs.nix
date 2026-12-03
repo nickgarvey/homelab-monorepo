@@ -118,13 +118,14 @@ in
     cat > $TMPDIR/sv.lua <<'EOF'
     AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = {build = "1.60.1.1", items = {[1] = {}}, variants = {}, failed = {["2:"] = 0},
       runs = {{started = 0, version = "1.7.6", maxLoading = 500, requested = 10, recorded = 9, requests = 4, rerequests = 1,
-        answersOk = 3, answersFailed = 0, answersOther = 2, timeouts = 1, peakWaiting = 3,
+        answersOk = 3, answersFailed = 0, answersOther = 2, peakWaiting = 3, scanned = 7,
         failed = {unknown = 1}, latency = {3, 0, 0, 0, 0, 0, 0, 0, 0}, latencyBuckets = {0.1, 0.25, 0.5, 1, 2, 5, 10, 30},
         timeline = {{10, 5, 3, 0, 2, 4, 3, 144}}, finished = 20, seconds = 20}}}
     EOF
     WOW_DIR=$TMPDIR/wow ${lib.getExe package} item-data status $TMPDIR/sv.lua > $TMPDIR/st.txt
     grep -q '1 items, 0 gear variants, 1 failed' $TMPDIR/st.txt
-    grep -q 'requested 10, recorded 9; failed: 1 unknown id' $TMPDIR/st.txt
+    grep -q 'scanned 7 auctions, requested 10, recorded 9; failed: 1 unknown id' $TMPDIR/st.txt
+    grep -q 'item scan: not done for this build' $TMPDIR/st.txt
     grep -q 'finished in 20 s' $TMPDIR/st.txt
     grep -q '10 5 3 0 2 4 3 144' $TMPDIR/st.txt
     touch $out

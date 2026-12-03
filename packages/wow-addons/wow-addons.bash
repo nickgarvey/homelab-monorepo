@@ -412,14 +412,17 @@ item_data() {
     if type(d) ~= "table" then print("no item data yet") return end
     local function n(t) local c = 0 for _ in pairs(t or {}) do c = c + 1 end return c end
     print(string.format("build %s: %d items, %d gear variants, %d failed", tostring(d.build), n(d.items), n(d.variants), n(d.failed)))
+    print(string.format("item scan: %s", d.scannedBuild == d.build and ("done for this build, last " .. os.date("%F %T", d.lastScan or 0))
+      or "not done for this build"))
     for i, r in ipairs(d.runs or {}) do
       print(string.format("\nrun %d: %s, version %s, cap %s, %s",
         i, os.date("%F %T", r.started), tostring(r.version), tostring(r.maxLoading),
         r.finished and ("finished in " .. tostring(r.seconds) .. " s") or "not finished at save"))
-      print(string.format("  requested %d, recorded %d; failed: %d unknown id, %d server, %d out of tries",
-        r.requested, r.recorded, r.failed.unknown or 0, r.failed.server or 0, r.failed.tries or 0))
-      print(string.format("  server: %d requests (%d repeats), %d answered ok, %d failed, %d timeouts, peak %d waiting, %d answers for others",
-        r.requests, r.rerequests, r.answersOk, r.answersFailed, r.timeouts, r.peakWaiting, r.answersOther))
+      print(string.format("  scanned %d auctions, requested %d, recorded %d; failed: %d unknown id, %d server, %d timed out",
+        r.scanned or 0, r.requested, r.recorded, r.failed.unknown or 0, r.failed.server or 0,
+        (r.failed.timeout or 0) + (r.failed.tries or 0)))
+      print(string.format("  server: %d requests (%d repeats), %d answered ok, %d failed, peak %d waiting, %d answers for others",
+        r.requests, r.rerequests, r.answersOk, r.answersFailed, r.peakWaiting, r.answersOther))
       local parts = {}
       for j, c in ipairs(r.latency) do
         local b = r.latencyBuckets[j]
