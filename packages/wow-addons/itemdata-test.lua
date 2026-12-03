@@ -153,6 +153,11 @@ for _, m in ipairs(messages) do
   if m:find("requested items done;", 1, true) then progress = progress + 1 end
 end
 check(progress >= 2 and progress <= 3, "a progress line every 10 s while it ran (" .. progress .. ")")
+local last
+for _, m in ipairs(messages) do if m:find("requested items done;", 1, true) then last = m end end
+check(last and last:find("failed: 0 unknown id, 0 by the server, 0 out of tries", 1, true) ~= nil
+  or last and last:find("failed: 0 unknown id, 0 by the server, 1 out of tries", 1, true) ~= nil,
+  "progress line carries failures by reason: " .. tostring(last))
 local run = store.runs and store.runs[#store.runs]
 check(run ~= nil and run.requested == 4 and run.recorded == 3, "run: 4 requested, 3 recorded")
 check(run and run.requests == 7 and run.rerequests == 4 and run.timeouts == 5,

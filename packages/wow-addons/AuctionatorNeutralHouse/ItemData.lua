@@ -318,8 +318,10 @@ function Work()
     nextReport = now + REPORT_SECONDS
     Sample(now)
     if requestTotal > 0 then
-      Message(string.format("item data: %d of %d requested items done; %d waiting on the server, %d queued behind them",
-        requestTotal - requestPending, requestTotal, loading, #deferred))
+      local f = Run().failed
+      Message(string.format("item data: %d of %d requested items done; %d waiting on the server, %d queued behind them;"
+        .. " failed: %d unknown id, %d by the server, %d out of tries",
+        requestTotal - requestPending, requestTotal, loading, #deferred, f.unknown or 0, f.server or 0, f.tries or 0))
     end
   end
   for id, w in pairs(waiting) do
