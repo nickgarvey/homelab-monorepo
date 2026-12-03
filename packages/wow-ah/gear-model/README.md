@@ -13,6 +13,8 @@ relist on 110). Tracked in ait epic nix-iBNDf.
 | `inputs.sql` | Builds `gear_items.parquet`, `gear_sources.parquet`, `gq_item_rolls.parquet` from the collector's items, forever-db and the GearQuest dump. |
 | `auctions.sql` | Per-auction outcomes (strict sale, sale within 8h) and per-snapshot cheapest prices on 110 and 116; run by the script. |
 | `gear_model.py` | Scoring, demand features, backtest, candidates. |
+| `itemdata/wowhead-missing.jsonl` | Wowhead tooltips of the listed items the game client never loaded (see "Item data"). |
+| `suffix/whitems.py` | Parses cached Wowhead tooltips into that file's records. |
 
 ## Run
 
@@ -40,14 +42,22 @@ Everything runs on talos from the repo root. `$G` is a directory for the inputs,
          -init packages/wow-ah/duckdb/wow-ah.sql -cmd '.read packages/wow-ah/duckdb/wow-gamedata.sql' \
          -cmd "SET VARIABLE gear_dir = '$G'" -c '.read packages/wow-ah/gear-model/inputs.sql'
 
-4. Random-suffix stats, `$G/suffix_stats.parquet` (see "Random suffixes"
+4. The game client's item data, `$G/itemdata/` (see "Item data" below), once per
+   patch after a `/nh itemscan` and `/reload` in game:
+
+       nix run .#wow-addons -- item-data export $G/itemdata
+
+   Without it the script falls back to Battle.net sell prices and the suffix
+   rule, as before.
+
+5. Random-suffix stats, `$G/suffix_stats.parquet` (see "Random suffixes"
    below). Without it, a suffixed listing is scored with GearQuest's
    chance-weighted mean roll for that item (so every suffix of an item scores
    the same), and suffixed items GearQuest lacks are left unscored (flag
    `unscored` in the features). On the first run the suffix stats were what
    made the demand features useful on 116.
 
-5. The model (about a minute):
+6. The model (about a minute):
 
        nix-shell -p 'python3.withPackages (p: with p; [duckdb numpy pandas scikit-learn scipy pyarrow])' \
          --run "python3 packages/wow-ah/gear-model/gear_model.py --gear-dir $G --out $OUT \
@@ -90,13 +100,41 @@ Everything runs on talos from the repo root. `$G` is a directory for the inputs,
   headline pick (best gain per gold, CheapUpgrades' ranking, price <= 50g) among what is listed on that house
   at that snapshot. A listing only gets its item's `d_top` if it is the cheapest of that item+suffix.
 
+## Item data
+
+`wow-addons item-data export DIR` writes what our AuctionatorNeutralHouse
+addon recorded from the game client (`/nh itemscan` at an auctioneer, once per
+patch; nix-iBNDf.4) as `items.parquet` (vendor sell price, item level,
+required level, quality, class, bind) and `variants.parquet` (one row per
+item+bonus with the client's own stats, `ITEM_MOD_*_SHORT` keys, ratings as
+ratings, and tooltip lines). The script reads it from `<gear-dir>/itemdata`
+(`--item-data` to change) and uses it ahead of everything else:
+
+- **Sell price** (the deposit base, and the floor in `sale_strict`): client,
+  then `itemdata/wowhead-missing.jsonl`, then Battle.net, then an estimate.
+  Battle.net has no sell price for most gear (3,976 of 5,189 armor items the
+  client recorded on 2026-12-03) and 0 for some (Blue Suede Shoes: 0 there,
+  96s65c in game); the estimate it fell back to was a median 21 % low.
+- **Stats**: a variant the client recorded is scored with its exact stats,
+  replacing the base stats plus suffix estimate; items without Battle.net or
+  GearQuest stats take the plain item's client stats.
+
+The suffix rule below was checked against 19,142 client-recorded variants on
+2026-12-03: every stat exact on 83 % of them, 98.7 % of stat values within ±1.
+
+`itemdata/wowhead-missing.jsonl` covers the 344 listed items the client
+never loaded on 2026-12-03 (plain items only, no suffixes; nix-iBNDf.8 is the
+addon bug). It was fetched with `suffix/whfetch.py --max-requests 344` and
+parsed with `suffix/whitems.py <tooltip dir> suffix/whparse.py`. Rebuild it
+only for items the client still cannot load after a patch.
+
 ## Random suffixes
 
 A gear listing's random suffix ("of the Bear") is its one `bonus_lists` id.
 Battle.net has no record of suffix stats, the CheapUpgrades addon asks the game
-client, and forever-db has none. The in-game item-data collector
-(nix-iBNDf.4) is meant to be the primary source of suffix stats. Wowhead is a
-last-resort fallback for a handful of items; its Forever tooltip endpoint
+client, and forever-db has none. The game client's item data (above) is the
+primary source of suffix stats; the rule below covers variants it has not
+seen. Wowhead is a last-resort fallback for a handful of items; its Forever tooltip endpoint
 applies bonus ids:
 
     https://nether.wowhead.com/forever/tooltip/item/<item_id>?bonus=<bonus_id>
@@ -154,5 +192,5 @@ gearquest or scaled_rule).
 
 ## After a game patch
 
-Re-sync the data, re-run steps 2-5 (with the suffix rebuild in step 4), and check `spec_share`/`CLASS_SHARE` against current census numbers.
+Re-sync the data, run `/nh itemscan` in game, re-run steps 2-6 (with the suffix rebuild in step 5), and check `spec_share`/`CLASS_SHARE` against current census numbers.
 If the addon adds stat keys, `map_stats` in `gear_model.py` needs the new Battle.net/GearQuest names.

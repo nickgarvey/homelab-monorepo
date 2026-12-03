@@ -146,6 +146,23 @@ SUFFIX_DIRECT = {'stamina': 'STAMINA', 'intellect': 'INTELLECT', 'spirit': 'SPIR
                  'spell_damage': 'SPELL_POWER', 'dodge_pct': 'DODGE', 'parry_pct': 'PARRY', 'crit_pct': 'CRIT',
                  'hit_pct': 'HIT', 'block_pct': 'BLOCK'}
 SUFFIX_DIRECT.update({s.lower() + '_spell_power': s + '_DAMAGE_DONE' for s in SCHOOLS})
+SUFFIX_DIRECT.update({'mp5': 'MP5', 'hp5': 'HP5', 'armor_bonus': 'ARMOR'})
+
+
+def client_key(k):
+    """The game client's C_Item.GetItemStats keys (item-data export) -> Battle.net-style keys:
+    ITEM_MOD_STAMINA_SHORT -> STAMINA, ITEM_MOD_FIRE_DAMAGE_DONE_SHORT -> BONUS_STAT_FIRE_DAMAGE_DONE,
+    RESISTANCE0_NAME (armor) -> EXTRA_ARMOR. Ratings stay ratings (14 crit rating = 1 %)."""
+    if k == 'RESISTANCE0_NAME':
+        return 'EXTRA_ARMOR'
+    if not (k.startswith('ITEM_MOD_') and k.endswith('_SHORT')):
+        return None
+    k = k[len('ITEM_MOD_'):-len('_SHORT')]
+    if k == 'HEALTH_REGEN':
+        return 'HEALTH_REGENERATION'
+    if k.endswith('_DAMAGE_DONE') and k[:-len('_DAMAGE_DONE')] in SCHOOLS:
+        return 'BONUS_STAT_' + k
+    return k
 
 
 def map_stats(stats):
@@ -231,7 +248,44 @@ def parse_args():
     p.add_argument('--budget-min', type=int, default=50000)
     p.add_argument('--budget-max', type=int, default=100000)
     p.add_argument('--margin', type=float, default=0.10, help='sell prob must beat break-even by this (absolute)')
-    return p.parse_args()
+    p.add_argument('--item-data', help='`wow-addons item-data export` directory (items.parquet, variants.parquet); '
+                   'default <gear-dir>/itemdata')
+    p.add_argument('--wowhead-items', default=os.path.join(HERE, 'itemdata', 'wowhead-missing.jsonl'),
+                   help='Wowhead tooltips of items the game client never loaded (plain items only)')
+    a = p.parse_args()
+    a.item_data = a.item_data or os.path.join(a.gear_dir, 'itemdata')
+    return a
+
+
+def load_item_data(a, con):
+    """Tables item_sell (item_id, sell, sell_source) and variant_stats (item_id, bonus, stats, stats_source):
+    the game client's own data (item-data export) first, then the Wowhead supplement for items it lacks."""
+    parts_sell, parts_var = [], []
+    ip, vp = os.path.join(a.item_data, 'items.parquet'), os.path.join(a.item_data, 'variants.parquet')
+    if os.path.exists(ip):
+        parts_sell.append(f"SELECT item_id, sell, 'ingame' AS sell_source, 1 AS pri FROM read_parquet('{ip}') WHERE sell IS NOT NULL")
+    if os.path.exists(vp):
+        parts_var.append(f"""SELECT item_id, bonus, stats, 'ingame' AS stats_source,
+                                  stats['ITEM_MOD_DAMAGE_PER_SECOND_SHORT'] AS dps, 1 AS pri
+                             FROM read_parquet('{vp}')""")
+    if a.wowhead_items and os.path.exists(a.wowhead_items):
+        wh = f"""read_json('{a.wowhead_items}', format = 'newline_delimited',
+                 columns = {{item_id: 'INTEGER', bonus: 'INTEGER', sell: 'BIGINT', stats: 'MAP(VARCHAR, DOUBLE)'}})"""
+        parts_sell.append(f"SELECT item_id, sell, 'wowhead' AS sell_source, 2 AS pri FROM {wh} WHERE sell IS NOT NULL")
+        parts_var.append(f"""SELECT item_id, bonus, stats, 'wowhead' AS stats_source, NULL::DOUBLE AS dps, 2 AS pri
+                             FROM {wh} WHERE cardinality(stats) > 0""")
+    if not parts_sell:
+        parts_sell.append("SELECT NULL::INTEGER AS item_id, NULL::BIGINT AS sell, NULL::VARCHAR AS sell_source, 1 AS pri WHERE false")
+    if not parts_var:
+        parts_var.append("SELECT NULL::INTEGER AS item_id, NULL::INTEGER AS bonus, NULL::MAP(VARCHAR, DOUBLE) AS stats, "
+                         "NULL::VARCHAR AS stats_source, NULL::DOUBLE AS dps, 1 AS pri WHERE false")
+    con.execute(f"""CREATE OR REPLACE TABLE item_sell AS SELECT item_id, sell, sell_source FROM ({' UNION ALL '.join(parts_sell)})
+                     QUALIFY row_number() OVER (PARTITION BY item_id ORDER BY pri) = 1""")
+    con.execute(f"""CREATE OR REPLACE TABLE variant_stats AS SELECT item_id, bonus, stats, stats_source, dps
+                     FROM ({' UNION ALL '.join(parts_var)})
+                     QUALIFY row_number() OVER (PARTITION BY item_id, bonus ORDER BY pri) = 1""")
+    n = con.sql("SELECT (SELECT count(*) FROM item_sell), (SELECT count(*) FROM variant_stats)").fetchone()
+    return f'{n[0]} sell prices, {n[1]} variant stat sets ({a.item_data}; {a.wowhead_items})'
 
 
 def main():
@@ -242,6 +296,8 @@ def main():
     con.execute(f"SET VARIABLE wowah_root = '{a.wowah_root}'")
     con.execute(f"SET VARIABLE wowgd_root = '{a.wowgd_root}'")
     con.execute(f"SET VARIABLE since = TIMESTAMPTZ '{a.since}'")
+    item_data_info = load_item_data(a, con)
+    log('item data:', item_data_info)
     log('auctions.sql')
     con.execute(open(os.path.join(HERE, 'auctions.sql')).read())
 
@@ -318,7 +374,7 @@ def load_items(a, con, K):
         SELECT gi.item_id, gi.name, gi.quality, gi.slot, gi.armor_class, gi.weapon_type,
                d.class AS iclass, d.subclass, coalesce(gi.required_level, d.required_level, 0) AS req,
                gi.item_level AS ilvl, d.allowable_class, gi.armor, gi.dps, gi.bnet_stats, gi.gq_stats,
-               gi.stats_source, v.vendor_price,
+               gi.stats_source, v.vendor_price, v.vendor_source,
                coalesce(s.quest_count, 0) AS quest_count, coalesce(s.drop_max_chance_pct, 0) AS drop_chance,
                s.crafted_by
         FROM gear_items gi JOIN gd_item d USING (item_id)
@@ -340,6 +396,37 @@ def load_items(a, con, K):
             if k in kidx:
                 X[i, kidx[k]] += v
         has_stats[i] = r.stats_source is not None and not pd.isna(r.stats_source)
+
+    # Full stats of an item+bonus from the game client (or Wowhead, plain items only; its stats leave out
+    # the base armor), which replace the item's base stats and any suffix estimate.
+    def full_stats(r, base_armor):
+        st = as_dict(r.stats)
+        if r.stats_source == 'ingame':
+            st = {client_key(k): v for k, v in st.items() if client_key(k)}
+        v = np.zeros(len(K), dtype=np.float32)
+        for k, x in map_stats(st).items():
+            if k in kidx:
+                v[kidx[k]] += x
+        if r.stats_source != 'ingame' and 'ARMOR' in kidx:
+            v[kidx['ARMOR']] += base_armor
+        return v
+
+    vs = con.sql("SELECT item_id, bonus, stats, stats_source, dps FROM variant_stats").df()
+    vstats = {(int(r.item_id), int(r.bonus)): r for r in vs.itertuples()}
+    base_source = items.stats_source.where(items.stats_source.notna(), None).astype(object).to_numpy(copy=True)
+    # Items without Battle.net or GearQuest stats take the plain item's client stats.
+    for i, r in enumerate(items.itertuples()):
+        s = vstats.get((int(r.item_id), 0))
+        if s is None:
+            continue
+        if (pd.isna(r.dps) or not r.dps) and not pd.isna(s.dps):
+            items.loc[i, 'dps'] = s.dps
+        if has_stats[i]:
+            continue
+        X[i] = full_stats(s, 0 if pd.isna(r.armor) else r.armor)
+        has_stats[i] = True
+        base_source[i] = s.stats_source
+    items['stats_source'] = base_source
     items['dps'] = items['dps'].fillna(0).astype(np.float32)
     items['has_stats'] = has_stats
     items['iidx'] = np.arange(len(items))
@@ -394,12 +481,29 @@ def load_items(a, con, K):
             if k in kidx:
                 Xs[j, kidx[k]] += v
         src[j] = 'gq_mean_roll'
+    # Client (or Wowhead) stats of the exact item+bonus, where recorded, replace base + suffix estimate.
+    vstat_src = np.full(len(var), None, dtype=object)
+    for j, r in enumerate(var.itertuples()):
+        s = vstats.get((int(r.item_id), int(r.bonus)))
+        if s is None:
+            continue
+        armor = items.armor.iat[r.iidx]
+        Xs[j] = full_stats(s, 0 if pd.isna(armor) else armor) - X[r.iidx]
+        vstat_src[j] = s.stats_source
+        if r.bonus != 0:
+            src[j] = s.stats_source
+    n_bonus = int((var.bonus != 0).sum())
+    n_client = int(sum(1 for j in range(len(var)) if var.bonus.iat[j] != 0 and vstat_src[j] is not None))
+    info += f'; client/Wowhead stats for {n_client} of {n_bonus} suffixed and ' \
+            f'{int(sum(1 for j in range(len(var)) if var.bonus.iat[j] == 0 and vstat_src[j] is not None))} ' \
+            f'of {len(var) - n_bonus} plain variants'
     var['suffix_source'] = src
     var['suffix_name'] = suffix_name
+    var['variant_stats_source'] = vstat_src
     it = items.set_index('iidx')
-    var = var.join(it[['name', 'quality', 'slot', 'iclass', 'subclass', 'req', 'ilvl', 'vendor_price',
+    var = var.join(it[['name', 'quality', 'slot', 'iclass', 'subclass', 'req', 'ilvl', 'vendor_price', 'vendor_source',
                        'has_stats', 'armor_class', 'weapon_type', 'allowable_class', 'dps']], on='iidx')
-    var['scored'] = var.has_stats & (var.suffix_source != 'unknown')
+    var['scored'] = (var.has_stats | var.variant_stats_source.notna()) & (var.suffix_source != 'unknown')
     items.attrs['X'] = X
     var.attrs['Xs'] = Xs
     return items, var, info
@@ -1074,7 +1178,7 @@ def write_outputs(a, R, cands, var, specs, pops, suffix_info):
              f'{a.margin:.2f} and the destination\'s own 8h sell-through for the item+bonus is >= break-even. '
              'List price = 25th percentile of the strict-sale prices on the destination, capped 1c under the '
              'cheapest one listed there now (110 relists: under the second cheapest). '
-             '"*" = deposit from an estimated vendor price (no Battle.net record).', '',
+             '"*" = deposit from an estimated vendor price (no game-client, Wowhead or Battle.net record).', '',
              f'Budget {g(a.budget_min)}–{g(a.budget_max)}; picked {len(pick)} items for '
              f'{g(pick.buy.sum() if len(pick) else 0)}.', '',
              '| route | item | suffix | req | buy | list | net | deposit | p(sell/8h) | break-even | exp. profit/8h | '
@@ -1217,7 +1321,10 @@ def write_report(a, con, R, cands, var, n_upgrade_rows, suffix_info):
             '- Shirts, tabards and relics are not scored (CheapUpgrades shows none of them).',
             '- The per-listing model learns price and competition effects across items, not a within-item price '
             'elasticity; candidates are priced from each item\'s own sale history and p mainly ranks them.',
-            '- Vendor sell prices exist only for items Battle.net returns; other deposits are estimated (×1.25).', '',
+            '- Vendor sell prices (deposits) come from the game client (`wow-addons item-data export`), then the '
+            'Wowhead supplement, then Battle.net, which has none for most gear and 0 for some; items in none of '
+            'them get an estimate (×1.25 a fit on item level, quality and slot).',
+            '- Item+suffix variants the client recorded are scored with its exact stats; the rest as above.', '',
             '## Candidates', '',
             f'{len(cands[1])} flips picked for {g(cands[1].buy.sum() if len(cands[1]) else 0)}: see candidates.md.']
     open(os.path.join(a.out, 'report.md'), 'w').write('\n'.join(out) + '\n')

@@ -4,6 +4,7 @@
 --   wowah_root  local copy of s3://wow-ah (aws s3 sync), e.g. ~/wow-ah
 --   wowgd_root  local copy of s3://wow-gamedata, e.g. ~/wow-gamedata
 --   since       first snapshot time to read (TIMESTAMPTZ)
+-- and the table item_sell (item_id, sell, sell_source).
 -- It leaves three tables for the script: snaps, auctions, snap_var.
 --
 -- Per auction (auction_id is unique within a house): first and last sighting,
@@ -14,8 +15,8 @@
 --   relist        a new auction of the same item+bonus at +-15% appears in the
 --                 snapshot it was last seen in or the next one (cancel/expire and repost)
 --   relist_any    the same with any bonus of the item (bots repost suffix items this way)
---   sale_strict   van_long, no relist of either kind, and (where Battle.net gives a
---                 vendor sell price) unit price above 1.25x that price
+--   sale_strict   van_long, no relist of either kind, and (where the vendor sell
+--                 price is known) unit price above 1.25x that price
 --   sale_8h       sale_strict within 8h of first sighting (a stand-in for "sold
 --                 during one 8h listing")
 
@@ -27,11 +28,17 @@ CREATE OR REPLACE TABLE gd_item AS
   SELECT * FROM read_parquet(
     getvariable('wowgd_root') || '/tables/item/version=' || getvariable('wowgd_version') || '/*.parquet', hive_partitioning = false);
 
--- Battle.net vendor sell price, current version of each item.
+-- Vendor sell price: the game client's (item_sell, which gear_model.py loads
+-- from the item-data export and the Wowhead supplement) where it has one,
+-- else Battle.net's (current version of each item), which lacks most gear.
 CREATE OR REPLACE TABLE vendor AS
-  SELECT item_id, sell_price AS vendor_price
-  FROM read_parquet(getvariable('wowah_root') || '/items/*/*.parquet', hive_partitioning = true)
-  QUALIFY row_number() OVER (PARTITION BY item_id ORDER BY last_modified DESC, fetched_at DESC) = 1;
+  WITH bnet AS (
+    SELECT item_id, sell_price
+    FROM read_parquet(getvariable('wowah_root') || '/items/*/*.parquet', hive_partitioning = true)
+    QUALIFY row_number() OVER (PARTITION BY item_id ORDER BY last_modified DESC, fetched_at DESC) = 1)
+  SELECT item_id, coalesce(s.sell, b.sell_price) AS vendor_price, b.sell_price AS bnet_vendor_price,
+         CASE WHEN s.sell IS NOT NULL THEN s.sell_source WHEN b.sell_price IS NOT NULL THEN 'bnet' END AS vendor_source
+  FROM bnet b FULL JOIN item_sell s USING (item_id);
 
 CREATE OR REPLACE TEMP TABLE gl AS
   SELECT l.house, l.snapshot_time, l.auction_id, l.item_id,

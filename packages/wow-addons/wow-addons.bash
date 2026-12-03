@@ -24,6 +24,8 @@
 #   item-requests status|clear [DIR]
 #   item-data status [FILE]  what our addon has recorded about items, and the
 #                          instrumentation of its last runs (after a /reload)
+#   item-data export DIR [FILE]  those items and gear variants as Parquet
+#                          (items.parquet, variants.parquet), for the gear model
 #
 # Home-manager installs the addons, ours included, as symlinks into the Nix
 # store (modules/desktop/wow/addons.nix); snapshots keep those links as links.
@@ -484,6 +486,79 @@ item_data() {
 LUA
 }
 
+# item-data export DIR [FILE]: the recorded items and gear variants as
+# Parquet, for packages/wow-ah/gear-model.
+#   items.parquet     item_id, name, sell (copper), ilvl, req, quality, class,
+#                     subclass, equip, bind, seen, build
+#   variants.parquet  item_id, bonus (0 for none), name, stats
+#                     (MAP(VARCHAR, DOUBLE), the client's ITEM_MOD_*_SHORT and
+#                     RESISTANCE<n>_NAME keys), lines, seen, build
+item_data_export() {
+  local out="${1:-}" sv="${2:-}"
+  [[ -n "$out" ]] || die "usage: item-data export DIR [FILE]"
+  if [[ -z "$sv" ]]; then
+    sv=$(find "$wow/WTF/Account" -path '*/SavedVariables/AuctionatorNeutralHouse.lua' -not -path '*/WTF/Account/*/*/*/SavedVariables/*' | head -1)
+  fi
+  [[ -n "$sv" && -f "$sv" ]] || die "no AuctionatorNeutralHouse saved variables found"
+  mkdir -p "$out"
+  local tmp
+  tmp=$(mktemp -d)
+  lua - "$sv" "$tmp" <<'LUA'
+    dofile(arg[1])
+    local d = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
+    if type(d) ~= "table" or type(d.items) ~= "table" then error("no item data in " .. arg[1]) end
+    local function str(s)
+      if s == nil then return "null" end
+      return '"' .. tostring(s):gsub('[%c"\\]', function(c)
+        if c == '"' then return '\\"' elseif c == "\\" then return "\\\\" end
+        return string.format("\\u%04x", c:byte())
+      end) .. '"'
+    end
+    local function num(n) return type(n) == "number" and string.format("%.17g", n) or "null" end
+    local build = str(d.build)
+    local f = assert(io.open(arg[2] .. "/items.jsonl", "w"))
+    for id, it in pairs(d.items) do
+      f:write(string.format('{"item_id":%d,"name":%s,"sell":%s,"ilvl":%s,"req":%s,"quality":%s,"class":%s,'
+        .. '"subclass":%s,"equip":%s,"bind":%s,"seen":%s,"build":%s}\n', id, str(it.name), num(it.sell),
+        num(it.ilvl), num(it.req), num(it.quality), num(it.class), num(it.subclass), str(it.equip),
+        num(it.bind), num(it.seen), build))
+    end
+    f:close()
+    f = assert(io.open(arg[2] .. "/variants.jsonl", "w"))
+    for key, v in pairs(d.variants or {}) do
+      local id, bonus = key:match("^(%d+):(%d*)$")
+      if id then
+        local stats = {}
+        for k, x in pairs(v.stats or {}) do stats[#stats + 1] = str(k) .. ":" .. num(x) end
+        table.sort(stats)
+        local lines = {}
+        for _, l in ipairs(v.lines or {}) do lines[#lines + 1] = str(l) end
+        f:write(string.format('{"item_id":%s,"bonus":%s,"name":%s,"stats":{%s},"lines":[%s],"seen":%s,"build":%s}\n',
+          id, bonus ~= "" and bonus or "0", str(v.name), table.concat(stats, ","), table.concat(lines, ","),
+          num(v.seen), build))
+      end
+    end
+    f:close()
+LUA
+  duckdb -c "
+    COPY (SELECT item_id::INTEGER AS item_id, name, sell::BIGINT AS sell, ilvl::INTEGER AS ilvl, req::INTEGER AS req,
+                 quality::INTEGER AS quality, class::INTEGER AS class, subclass::INTEGER AS subclass, equip,
+                 bind::INTEGER AS bind, to_timestamp(seen) AS seen, build
+          FROM read_json('$tmp/items.jsonl', format = 'newline_delimited',
+               columns = {item_id: 'INTEGER', name: 'VARCHAR', sell: 'BIGINT', ilvl: 'INTEGER', req: 'INTEGER',
+                          quality: 'INTEGER', class: 'INTEGER', subclass: 'INTEGER', equip: 'VARCHAR',
+                          bind: 'INTEGER', seen: 'DOUBLE', build: 'VARCHAR'})
+          ORDER BY item_id) TO '$out/items.parquet' (FORMAT parquet);
+    COPY (SELECT item_id, bonus, name, stats, lines, to_timestamp(seen) AS seen, build
+          FROM read_json('$tmp/variants.jsonl', format = 'newline_delimited',
+               columns = {item_id: 'INTEGER', bonus: 'INTEGER', name: 'VARCHAR', stats: 'MAP(VARCHAR, DOUBLE)',
+                          lines: 'VARCHAR[]', seen: 'DOUBLE', build: 'VARCHAR'})
+          ORDER BY item_id, bonus) TO '$out/variants.parquet' (FORMAT parquet);
+    SELECT (SELECT count(*) FROM '$out/items.parquet') AS items, (SELECT count(*) FROM '$out/variants.parquet') AS variants;
+  "
+  rm -rf "$tmp"
+}
+
 cmd="${1:-}"
 shift || true
 # `check DIR` needs only DIR: flake-bot runs it on wabbajack, which has no game.
@@ -500,7 +575,12 @@ users) users ;;
 collector-data) collector_data "$@" ;;
 buy-list) buy_list "$@" ;;
 item-requests) item_requests "$@" ;;
-item-data) [[ "${1:-}" == status ]] && shift; item_data "$@" ;;
+item-data)
+  case "${1:-}" in
+  export) shift; item_data_export "$@" ;;
+  status) shift; item_data "$@" ;;
+  *) item_data "$@" ;;
+  esac ;;
 *) sed -n 's/^#   /  /p' "$0" >&2
    die "usage: wow-addons COMMAND" ;;
 esac

@@ -144,6 +144,21 @@ in
     grep -q 'read: 41234 rows, 6000 new, 35234 already known or queued, in 1.2 s' $TMPDIR/st.txt
     grep -q 'result: 4347 new items, 2904 new gear variants, 0 failed' $TMPDIR/st.txt
     grep -q '37 of 4812 listed items without data (5 could not be loaded)' $TMPDIR/st.txt
+
+    cat > $TMPDIR/sv2.lua <<'EOF'
+    AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = {build = "1.60.1.1",
+      items = {[7411] = {name = 'Infiltrator "Cloak"', sell = 129, ilvl = 31, req = 26, quality = 2, class = 4,
+        subclass = 1, equip = "INVTYPE_CLOAK", bind = 2, seen = 1796307870}},
+      variants = {["7411:"] = {name = "Infiltrator Cloak", stats = {RESISTANCE0_NAME = 22}, lines = {"a\tb"}, seen = 1},
+        ["7411:12731"] = {name = "Infiltrator Cloak of Stamina", stats = {ITEM_MOD_STAMINA_SHORT = 6, RESISTANCE0_NAME = 22},
+          lines = {}, seen = 1}}}
+    EOF
+    WOW_DIR=$TMPDIR/wow ${lib.getExe package} item-data export $TMPDIR/ix $TMPDIR/sv2.lua
+    duckdb -csv -noheader -c "
+      SELECT name, sell, req, bind FROM '$TMPDIR/ix/items.parquet';
+      SELECT bonus, stats['ITEM_MOD_STAMINA_SHORT'], len(lines) FROM '$TMPDIR/ix/variants.parquet' ORDER BY bonus;
+    " > $TMPDIR/ix.csv
+    printf '%s\n' '"Infiltrator ""Cloak""",129,26,2' '0,NULL,1' '12731,6.0,0' | diff - $TMPDIR/ix.csv
     touch $out
   '';
 }

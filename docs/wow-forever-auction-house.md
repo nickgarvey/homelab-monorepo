@@ -96,7 +96,7 @@ price goes ahead of you.
 | The forever-ah MCP (forever-ah.com) | 14-day hourly or daily lowest and median per house (`us-110`, `us-116`, …); `sold_per_day_estimate`; 14-day `market_value`; lowest price on every house | Its sales estimate probably counts cancellations as sales |
 | Game data: the WoW Forever MCP's game tools, plus DuckDB over `s3://wow-gamedata` | What items are for: recipes, quests, drops, vendors (see "Game data") | forever-db has no reagents; vendor prices are rare |
 | The user's Auctionator scans: `journalator auctionator`, on talos | Per item, the minimum price and units available at the user's last in-game scan, and the low and high minimum for each day of the last few weeks | Only the house the user scanned, which the file does not record; saved only after /reload or logout |
-| Item data from the game client: our addon's `ItemData.lua` (`AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA`), on talos; `nix run .#wow-addons -- item-data status` | Per item, the vendor sell price (what deposits are a share of), item level, required level, quality, class and slot; per gear item and random suffix, the suffixed name, `GetItemStats` and the tooltip lines | Gathered once per game build: the user types `/nh itemscan` at the Stormwind auctioneer (a full scan, `C_AuctionHouse.ReplicateItems`, which works only with the auction house open and once per 15 minutes), and gaps are filled with `nix run .#wow-addons -- item-requests FILE.tsv` (item id, bonus id). Login shows a pop-up on a new build, and a chat line counts listed items still without data. Saved only after /reload or logout |
+| Item data from the game client: our addon's `ItemData.lua` (`AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA`), on talos; `nix run .#wow-addons -- item-data status`, and `item-data export DIR` for Parquet | Per item, the vendor sell price (what deposits are a share of), item level, required level, quality, class and slot; per gear item and random suffix, the suffixed name, `GetItemStats` and the tooltip lines | Gathered once per game build: the user types `/nh itemscan` at the Stormwind auctioneer (a full scan, `C_AuctionHouse.ReplicateItems`, which works only with the auction house open and once per 15 minutes), and gaps are filled with `nix run .#wow-addons -- item-requests FILE.tsv` (item id, bonus id). Login shows a pop-up on a new build, and a chat line counts listed items still without data. Saved only after /reload or logout |
 
 Use ours for everything: what is listed now, listing-level behaviour,
 whether a price gap is normal or a spike (the hourly floor over the days we
@@ -509,6 +509,17 @@ What the first listings taught (2026-12-03):
   deposit on Blackwater is exactly 100% of the vendor sell price. Take the
   deposit from there for any item whose Battle.net sell price is missing or
   0. Auctionator's vendor price cache had none of these items.
+- **The gear model now takes sell prices and stats from the game client.**
+  Rebuilt on 2026-12-03 from `wow-addons item-data export` (the 06:24 scan
+  at 110: 8,717 items, 25,767 gear variants) plus Wowhead tooltips for the
+  344 listed items the client never loaded
+  (`packages/wow-ah/gear-model/README.md`, "Item data"). Battle.net had no
+  sell price for 3,976 of the 5,189 armor items recorded. On the candidates,
+  the old estimate (already ×1.25) was a median 21% under the true deposit,
+  and 66% under at the 90th percentile; Lei of Lilies and Blue Suede Shoes
+  drop out at their real deposits. The client's exact stats cover 85% of
+  gear sightings on 110 and 83% on 116 in 2026-11-29 to 12-03; the suffix
+  rule they replace was exact on every stat for 83% of 19,142 variants.
 
 ## Arbitrage method
 
