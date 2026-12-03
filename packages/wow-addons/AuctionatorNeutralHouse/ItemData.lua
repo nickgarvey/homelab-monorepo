@@ -22,17 +22,22 @@
 --     `nix run .#wow-addons -- item-requests`): item ids and bonus ids the
 --     homelab wants, worked through after login.
 -- Each link is looked up once per game build; a new build starts the data
--- over. Lookups run a few per frame, with a cap on items waiting for the
--- server, so a full scan or a long request list never stalls the client.
+-- over. Local work is barely throttled (PER_FRAME links a frame); the server
+-- is: an item the client has not loaded is asked for once per item id,
+-- whatever the number of suffixes waiting on it, with at most MAX_LOADING ids
+-- outstanding. Its links are looked up as soon as ITEM_DATA_LOAD_RESULT says
+-- it arrived, so the pace follows the server's answers; an id with no answer
+-- is asked again after TIMEOUT_SECONDS, up to MAX_TRIES times.
 
 if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForever) then
   return
 end
 
-local PER_FRAME = 3           -- links looked up per frame
-local SCAN_PER_FRAME = 500    -- replicate rows read per frame
-local MAX_LOADING = 20        -- items requested from the server and not yet loaded
-local RETRY_SECONDS = 2
+-- Local work is not throttled much; only server requests are.
+local PER_FRAME = 200         -- links looked up per frame
+local SCAN_PER_FRAME = 5000   -- replicate rows read per frame
+local MAX_LOADING = 20        -- item ids requested from the server and not yet answered
+local TIMEOUT_SECONDS = 5     -- ask again when the server has not answered by then
 local MAX_TRIES = 5
 local GEAR_CLASS = {[2] = true, [4] = true}  -- Enum.ItemClass.Weapon, Armor
 
@@ -100,9 +105,14 @@ local function MakeLink(id, bonus)
   return "item:" .. id
 end
 
+-- queue: links ready to look up. waiting[itemID]: links of an item asked of
+-- the server, {entries, tries, deadline}; one request per item id, however
+-- many suffixes wait on it. deferred: links of uncached items held back
+-- while MAX_LOADING requests are out.
 local queue, head = {}, 1
 local queued = {}
-local loading = 0
+local waiting, loading = {}, 0
+local deferred = {}
 local requestTotal, requestPending = 0, 0
 local frame = CreateFrame("Frame")
 
@@ -131,7 +141,7 @@ local function Enqueue(link, fromRequest)
     return
   end
   queued[key] = true
-  queue[#queue + 1] = {link = link, id = id, key = key, tries = 0, after = 0, request = fromRequest}
+  queue[#queue + 1] = {link = link, id = id, key = key, request = fromRequest}
   if fromRequest then
     requestPending = requestPending + 1
   end
@@ -198,52 +208,83 @@ local function Resolve(entry, now)
   return true
 end
 
+local function Request(id, w, now)
+  w.tries = w.tries + 1
+  w.deadline = now + TIMEOUT_SECONDS
+  C_Item.RequestLoadItemDataByID(id)
+end
+
+-- A request finished (answered or given up): its slot frees, and the links
+-- held back get another look.
+local function Release(id)
+  waiting[id] = nil
+  loading = loading - 1
+  for _, entry in ipairs(deferred) do
+    queue[#queue + 1] = entry
+  end
+  deferred = {}
+  frame:SetScript("OnUpdate", Work)
+end
+
 function Work()
   local now = GetTime()
-  local done = 0
-  local scanned = 0
-  while head <= #queue and done < PER_FRAME and scanned < 50 do
-    scanned = scanned + 1
-    local entry = queue[head]
-    if entry.after > now then
-      break
-    end
-    head = head + 1
-    if entry.loading then
-      loading = loading - 1
-      entry.loading = nil
-    end
-    if Resolve(entry, time()) then
-      done = done + 1
-      Finish(entry)
-    elseif loading >= MAX_LOADING then
-      -- Wait for the server before asking for more.
-      head = head - 1
-      queue[head] = entry
-      break
-    else
-      entry.tries = entry.tries + 1
-      if entry.tries > MAX_TRIES then
-        Store().failed[entry.key] = entry.tries
-        Finish(entry)
+  for id, w in pairs(waiting) do
+    if w.deadline <= now then
+      if w.tries >= MAX_TRIES then
+        for _, entry in ipairs(w.entries) do
+          Store().failed[entry.key] = w.tries
+          Finish(entry)
+        end
+        Release(id)
       else
-        C_Item.RequestLoadItemDataByID(entry.id)
-        loading = loading + 1
-        entry.loading = true
-        entry.after = now + RETRY_SECONDS
-        queue[#queue + 1] = entry
+        Request(id, w, now)
       end
     end
   end
+  local stamp = time()
+  local stop = math.min(#queue, head + PER_FRAME - 1)
+  while head <= stop do
+    local entry = queue[head]
+    head = head + 1
+    if Resolve(entry, stamp) then
+      Finish(entry)
+    elseif waiting[entry.id] then
+      table.insert(waiting[entry.id].entries, entry)
+    elseif loading < MAX_LOADING then
+      local w = {entries = {entry}, tries = 0}
+      waiting[entry.id] = w
+      loading = loading + 1
+      Request(entry.id, w, now)
+    else
+      deferred[#deferred + 1] = entry
+    end
+  end
   if head > #queue then
-    queue, head, loading = {}, 1, 0
-    frame:SetScript("OnUpdate", nil)
-  elseif head > 1000 then
+    queue, head = {}, 1
+    if next(waiting) == nil and #deferred == 0 then
+      frame:SetScript("OnUpdate", nil)
+    end
+  elseif head > 5000 then
     local rest = {}
     for i = head, #queue do
       rest[#rest + 1] = queue[i]
     end
     queue, head = rest, 1
+  end
+end
+
+-- The server answered for an item: look its links up again now, or on a
+-- failed answer, ask again at the deadline.
+local function Loaded(id, success)
+  local w = waiting[id]
+  if w == nil then
+    return
+  end
+  if success then
+    for _, entry in ipairs(w.entries) do
+      queue[#queue + 1] = entry
+    end
+    Release(id)
   end
 end
 
@@ -288,19 +329,22 @@ frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("REPLICATE_ITEM_LIST_UPDATE")
 frame:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
 frame:RegisterEvent("COMMODITY_SEARCH_RESULTS_UPDATED")
-frame:SetScript("OnEvent", function(_, event, arg)
-  if event == "PLAYER_LOGIN" then
+frame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+frame:SetScript("OnEvent", function(_, event, a1, ...)
+  if event == "ITEM_DATA_LOAD_RESULT" then
+    Loaded(a1, select(1, ...))
+  elseif event == "PLAYER_LOGIN" then
     LoadRequests()
   elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
     ReadReplicate()
-  elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and arg then
-    for i = 1, C_AuctionHouse.GetNumItemSearchResults(arg) or 0 do
-      local info = C_AuctionHouse.GetItemSearchResultInfo(arg, i)
+  elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and a1 then
+    for i = 1, C_AuctionHouse.GetNumItemSearchResults(a1) or 0 do
+      local info = C_AuctionHouse.GetItemSearchResultInfo(a1, i)
       if info and info.itemLink then
         Enqueue(info.itemLink, false)
       end
     end
-  elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" and arg then
-    Enqueue("item:" .. arg, false)
+  elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" and a1 then
+    Enqueue("item:" .. a1, false)
   end
 end)

@@ -11,7 +11,7 @@ local function check(cond, what)
 end
 
 local frames, messages, clock, build
-local loaded, requested, neverLoads, replicate
+local loaded, requested, neverLoads, replicate, answers, maxOut, out
 
 -- item id -> GetItemInfo values; class 4 = armor, 7 = trade goods.
 local ITEMS = {
@@ -30,7 +30,7 @@ end
 
 local function Reset()
   frames, messages, clock, build = {}, {}, 100, "1.16.0.64000"
-  loaded, requested, neverLoads, replicate = {}, {}, {[99999] = true}, {}
+  loaded, requested, neverLoads, replicate, answers, maxOut, out = {}, {}, {[99999] = true}, {}, {}, 0, {}
   function CreateFrame()
     local f = {events = {}, scripts = {}}
     function f:RegisterEvent(e) self.events[e] = true end
@@ -58,7 +58,11 @@ local function Reset()
     end,
     RequestLoadItemDataByID = function(id)
       requested[id] = (requested[id] or 0) + 1
-      if not neverLoads[id] then loaded[id] = true end
+      out[id] = true
+      local n = 0
+      for _ in pairs(out) do n = n + 1 end
+      if n > maxOut then maxOut = n end
+      if not neverLoads[id] then table.insert(answers, id) end
     end,
   }
   C_TooltipInfo = {GetHyperlink = function(link)
@@ -77,9 +81,9 @@ local function Reset()
   Auctionator = {Constants = {IsForever = true}, Utilities = {Message = function(m) table.insert(messages, m) end}}
 end
 
-local function Fire(event, arg)
+local function Fire(event, ...)
   for _, f in ipairs(frames) do
-    if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, arg) end
+    if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
   end
 end
 
@@ -87,6 +91,13 @@ end
 local function Frames(n, dt)
   for _ = 1, n do
     clock = clock + (dt or 0.02)
+    local now = answers
+    answers = {}
+    for _, id in ipairs(now) do
+      loaded[id] = true
+      out[id] = nil
+      Fire("ITEM_DATA_LOAD_RESULT", id, true)
+    end
     for _, f in ipairs(frames) do
       if f.scripts.OnUpdate then f.scripts.OnUpdate(f, dt or 0.02) end
     end
@@ -126,7 +137,7 @@ check(whale and whale.lines[1] == "Nomad Trousers of the Whale" and whale.lines[
 check(store.items[9756] and store.items[9756].name == "Nomad Trousers", "plain item keeps the unsuffixed name")
 check(requested[9756] and requested[9756] >= 1, "an uncached item was requested from the server")
 check(store.items[2589] and store.items[2589].sell == 13 and store.variants["2589:"] == nil, "non-gear: item only, no variant")
-check(store.failed["99999:"] == 6 and store.items[99999] == nil, "never-loading item marked failed after its tries")
+check(store.failed["99999:"] == 5 and store.items[99999] == nil, "never-loading item marked failed after its tries")
 check(requested[99999] == 5, "it was requested 5 times: " .. tostring(requested[99999]))
 check(messages[#messages]:find("request list done; 3 items, 2 gear variants recorded, 1 failed", 1, true) ~= nil,
   "done message: " .. tostring(messages[#messages]))
@@ -167,27 +178,50 @@ Frames(5)
 check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.build == "1.16.1.65000" and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[9756] == nil
   and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[2589] ~= nil, "new build: data started over")
 
--- 5. Throttle: at most 3 lookups a frame.
+-- 5. Local lookups: 200 a frame for cached items.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
 local many = {}
-for i = 1, 30 do
+for i = 1, 300 do
   ITEMS[50000 + i] = {name = "Thing " .. i, quality = 1, ilvl = 1, req = 0, equip = "", sell = i, class = 7, subclass = 0, bind = 0}
-  loaded[50000 + i] = true
   many[i] = {50000 + i, 0}
 end
 AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 3, items = many}
 dofile(path)
-for i = 1, 30 do loaded[50000 + i] = true end
+for i = 1, 300 do loaded[50000 + i] = true end
 Fire("PLAYER_LOGIN")
 Frames(1)
-local n = 0
-for _ in pairs(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items) do n = n + 1 end
-check(n == 3, "3 lookups in the first frame, got " .. n)
-Frames(10)
-n = 0
-for _ in pairs(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items) do n = n + 1 end
-check(n == 30, "all 30 after 11 frames, got " .. n)
+local function Count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+check(Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items) == 200, "200 lookups in the first frame")
+Frames(1)
+check(Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items) == 300 and Idle(), "all 300 after 2 frames, then idle")
+
+-- 6. Server side: one request per item id, at most 20 out at once, and
+-- cached items are not held up behind uncached ones.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
+local reqs = {}
+for i = 1, 60 do
+  ITEMS[60000 + i] = {name = "Gear " .. i, quality = 2, ilvl = 20, req = 15, equip = "INVTYPE_CHEST", sell = 100 + i, class = 4, subclass = 1, bind = 2}
+  for b = 12718, 12722 do reqs[#reqs + 1] = {60000 + i, b} end
+end
+for b = 12718, 12722 do SUFFIX[b] = SUFFIX[b] or {name = "of S" .. b, stats = {ITEM_MOD_STAMINA_SHORT = b - 12717}} end
+reqs[#reqs + 1] = {2589, 0}
+AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 4, items = reqs}
+dofile(path)
+loaded[2589] = true
+Fire("PLAYER_LOGIN")
+Frames(2)
+check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[2589] ~= nil and Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.variants) < 300,
+  "a cached item behind 300 uncached links is recorded while they wait")
+Frames(30)
+local once = true
+for i = 1, 60 do if requested[60000 + i] ~= 1 then once = false end end
+check(once, "each uncached item id requested exactly once, whatever its suffix count")
+check(maxOut <= 20 and maxOut == 20, "at most 20 requests out at once: " .. maxOut)
+check(Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.variants) == 300, "all 300 suffix variants recorded: "
+  .. Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.variants))
+check(Idle(), "idle when done")
 
 if failures > 0 then
   print(failures .. " failed")
