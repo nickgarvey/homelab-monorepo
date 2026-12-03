@@ -414,18 +414,40 @@ item_data() {
     print(string.format("build %s: %d items, %d gear variants, %d failed", tostring(d.build), n(d.items), n(d.variants), n(d.failed)))
     print(string.format("item scan: %s", d.scannedBuild == d.build and ("done for this build, last " .. os.date("%F %T", d.lastScan or 0))
       or "not done for this build"))
+    if d.missing then
+      print(string.format("missing at %s: %d of %d listed items without data (%d could not be loaded)",
+        os.date("%F %T", d.missing.at), d.missing.count, d.missing.total, d.missing.failed or 0))
+    end
     for i, sc in ipairs(d.scans or {}) do
-      print(string.format("\nscan %d: %s, AH open %s, request %s (%s); clocks before: ours %s, Auctionator's %s",
-        i, os.date("%F %T", sc.requested), tostring(sc.ahOpen), sc.called and "sent" or "failed", tostring(sc.result),
-        sc.ourLast and os.date("%T", sc.ourLast) or "-", sc.auctionatorLast and os.date("%T", sc.auctionatorLast) or "-"))
-      print(string.format("  data: %s; rows before %s; watched %s s",
-        sc.dataAt and (sc.rows .. " rows after " .. sc.dataAt .. " s") or (sc.noData and "none (no-data message shown)" or "none yet"),
-        tostring(sc.rowsBefore), tostring(sc.watched or "-")))
-      local polls = {}
-      for _, p in ipairs(sc.polls or {}) do polls[#polls + 1] = p[1] .. "s:" .. p[2] end
-      print("  replicate rows polled: " .. table.concat(polls, " "))
-      for _, e in ipairs(sc.events or {}) do
-        print(string.format("  %6.1f s  %s  %s", e[1], e[2], e[3]))
+      if sc.refused then
+        print(string.format("\nscan %d: %s refused (%s%s); AH open %s; clocks: ours %s, Auctionator's %s",
+          i, os.date("%F %T", sc.requested), sc.refused, sc.wait and (", " .. sc.wait .. " s to wait") or "",
+          tostring(sc.ahOpen), sc.ourLast and os.date("%T", sc.ourLast) or "-",
+          sc.auctionatorLast and os.date("%T", sc.auctionatorLast) or "-"))
+      else
+        print(string.format("\nscan %d: %s, AH open %s, request %s (%s); clocks before: ours %s, Auctionator's %s",
+          i, os.date("%F %T", sc.requested), tostring(sc.ahOpen), sc.called and "sent" or "failed", tostring(sc.result),
+          sc.ourLast and os.date("%T", sc.ourLast) or "-", sc.auctionatorLast and os.date("%T", sc.auctionatorLast) or "-"))
+        print(string.format("  data: %s; rows before %s; %d repeat events ignored; watched %s s",
+          sc.dataAt and (sc.rows .. " rows after " .. sc.dataAt .. " s") or (sc.noData and "none (no-data message shown)" or "none yet"),
+          tostring(sc.rowsBefore), sc.repeats or 0, tostring(sc.watched or "-")))
+        if sc.read then
+          print(string.format("  read: %d rows, %d new, %d already known or queued, in %s s; %d rows had no link yet,"
+            .. " %d of them read again later, %s still without",
+            sc.read.rows, sc.read.new, sc.read.known, tostring(sc.read.seconds), sc.read.noLink or 0,
+            sc.read.relinked or 0, tostring(sc.read.stillNoLink or "-")))
+        end
+        if sc.finishedAt then
+          print(string.format("  result: %d new items, %d new gear variants, %d failed; finished %s s after the request",
+            sc.newItems or 0, sc.newVariants or 0, sc.failed or 0, tostring(sc.finishedAt)))
+        end
+        local polls = {}
+        for _, p in ipairs(sc.polls or {}) do polls[#polls + 1] = p[1] .. "s:" .. p[2] end
+        print("  replicate rows polled: " .. table.concat(polls, " "))
+        for _, e in ipairs(sc.events or {}) do
+          print(string.format("  %6.1f s  %s  %s%s", e[1], e[2], e[3],
+            e[4] and string.format("  (x%d, last at %.1f s)", e[4], e[5]) or ""))
+        end
       end
     end
     for i, r in ipairs(d.runs or {}) do

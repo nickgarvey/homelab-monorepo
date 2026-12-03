@@ -10,7 +10,7 @@ local function check(cond, what)
   if not cond then failures = failures + 1 end
 end
 
-local frames, messages, clock, build, wall, popups, replicateCalls
+local frames, messages, clock, build, wall, popups, replicateCalls, timers, replicateIDs
 local loaded, requested, neverLoads, replicate, answers, maxOut, out, rejects
 
 -- item id -> GetItemInfo values; class 4 = armor, 7 = trade goods.
@@ -82,7 +82,14 @@ local function Reset()
     GetReplicateItemLink = function(i) return replicate[i + 1] end,
     GetNumItemSearchResults = function() return 0 end,
     ReplicateItems = function() replicateCalls = replicateCalls + 1 end,
+    GetReplicateItemInfo = function(i)
+      local t = {}
+      t[17] = replicateIDs[i + 1]
+      return unpack(t, 1, 17)
+    end,
   }
+  timers, replicateIDs = {}, {}
+  C_Timer = {After = function(sec, fn) table.insert(timers, {clock + sec, fn}) end}
   StaticPopupDialogs = {}
   StaticPopup_Show = function(name) table.insert(popups, name) end
   SlashCmdList = {}
@@ -111,6 +118,14 @@ local function Frames(n, dt)
         Fire("ITEM_DATA_LOAD_RESULT", id, true)
       end
     end
+    local due = {}
+    for i = #timers, 1, -1 do
+      if timers[i][1] <= clock then
+        table.insert(due, timers[i][2])
+        table.remove(timers, i)
+      end
+    end
+    for _, fn in ipairs(due) do fn() end
     for _, f in ipairs(frames) do
       if f.scripts.OnUpdate then f.scripts.OnUpdate(f, dt or 0.02) end
     end
@@ -247,7 +262,7 @@ Auctionator.SavedState.TimeOfLastReplicateScan = time() - 16 * 60
 loaded[9756], loaded[10331], loaded[2589] = true, true, true
 Slash("itemscan")
 check(replicateCalls == 1 and Last("full scan started") ~= nil, "scan started")
-check(Auctionator.SavedState.TimeOfLastReplicateScan == time(), "Auctionator told a scan just ran")
+check(Auctionator.SavedState.TimeOfLastReplicateScan < time() - 60, "clocks not set before data arrives")
 replicate = {
   "|cnIQ2:|Hitem:9756::::::::24:1490:::1:12719::::::|h[Nomad Trousers of the Whale]|h|r",
   "|cnIQ2:|Hitem:9756::::::::24:1490:::1:12719::::::|h[Nomad Trousers of the Whale]|h|r",
@@ -256,8 +271,17 @@ replicate = {
 }
 AUCTIONATOR_NEUTRAL_HOUSE_DATA = {houses = {[110] = {items = {[9756] = {1, 1}, [2589] = {1, 1}, [4242] = {1, 1}}},
   [116] = {items = {[10331] = {1, 1}}}}}
+local readCalls = 0
+local getLink = C_AuctionHouse.GetReplicateItemLink
+C_AuctionHouse.GetReplicateItemLink = function(i) readCalls = readCalls + 1 return getLink(i) end
 Fire("REPLICATE_ITEM_LIST_UPDATE")
+check(Auctionator.SavedState.TimeOfLastReplicateScan == time() and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.lastScan == time(),
+  "both clocks set when the data arrives")
+for _ = 1, 50 do Fire("REPLICATE_ITEM_LIST_UPDATE") end
 Frames(10)
+for _ = 1, 50 do Fire("REPLICATE_ITEM_LIST_UPDATE") end
+Frames(2)
+check(readCalls == 4, "rows read once despite 100 repeated events: " .. readCalls)
 local sd = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
 check(sd.variants["9756:12719"] ~= nil and sd.variants["10331:"] ~= nil and sd.items[2589] ~= nil, "scan rows recorded")
 check(Last("scanned 4 auctions; 3 new items, 2 new gear variants, 0 failed") ~= nil, "scan summary: " .. tostring(Last("scanned")))
@@ -269,8 +293,18 @@ check(sl and sl.ahOpen == true and sl.called == true and sl.rows == 4 and sl.dat
 local sawReplicate = false
 for _, e in ipairs(sl and sl.events or {}) do if e[2] == "REPLICATE_ITEM_LIST_UPDATE" then sawReplicate = true end end
 check(sawReplicate, "the replicate event is in the attempt's event log")
+check(sl.repeats == 100, "repeats counted: " .. tostring(sl.repeats))
+local collapsed = 0
+for _, e in ipairs(sl.events) do if e[2] == "REPLICATE_ITEM_LIST_UPDATE" then collapsed = collapsed + 1 end end
+check(collapsed == 1 and sl.events[1][4] == 101, "repeated events collapsed into one entry with a count: " .. tostring(sl.events[1][4]))
+check(sl.read and sl.read.rows == 4 and sl.read.new == 3 and sl.read.known == 1 and sl.read.seconds ~= nil,
+  "read stats: 4 rows, 3 new, 1 duplicate")
+check(sl.newItems == 3 and sl.newVariants == 2 and sl.failed == 0 and sl.finishedAt ~= nil, "scan result in its log")
+check(sd.missing and sd.missing.count == 1 and sd.missing.ids[1] == 4242 and sd.missing.total == 4, "missing list saved")
 Slash("itemscan")
-check(replicateCalls == 1 and Last("try again in 15:00") ~= nil or Last("try again in 14:") ~= nil, "a second scan waits 15 minutes")
+check(replicateCalls == 1 and (Last("try again in 15:00") ~= nil or Last("try again in 14:") ~= nil), "a second scan waits 15 minutes")
+local refused = sd.scans[#sd.scans]
+check(refused.refused == "15 minutes" and refused.wait ~= nil and refused.ourLast ~= nil, "refused attempt logged with reason and clocks")
 
 -- 7. Next login on the same build: no pop-up; the missing report is shown.
 Reset()
@@ -307,6 +341,30 @@ check(nl.events[1] and nl.events[1][2] == "UI_ERROR_MESSAGE" and nl.events[1][3]
   "error events logged with their arguments")
 Frames(700, 0.1)
 check(nl.watched == 120 and Idle(), "watch ends after 120 s")
+Slash("itemscan")
+check(replicateCalls == 2 and Last("full scan started") ~= nil, "a scan that got no data does not block the next one")
+
+-- 11. A replicate row with no link yet: its item is loaded by id, and the
+-- row's link is read again later, so its suffix variant is recorded.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
+dofile(path)
+Fire("PLAYER_LOGIN")
+Fire("AUCTION_HOUSE_SHOW")
+Slash("itemscan")
+local lateLink = "|cnIQ2:|Hitem:9756::::::::24:1490:::1:12720::::::|h[Nomad Trousers of the Owl]|h|r"
+replicate = {nil, "|cnIQ1:|Hitem:2589::::::::1:1491:::::::::|h[Linen Cloth]|h|r"}
+replicateIDs = {9756, 2589}
+C_AuctionHouse.GetNumReplicateItems = function() return 2 end
+loaded[2589] = true
+Fire("REPLICATE_ITEM_LIST_UPDATE")
+Frames(5)
+local ll = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
+check(ll.items[9756] ~= nil and ll.variants["9756:12720"] == nil, "link-less row: item loaded by id first")
+replicate[1] = lateLink
+Frames(60, 0.1)
+check(ll.variants["9756:12720"] ~= nil and ll.scans[1].read.noLink == 1 and ll.scans[1].read.relinked == 1,
+  "its link read again later and the suffix variant recorded")
 
 -- 9. The auction house closing before the scan arrives.
 Reset()

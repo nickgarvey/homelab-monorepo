@@ -19,8 +19,15 @@
 --                     clocks, what ReplicateItems returned, the replicate row
 --                     count polled every 5 s, every auction-house, error and
 --                     system event in the WATCH_SECONDS after, and when (if)
---                     the data arrived. With no data after NO_DATA_SECONDS,
---                     chat says so.
+--                     the data arrived (repeated events collapsed with a
+--                     count), how the rows were read (passes, new, already
+--                     known, seconds), the scan's result, and attempts the
+--                     addon refused (with the reason and both clocks). With
+--                     no data after NO_DATA_SECONDS, chat says so. The
+--                     15-minute clocks are set only when scan data arrives.
+--   missing         = {at, total, count, ids}: the items the collector last
+--                     saw listed (AUCTIONATOR_NEUTRAL_HOUSE_DATA) that have no
+--                     data, from the last missing report, for gap lists.
 --   runs            = the last RUNS_KEPT sessions' instrumentation, newest
 --                     last: counters (requests, answers, failures by reason),
 --                     a histogram of server answer times, and a timeline row
@@ -195,7 +202,7 @@ local function Enqueue(link, forJob)
   local key = Key(id, bonuses)
   local store = Store()
   if queued[key] or store.failed[key] or Known(store, id, key) then
-    return
+    return false
   end
   queued[key] = true
   queue[#queue + 1] = {link = link, id = id, key = key, job = forJob}
@@ -204,6 +211,7 @@ local function Enqueue(link, forJob)
     forJob.pending = forJob.pending + 1
   end
   frame:SetScript("OnUpdate", Work)
+  return true
 end
 
 local function TooltipLines(link)
@@ -245,6 +253,7 @@ local function MissingReport()
   end
   local store = Store()
   local listed, missing, failed = {}, 0, 0
+  local ids = {}
   for _, house in pairs(data.houses) do
     for id in pairs(type(house) == "table" and house.items or {}) do
       listed[id] = true
@@ -255,6 +264,9 @@ local function MissingReport()
     total = total + 1
     if store.items[id] == nil then
       missing = missing + 1
+      if #ids < 5000 then
+        ids[#ids + 1] = id
+      end
       if store.failed[id .. ":"] then
         failed = failed + 1
       end
@@ -263,6 +275,8 @@ local function MissingReport()
   if total == 0 then
     return
   end
+  table.sort(ids)
+  store.missing = {at = time(), total = total, count = missing, failed = failed, ids = ids}
   if missing == 0 then
     Message(string.format("item data: all %d items listed on Alliance and Booty Bay have data", total))
   else
@@ -281,6 +295,10 @@ local function JobDone(j)
   local items = Count(store.items) - j.itemsBefore
   local variants = Count(store.variants) - j.variantsBefore
   local failed = Count(store.failed) - j.failedBefore
+  if j.log then
+    j.log.newItems, j.log.newVariants, j.log.failed = items, variants, failed
+    j.log.finishedAt = math.floor((GetTime() - j.log.startGT) * 10 + 0.5) / 10
+  end
   if j.kind == "scan" then
     store.scannedBuild = Build()
     Message(string.format("item data: scanned %d auctions; %d new items, %d new gear variants, %d failed."
@@ -368,8 +386,14 @@ local function Sample(now)
   if #r.timeline >= TIMELINE_MAX then
     return
   end
-  r.timeline[#r.timeline + 1] = {
-    math.floor(now - r.startedGT + 0.5), job and (job.total - job.pending) or 0, loading, #deferred,
+  local second = math.floor(now - r.startedGT + 0.5)
+  local last = r.timeline[#r.timeline]
+  local row = #r.timeline + 1
+  if last and last[1] == second then
+    row = #r.timeline
+  end
+  r.timeline[row] = {
+    second, job and (job.total - job.pending) or 0, loading, #deferred,
     #queue - head + 1, r.requests, r.answersOk + r.answersFailed,
     GetFramerate and math.floor(GetFramerate() + 0.5) or nil,
   }
@@ -517,17 +541,44 @@ local scanFrame = CreateFrame("Frame")
 local scanAwaited
 local scanLog, watchStart
 
+-- The game fires REPLICATE_ITEM_LIST_UPDATE again and again after a scan's
+-- data arrives (about 200 times in a second on 2026-12-03); the rows are read
+-- once, and repeats within REPEAT_SECONDS are only counted.
+local REPEAT_SECONDS = 60
+local reading, lastRead = false, nil
 local function ReadReplicate()
-  local total = C_AuctionHouse.GetNumReplicateItems() or 0
-  if scanLog and scanLog.dataAt == nil then
-    scanLog.dataAt = math.floor((GetTime() - watchStart) * 10 + 0.5) / 10
-    scanLog.rows = total
+  local now = GetTime()
+  if reading or (lastRead and now - lastRead < REPEAT_SECONDS and not scanAwaited) then
+    if scanLog then
+      scanLog.repeats = (scanLog.repeats or 0) + 1
+    end
+    return
   end
+  reading, lastRead = true, now
+  local total = C_AuctionHouse.GetNumReplicateItems() or 0
   local j = scanAwaited and job and job.kind == "scan" and job or nil
+  local log = j and j.log or nil
   scanAwaited = nil
+  if log and log.dataAt == nil then
+    log.dataAt = math.floor((now - log.startGT) * 10 + 0.5) / 10
+    log.rows = total
+    -- The 15-minute clocks count a scan only once its data has arrived.
+    local stamp = time()
+    Store().lastScan = stamp
+    if Auctionator.SavedState then
+      Auctionator.SavedState.TimeOfLastReplicateScan = stamp
+    end
+  end
   if j then
     j.reading, j.auctions = true, total
     Run().scanned = Run().scanned + total
+  end
+  local read = {rows = total, new = 0, known = 0, noLink = 0, relinked = 0}
+  -- Rows whose item info had not loaded have no link yet. As Auctionator
+  -- does, load the item by id, then read the row's link again.
+  local noLink = {}
+  if log then
+    log.read = read
   end
   local index = 0
   scanFrame:SetScript("OnUpdate", function()
@@ -535,12 +586,47 @@ local function ReadReplicate()
     for i = index, stop - 1 do
       local link = C_AuctionHouse.GetReplicateItemLink(i)
       if link then
-        Enqueue(link, j)
+        if Enqueue(link, j) then
+          read.new = read.new + 1
+        else
+          read.known = read.known + 1
+        end
+      else
+        read.noLink = read.noLink + 1
+        local itemID = select(17, C_AuctionHouse.GetReplicateItemInfo(i))
+        if itemID then
+          noLink[#noLink + 1] = i
+          if Enqueue("item:" .. itemID, j) then
+            read.new = read.new + 1
+          end
+        end
       end
     end
     index = stop
     if index >= total then
       scanFrame:SetScript("OnUpdate", nil)
+      reading = false
+      read.seconds = math.floor((GetTime() - now) * 10 + 0.5) / 10
+      -- Read the link-less rows again once their items have had time to
+      -- load, and again later for stragglers.
+      if #noLink > 0 and C_Timer then
+        local function Relink()
+          local still = {}
+          for _, i in ipairs(noLink) do
+            local l = C_AuctionHouse.GetReplicateItemLink(i)
+            if l then
+              read.relinked = read.relinked + 1
+              Enqueue(l, nil)
+            else
+              still[#still + 1] = i
+            end
+          end
+          noLink = still
+          read.stillNoLink = #still
+        end
+        C_Timer.After(5, Relink)
+        C_Timer.After(30, Relink)
+      end
       if j then
         j.reading = false
         JobDone(j)
@@ -567,7 +653,15 @@ local function LogEvent(name, ...)
   for i = 1, select("#", ...) do
     args[#args + 1] = tostring((select(i, ...)))
   end
-  table.insert(scanLog.events, {math.floor((GetTime() - watchStart) * 10 + 0.5) / 10, name, table.concat(args, " | ")})
+  local t = math.floor((GetTime() - watchStart) * 10 + 0.5) / 10
+  local text = table.concat(args, " | ")
+  local last = scanLog.events[#scanLog.events]
+  if last and last[2] == name and last[3] == text then
+    last[4] = (last[4] or 1) + 1
+    last[5] = t
+    return
+  end
+  table.insert(scanLog.events, {t, name, text})
 end
 for _, event in ipairs(WATCH_EVENTS) do
   pcall(watchFrame.RegisterEvent, watchFrame, event)
@@ -600,42 +694,52 @@ local function Watch()
   end
 end
 
+local function LogAttempt(entry)
+  local store = Store()
+  store.scans = type(store.scans) == "table" and store.scans or {}
+  entry.ahOpen = ahOpen
+  entry.ourLast = store.lastScan
+  entry.auctionatorLast = Auctionator.SavedState and Auctionator.SavedState.TimeOfLastReplicateScan or nil
+  table.insert(store.scans, entry)
+  while #store.scans > SCANS_KEPT do
+    table.remove(store.scans, 1)
+  end
+  return entry
+end
+
+local function Refuse(reason, text, wait)
+  LogAttempt({requested = time(), refused = reason, wait = wait})
+  Message(text)
+end
+
 local function StartScan()
   if not ahOpen then
-    Message("item data: open an auctioneer first; a full scan needs the auction house window")
+    Refuse("ah closed", "item data: open an auctioneer first; a full scan needs the auction house window")
+    return
+  end
+  if scanLog and not scanLog.dataAt and not scanLog.noData then
+    Refuse("waiting", "item data: the last scan request is still waiting for data")
     return
   end
   if job then
-    Message("item data: still working through the last " .. job.kind .. "; try again when it is done")
+    Refuse("busy", "item data: still working through the last " .. job.kind .. "; try again when it is done")
     return
   end
   local wait = SCAN_COOLDOWN - (time() - LastScan())
   if wait > 0 then
-    Message(string.format("item data: the game allows one full scan per 15 minutes; try again in %d:%02d",
-      math.floor(wait / 60), wait % 60))
+    Refuse("15 minutes", string.format("item data: the game allows one full scan per 15 minutes; try again in %d:%02d",
+      math.floor(wait / 60), wait % 60), wait)
     return
   end
-  local now = time()
-  local store = Store()
-  store.scans = type(store.scans) == "table" and store.scans or {}
-  scanLog = {
-    requested = now, ahOpen = ahOpen, ourLast = store.lastScan,
-    auctionatorLast = Auctionator.SavedState and Auctionator.SavedState.TimeOfLastReplicateScan or nil,
+  scanLog = LogAttempt({
+    requested = time(),
     rowsBefore = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or nil,
-    events = {}, polls = {},
-  }
-  table.insert(store.scans, scanLog)
-  while #store.scans > SCANS_KEPT do
-    table.remove(store.scans, 1)
-  end
+    events = {}, polls = {}, startGT = GetTime(),
+  })
   watchStart, nextPoll = GetTime(), 5
   watchFrame:SetScript("OnUpdate", Watch)
-  store.lastScan = now
-  -- Auctionator keeps its own 15-minute clock; tell it a scan just ran.
-  if Auctionator.SavedState then
-    Auctionator.SavedState.TimeOfLastReplicateScan = now
-  end
   job = NewJob("scan")
+  job.log = scanLog
   job.reading = true
   scanAwaited = true
   nextReport = GetTime() + REPORT_SECONDS

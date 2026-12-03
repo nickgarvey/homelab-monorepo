@@ -122,7 +122,13 @@ in
         failed = {unknown = 1}, latency = {3, 0, 0, 0, 0, 0, 0, 0, 0}, latencyBuckets = {0.1, 0.25, 0.5, 1, 2, 5, 10, 30},
         timeline = {{10, 5, 3, 0, 2, 4, 3, 144}}, finished = 20, seconds = 20}},
       scans = {{requested = 0, ahOpen = true, called = true, result = "nil", noData = true, rowsBefore = 0, watched = 120,
-        polls = {{5, 0}, {10, 0}}, events = {{1.5, "UI_ERROR_MESSAGE", "51 | You can't do that yet"}}}}}
+        polls = {{5, 0}, {10, 0}}, events = {{1.5, "UI_ERROR_MESSAGE", "51 | You can't do that yet"},
+          {3.3, "REPLICATE_ITEM_LIST_UPDATE", "", 201, 6.5}}},
+        {requested = 0, refused = "15 minutes", wait = 300, ahOpen = true, ourLast = 0},
+        {requested = 0, ahOpen = true, called = true, result = "nil", dataAt = 3.3, rows = 41234, repeats = 200,
+          read = {rows = 41234, new = 6000, known = 35234, seconds = 1.2}, newItems = 4347, newVariants = 2904,
+          failed = 0, finishedAt = 12, polls = {}, events = {}}},
+      missing = {at = 0, total = 4812, count = 37, failed = 5, ids = {1, 2}}}
     EOF
     WOW_DIR=$TMPDIR/wow ${lib.getExe package} item-data status $TMPDIR/sv.lua > $TMPDIR/st.txt
     grep -q '1 items, 0 gear variants, 1 failed' $TMPDIR/st.txt
@@ -133,6 +139,11 @@ in
     grep -q 'data: none (no-data message shown)' $TMPDIR/st.txt
     grep -q "UI_ERROR_MESSAGE  51 | You can't do that yet" $TMPDIR/st.txt
     grep -q 'replicate rows polled: 5s:0 10s:0' $TMPDIR/st.txt
+    grep -q 'REPLICATE_ITEM_LIST_UPDATE    (x201, last at 6.5 s)' $TMPDIR/st.txt
+    grep -q 'refused (15 minutes, 300 s to wait)' $TMPDIR/st.txt
+    grep -q 'read: 41234 rows, 6000 new, 35234 already known or queued, in 1.2 s' $TMPDIR/st.txt
+    grep -q 'result: 4347 new items, 2904 new gear variants, 0 failed' $TMPDIR/st.txt
+    grep -q '37 of 4812 listed items without data (5 could not be loaded)' $TMPDIR/st.txt
     touch $out
   '';
 }
