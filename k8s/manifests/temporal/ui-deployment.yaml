@@ -40,6 +40,12 @@ spec:
           image: ghcr.io/spiffe/spiffe-helper:0.11.0
           restartPolicy: Always
           args: ["-config", "/etc/spiffe-helper/helper.conf"]
+          # The UI image runs as temporal (1000); the helper writes the key
+          # 0600, so it runs as the same user for the UI to read it. SPIRE
+          # attests the pod by namespace and service account, not uid.
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
           volumeMounts:
             - name: spiffe-workload-api
               mountPath: /spiffe-workload-api
@@ -101,7 +107,10 @@ spec:
               memory: 128Mi
         - name: ui
           # Pin exact version; the UI speaks a versioned gRPC API to the server.
-          image: temporalio/ui:v2.38.3
+          # 2.58.1+: earlier releases render blank in Chrome 158+ (their CSP
+          # blocks the app's own scripts, temporalio/ui#4125). Tags dropped the
+          # leading v after 2.38.
+          image: temporalio/ui:2.58.1
           imagePullPolicy: IfNotPresent
           # The OIDC client secret comes from OpenBao as a file
           # (secret-provider-class.yaml); the UI's config template reads it
