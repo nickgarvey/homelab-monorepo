@@ -40,6 +40,7 @@ local function Reset()
   end
   function GetTime() return clock end
   time = function() return wall + math.floor(clock) end
+  date = os.date
   function GetBuildInfo() return build:match("^(%d+%.%d+%.%d+)%.(%d+)$") end
   function UnitLevel() return 30 end
   C_Item = {
@@ -263,6 +264,11 @@ check(Last("scanned 4 auctions; 3 new items, 2 new gear variants, 0 failed") ~= 
 check(Last("1 of 4 items listed on Alliance and Booty Bay have no data yet") ~= nil, "missing report after the scan: "
   .. tostring(Last("listed on")))
 check(sd.scannedBuild == "1.16.0.64000" and sd.runs[#sd.runs].scanned == 4, "scan recorded for this build")
+local sl = sd.scans and sd.scans[#sd.scans]
+check(sl and sl.ahOpen == true and sl.called == true and sl.rows == 4 and sl.dataAt ~= nil, "scan attempt logged with its data")
+local sawReplicate = false
+for _, e in ipairs(sl and sl.events or {}) do if e[2] == "REPLICATE_ITEM_LIST_UPDATE" then sawReplicate = true end end
+check(sawReplicate, "the replicate event is in the attempt's event log")
 Slash("itemscan")
 check(replicateCalls == 1 and Last("try again in 15:00") ~= nil or Last("try again in 14:") ~= nil, "a second scan waits 15 minutes")
 
@@ -284,6 +290,23 @@ dofile(path)
 Fire("PLAYER_LOGIN")
 check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[9756] == nil and popups[1] == "AUCTIONATOR_NEUTRAL_HOUSE_ITEMSCAN",
   "new build: data started over, pop-up shown")
+
+-- 10. No data from the server: logged, and said after 60 s.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
+dofile(path)
+Fire("PLAYER_LOGIN")
+Fire("AUCTION_HOUSE_SHOW")
+Slash("itemscan")
+Fire("UI_ERROR_MESSAGE", 51, "You can't do that yet")
+Frames(650, 0.1)
+local nl = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.scans[1]
+check(Last("no scan data from the server after 60 s") ~= nil, "no-data message: " .. tostring(messages[#messages]))
+check(nl.noData == true and nl.dataAt == nil and #nl.polls >= 12, "attempt logged as no data, with polls: " .. #nl.polls)
+check(nl.events[1] and nl.events[1][2] == "UI_ERROR_MESSAGE" and nl.events[1][3] == "51 | You can't do that yet",
+  "error events logged with their arguments")
+Frames(700, 0.1)
+check(nl.watched == 120 and Idle(), "watch ends after 120 s")
 
 -- 9. The auction house closing before the scan arrives.
 Reset()

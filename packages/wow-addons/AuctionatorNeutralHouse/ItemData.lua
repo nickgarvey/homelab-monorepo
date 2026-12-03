@@ -14,6 +14,13 @@
 --   failed[key]     = seconds spent asking, for links the client never loaded.
 --   lastScan, scannedBuild = when `/nh itemscan` last ran, and for which game
 --                     build it completed.
+--   scans           = the last SCANS_KEPT `/nh itemscan` attempts, newest last:
+--                     when, whether the auction house was open, both 15-minute
+--                     clocks, what ReplicateItems returned, the replicate row
+--                     count polled every 5 s, every auction-house, error and
+--                     system event in the WATCH_SECONDS after, and when (if)
+--                     the data arrived. With no data after NO_DATA_SECONDS,
+--                     chat says so.
 --   runs            = the last RUNS_KEPT sessions' instrumentation, newest
 --                     last: counters (requests, answers, failures by reason),
 --                     a histogram of server answer times, and a timeline row
@@ -56,6 +63,18 @@ local MAX_LOADING = 100       -- item ids asked of the server and not yet answer
 local REASK_SECONDS = 0.4     -- ask an unanswered id again after this (as Auctionator does)
 local GIVE_UP_SECONDS = 30    -- stop asking for an id after this long
 local SCAN_COOLDOWN = 15 * 60 -- the game allows one full scan per 15 minutes
+local WATCH_SECONDS = 120     -- how long a scan attempt's events are logged
+local NO_DATA_SECONDS = 60    -- say so when no scan data has come by then
+local SCANS_KEPT = 10
+-- Events logged while a scan attempt is watched. Some may not exist in this
+-- client; registering is wrapped in pcall.
+local WATCH_EVENTS = {
+  "REPLICATE_ITEM_LIST_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+  "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED",
+  "AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED", "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED",
+  "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_HOUSE_SHOW_NOTIFICATION",
+  "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM",
+}
 local REPORT_SECONDS = 10     -- progress line in chat, and a timeline row, while working
 local RUNS_KEPT = 5
 local TIMELINE_MAX = 1080     -- rows: 3 hours at REPORT_SECONDS
@@ -496,8 +515,14 @@ end
 -- belongs to that job; one another addon ran is recorded without a summary.
 local scanFrame = CreateFrame("Frame")
 local scanAwaited
+local scanLog, watchStart
+
 local function ReadReplicate()
   local total = C_AuctionHouse.GetNumReplicateItems() or 0
+  if scanLog and scanLog.dataAt == nil then
+    scanLog.dataAt = math.floor((GetTime() - watchStart) * 10 + 0.5) / 10
+    scanLog.rows = total
+  end
   local j = scanAwaited and job and job.kind == "scan" and job or nil
   scanAwaited = nil
   if j then
@@ -531,6 +556,50 @@ local function LastScan()
   return math.max(ours, theirs)
 end
 
+-- Scan attempts: every watched event, and the replicate row count every
+-- 5 s, for WATCH_SECONDS after /nh itemscan.
+local watchFrame = CreateFrame("Frame")
+local function LogEvent(name, ...)
+  if not scanLog or #scanLog.events >= 200 then
+    return
+  end
+  local args = {}
+  for i = 1, select("#", ...) do
+    args[#args + 1] = tostring((select(i, ...)))
+  end
+  table.insert(scanLog.events, {math.floor((GetTime() - watchStart) * 10 + 0.5) / 10, name, table.concat(args, " | ")})
+end
+for _, event in ipairs(WATCH_EVENTS) do
+  pcall(watchFrame.RegisterEvent, watchFrame, event)
+end
+watchFrame:SetScript("OnEvent", function(_, event, ...)
+  LogEvent(event, ...)
+end)
+
+local nextPoll
+local function Watch()
+  local elapsed = GetTime() - watchStart
+  if elapsed >= nextPoll then
+    nextPoll = nextPoll + 5
+    table.insert(scanLog.polls, {math.floor(elapsed + 0.5), C_AuctionHouse.GetNumReplicateItems() or 0})
+  end
+  if not scanLog.dataAt and not scanLog.noData and elapsed >= NO_DATA_SECONDS then
+    scanLog.noData = true
+    if job and job.kind == "scan" then
+      job = nil
+    end
+    scanAwaited = nil
+    Message(string.format("item data: no scan data from the server after %d s. The game allows one full scan"
+      .. " per 15 minutes, counting ones from /run and other addons; try /nh itemscan again at %s",
+      NO_DATA_SECONDS, date("%H:%M", scanLog.requested + SCAN_COOLDOWN)))
+  end
+  if elapsed >= WATCH_SECONDS then
+    scanLog.watched = WATCH_SECONDS
+    scanLog = nil
+    watchFrame:SetScript("OnUpdate", nil)
+  end
+end
+
 local function StartScan()
   if not ahOpen then
     Message("item data: open an auctioneer first; a full scan needs the auction house window")
@@ -547,7 +616,21 @@ local function StartScan()
     return
   end
   local now = time()
-  Store().lastScan = now
+  local store = Store()
+  store.scans = type(store.scans) == "table" and store.scans or {}
+  scanLog = {
+    requested = now, ahOpen = ahOpen, ourLast = store.lastScan,
+    auctionatorLast = Auctionator.SavedState and Auctionator.SavedState.TimeOfLastReplicateScan or nil,
+    rowsBefore = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or nil,
+    events = {}, polls = {},
+  }
+  table.insert(store.scans, scanLog)
+  while #store.scans > SCANS_KEPT do
+    table.remove(store.scans, 1)
+  end
+  watchStart, nextPoll = GetTime(), 5
+  watchFrame:SetScript("OnUpdate", Watch)
+  store.lastScan = now
   -- Auctionator keeps its own 15-minute clock; tell it a scan just ran.
   if Auctionator.SavedState then
     Auctionator.SavedState.TimeOfLastReplicateScan = now
@@ -556,7 +639,14 @@ local function StartScan()
   job.reading = true
   scanAwaited = true
   nextReport = GetTime() + REPORT_SECONDS
-  C_AuctionHouse.ReplicateItems()
+  local ok, result = pcall(C_AuctionHouse.ReplicateItems)
+  scanLog.called = ok
+  scanLog.result = tostring(result)
+  if not ok then
+    Message("item data: the scan request failed: " .. tostring(result))
+    job, scanAwaited = nil, nil
+    return
+  end
   Message("item data: full scan started; the game may pause for a few seconds when it arrives")
 end
 

@@ -120,7 +120,9 @@ in
       runs = {{started = 0, version = "1.7.6", maxLoading = 500, requested = 10, recorded = 9, requests = 4, rerequests = 1,
         answersOk = 3, answersFailed = 0, answersOther = 2, peakWaiting = 3, scanned = 7,
         failed = {unknown = 1}, latency = {3, 0, 0, 0, 0, 0, 0, 0, 0}, latencyBuckets = {0.1, 0.25, 0.5, 1, 2, 5, 10, 30},
-        timeline = {{10, 5, 3, 0, 2, 4, 3, 144}}, finished = 20, seconds = 20}}}
+        timeline = {{10, 5, 3, 0, 2, 4, 3, 144}}, finished = 20, seconds = 20}},
+      scans = {{requested = 0, ahOpen = true, called = true, result = "nil", noData = true, rowsBefore = 0, watched = 120,
+        polls = {{5, 0}, {10, 0}}, events = {{1.5, "UI_ERROR_MESSAGE", "51 | You can't do that yet"}}}}}
     EOF
     WOW_DIR=$TMPDIR/wow ${lib.getExe package} item-data status $TMPDIR/sv.lua > $TMPDIR/st.txt
     grep -q '1 items, 0 gear variants, 1 failed' $TMPDIR/st.txt
@@ -128,6 +130,9 @@ in
     grep -q 'item scan: not done for this build' $TMPDIR/st.txt
     grep -q 'finished in 20 s' $TMPDIR/st.txt
     grep -q '10 5 3 0 2 4 3 144' $TMPDIR/st.txt
+    grep -q 'data: none (no-data message shown)' $TMPDIR/st.txt
+    grep -q "UI_ERROR_MESSAGE  51 | You can't do that yet" $TMPDIR/st.txt
+    grep -q 'replicate rows polled: 5s:0 10s:0' $TMPDIR/st.txt
     touch $out
   '';
 }

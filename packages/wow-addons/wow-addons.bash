@@ -414,6 +414,20 @@ item_data() {
     print(string.format("build %s: %d items, %d gear variants, %d failed", tostring(d.build), n(d.items), n(d.variants), n(d.failed)))
     print(string.format("item scan: %s", d.scannedBuild == d.build and ("done for this build, last " .. os.date("%F %T", d.lastScan or 0))
       or "not done for this build"))
+    for i, sc in ipairs(d.scans or {}) do
+      print(string.format("\nscan %d: %s, AH open %s, request %s (%s); clocks before: ours %s, Auctionator's %s",
+        i, os.date("%F %T", sc.requested), tostring(sc.ahOpen), sc.called and "sent" or "failed", tostring(sc.result),
+        sc.ourLast and os.date("%T", sc.ourLast) or "-", sc.auctionatorLast and os.date("%T", sc.auctionatorLast) or "-"))
+      print(string.format("  data: %s; rows before %s; watched %s s",
+        sc.dataAt and (sc.rows .. " rows after " .. sc.dataAt .. " s") or (sc.noData and "none (no-data message shown)" or "none yet"),
+        tostring(sc.rowsBefore), tostring(sc.watched or "-")))
+      local polls = {}
+      for _, p in ipairs(sc.polls or {}) do polls[#polls + 1] = p[1] .. "s:" .. p[2] end
+      print("  replicate rows polled: " .. table.concat(polls, " "))
+      for _, e in ipairs(sc.events or {}) do
+        print(string.format("  %6.1f s  %s  %s", e[1], e[2], e[3]))
+      end
+    end
     for i, r in ipairs(d.runs or {}) do
       print(string.format("\nrun %d: %s, version %s, cap %s, %s",
         i, os.date("%F %T", r.started), tostring(r.version), tostring(r.maxLoading),
