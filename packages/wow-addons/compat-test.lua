@@ -485,23 +485,23 @@ local function hasPlain(lines)
 end
 
 local t = tooltip(20001, 1)
-check(line(t, "AUCTION (Alliance)") == "501  today", "tooltip: Alliance line (" .. tostring((line(t, "AUCTION (Alliance)"))) .. ")")
-check(line(t, "AUCTION (Booty Bay)") == "101  today", "tooltip: Booty Bay line (" .. tostring((line(t, "AUCTION (Booty Bay)"))) .. ")")
+check(line(t, "  AUCTION (Alliance)") == "501  today", "tooltip: Alliance line (" .. tostring((line(t, "  AUCTION (Alliance)"))) .. ")")
+check(line(t, "  AUCTION (Booty Bay)") == "101  today", "tooltip: Booty Bay line (" .. tostring((line(t, "  AUCTION (Booty Bay)"))) .. ")")
 check(not hasPlain(t), "tooltip: no plain Auction or Auction Age line")
 
 t = tooltip(10001, 1)
-check(line(t, "AUCTION (Alliance)") == "101  today", "tooltip: item only at the faction house")
-check(line(t, "AUCTION (Booty Bay)") == "UNKNOWN  ", "tooltip: unknown at Booty Bay")
+check(line(t, "  AUCTION (Alliance)") == "101  today", "tooltip: item only at the faction house")
+check(line(t, "  AUCTION (Booty Bay)") == "UNKNOWN  ", "tooltip: unknown at Booty Bay")
 
 shiftDown = true
 t = tooltip(20001, 5)
-check(line(t, "AUCTION (Alliance) x5") == "2505  today", "tooltip: shift shows stack price (Alliance)")
-check(line(t, "AUCTION (Booty Bay) x5") == "505  today", "tooltip: shift shows stack price (Booty Bay)")
+check(line(t, "  AUCTION (Alliance) x5") == "2505  today", "tooltip: shift shows stack price (Alliance)")
+check(line(t, "  AUCTION (Booty Bay) x5") == "505  today", "tooltip: shift shows stack price (Booty Bay)")
 shiftDown = false
 
 openAH(nil)
 t = tooltip(20001, 1)
-check(line(t, "AUCTION (Alliance)") == "501  today" and line(t, "AUCTION (Booty Bay)") == "101  today",
+check(line(t, "  AUCTION (Alliance)") == "501  today" and line(t, "  AUCTION (Booty Bay)") == "101  today",
   "tooltip at the neutral AH: lines still match their houses")
 closeAH(); advance(1)
 
@@ -513,8 +513,8 @@ AUCTIONATOR_NEUTRAL_HOUSE_DATA = {generated = time(), houses = {
 t = tooltip(20001, 1)
 local order = {}
 for _, l in ipairs(t) do order[#order + 1] = l[1] .. "=" .. l[2] end
-check(table.concat(order, ";") == "AUCTION (Alliance)=501  today;  collector=480  40 min;"
-  .. "AUCTION (Booty Bay)=101  today;  collector=none listed  3 h",
+check(table.concat(order, ";") == "  AUCTION (Alliance)=501  today;garvey.sh=480  40 min;"
+  .. "  AUCTION (Booty Bay)=101  today;garvey.sh=none listed  3 h",
   "tooltip with collector data: four lines (" .. table.concat(order, ";") .. ")")
 check(not hasPlain(t), "tooltip with collector data: no plain Auction or Auction Age line")
 AUCTIONATOR_NEUTRAL_HOUSE_DATA = nil

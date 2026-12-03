@@ -151,13 +151,13 @@ local function tip(count)
   Auctionator.Tooltip.ShowTipWithPricingDBKey(tipFrame, {"7"}, "item:7", count)
   return table.concat(tipLines, ";")
 end
-assert(tip(1) == "Auction (Alliance)=500  today;Auction (Booty Bay)=100  3 days", tip(1))
-assert(tip(4) == "Auction (Alliance) x4=2000  today;Auction (Booty Bay) x4=400  3 days", tip(4))
+assert(tip(1) == "  Auction (Alliance)=500  today;  Auction (Booty Bay)=100  3 days", tip(1))
+assert(tip(4) == "  Auction (Alliance) x4=2000  today;  Auction (Booty Bay) x4=400  3 days", tip(4))
 AUCTIONATOR_PRICE_DATABASE["PvP Neutral"]["7"] = nil
-assert(tip(1) == "Auction (Alliance)=500  today;Auction (Booty Bay)=unknown  ", tip(1))
+assert(tip(1) == "  Auction (Alliance)=500  today;  Auction (Booty Bay)=unknown  ", tip(1))
 AUCTIONATOR_PRICE_DATABASE["PvP Neutral"]["7"] = {m = 100, age = 1}
 ev(SHOW)
-assert(tip(1) == "Auction (Alliance)=500  today;Auction (Booty Bay)=100  1 day", "at the neutral AH: " .. tip(1))
+assert(tip(1) == "  Auction (Alliance)=500  today;  Auction (Booty Bay)=100  1 day", "at the neutral AH: " .. tip(1))
 ev(HIDE); run(); run()
 -- 8. collector lines from AuctionatorNeutralHouse_Data, under each house line
 function time() return 1800000000 end
@@ -166,12 +166,12 @@ AUCTIONATOR_NEUTRAL_HOUSE_DATA = {generated = 1800000000, houses = {
   [110] = {time = 1800000000 - 40 * 60, items = {[7] = {450, 20}}},
   [116] = {time = 1800000000 - 3 * 3600, items = {}},
 }}
-assert(tip(1) == "Auction (Alliance)=500  today;  collector=450  40 min;"
-  .. "Auction (Booty Bay)=100  1 day;  collector=none listed  3 h", tip(1))
-assert(tip(2) == "Auction (Alliance) x2=1000  today;  collector=900  40 min;"
-  .. "Auction (Booty Bay) x2=200  1 day;  collector=none listed  3 h", tip(2))
+assert(tip(1) == "  Auction (Alliance)=500  today;garvey.sh=450  40 min;"
+  .. "  Auction (Booty Bay)=100  1 day;garvey.sh=none listed  3 h", tip(1))
+assert(tip(2) == "  Auction (Alliance) x2=1000  today;garvey.sh=900  40 min;"
+  .. "  Auction (Booty Bay) x2=200  1 day;garvey.sh=none listed  3 h", tip(2))
 AUCTIONATOR_NEUTRAL_HOUSE_DATA.houses[110].time = 1800000000 - 3 * 86400
-assert(tip(1):find("collector=450  3 days", 1, true), tip(1))
+assert(tip(1):find("garvey.sh=450  3 days", 1, true), tip(1))
 AUCTIONATOR_NEUTRAL_HOUSE_DATA = nil
 
 -- AuctionTip from elsewhere (no ShowTipWithPricingDBKey) is left alone

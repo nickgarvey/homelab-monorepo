@@ -8,8 +8,9 @@
 -- Auctionator.Database at the neutral table, and points it back at the
 -- faction table once the auctioneer has closed and every scan started there
 -- has finished writing. Every auctioneer visit prints which table is in use.
--- Item tooltips show Auctionator's price from both tables, one line each, and
--- under each the collector's price when AuctionatorNeutralHouse_Data is installed.
+-- Item tooltips show Auctionator's price from both tables, one indented line
+-- each, and under each the collector's price, labelled garvey.sh, when
+-- AuctionatorNeutralHouse_Data is installed.
 -- Deposits.lua, in the same addon, adds a Deposit column to the Cancelling tab,
 -- and BuyList.lua loads buy lists (AuctionatorNeutralHouse_BuyList) as
 -- Auctionator shopping lists.
@@ -226,7 +227,7 @@ Hook()
 -- nothing.
 local NEUTRAL_LABEL = "Booty Bay"
 -- The collector's house ids (AuctionatorNeutralHouse_Data, written hourly by
--- `nix run .#wow-addons -- collector-data`), for the "collector" line under
+-- `nix run .#wow-addons -- collector-data`), for the "garvey.sh" line under
 -- each house's line.
 local FACTION_HOUSE = {Alliance = 110}
 local NEUTRAL_HOUSE = 116
@@ -278,7 +279,7 @@ local function AddCollectorLine(tooltipFrame, houseID, multiplier)
   else
     value = "none listed"
   end
-  tooltipFrame:AddDoubleLine("  collector",
+  tooltipFrame:AddDoubleLine("garvey.sh",
     WHITE_FONT_COLOR:WrapTextInColorCode(value .. "  " .. MinutesText(time() - house.time)))
 end
 
@@ -294,7 +295,7 @@ local function AddHouseLine(tooltipFrame, label, tbl, countString, multiplier, h
     value = Auctionator.Locales.Apply("UNKNOWN") .. "  "
   end
   tooltipFrame:AddDoubleLine(
-    Auctionator.Locales.Apply("AUCTION") .. " (" .. label .. ")" .. countString,
+    "  " .. Auctionator.Locales.Apply("AUCTION") .. " (" .. label .. ")" .. countString,
     WHITE_FONT_COLOR:WrapTextInColorCode(value)
   )
   AddCollectorLine(tooltipFrame, houseID, multiplier)
