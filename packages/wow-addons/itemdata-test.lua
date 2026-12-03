@@ -11,7 +11,7 @@ local function check(cond, what)
 end
 
 local frames, messages, clock, build
-local loaded, requested, neverLoads, replicate, answers, maxOut, out
+local loaded, requested, neverLoads, replicate, answers, maxOut, out, rejects
 
 -- item id -> GetItemInfo values; class 4 = armor, 7 = trade goods.
 local ITEMS = {
@@ -30,7 +30,7 @@ end
 
 local function Reset()
   frames, messages, clock, build = {}, {}, 100, "1.16.0.64000"
-  loaded, requested, neverLoads, replicate, answers, maxOut, out = {}, {}, {[99999] = true}, {}, {}, 0, {}
+  loaded, requested, neverLoads, replicate, answers, maxOut, out, rejects = {}, {}, {[99999] = true}, {}, {}, 0, {}, {}
   function CreateFrame()
     local f = {events = {}, scripts = {}}
     function f:RegisterEvent(e) self.events[e] = true end
@@ -64,6 +64,7 @@ local function Reset()
       if n > maxOut then maxOut = n end
       if not neverLoads[id] then table.insert(answers, id) end
     end,
+    DoesItemExistByID = function(id) return ITEMS[id] ~= nil end,
   }
   C_TooltipInfo = {GetHyperlink = function(link)
     local id, bonus = LinkParts(link)
@@ -94,9 +95,13 @@ local function Frames(n, dt)
     local now = answers
     answers = {}
     for _, id in ipairs(now) do
-      loaded[id] = true
       out[id] = nil
-      Fire("ITEM_DATA_LOAD_RESULT", id, true)
+      if rejects[id] then
+        Fire("ITEM_DATA_LOAD_RESULT", id, false)
+      else
+        loaded[id] = true
+        Fire("ITEM_DATA_LOAD_RESULT", id, true)
+      end
     end
     for _, f in ipairs(frames) do
       if f.scripts.OnUpdate then f.scripts.OnUpdate(f, dt or 0.02) end
@@ -241,6 +246,21 @@ Fire("PLAYER_LOGIN")
 Frames(200, 0.1)
 check(requested[70001] == 5, "loaded-but-empty item asked for 5 times in all, got " .. tostring(requested[70001]))
 check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.failed["70001:"] == 5 and Idle(), "then marked failed, and idle")
+
+-- 8. An id the client does not know is failed without a request; one the
+-- server reports failed is failed after its one request.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
+ITEMS[70002] = {name = "Rejected", quality = 2, ilvl = 20, req = 15, equip = "INVTYPE_CHEST", sell = 5, class = 4, subclass = 1, bind = 2}
+rejects[70002] = true
+AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 6, items = {{209690, 0}, {70002, 0}}}
+dofile(path)
+Fire("PLAYER_LOGIN")
+Frames(5)
+local d = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
+check(requested[209690] == nil and d.failed["209690:"] == 0, "unknown id: no request, failed")
+check(requested[70002] == 1 and d.failed["70002:"] == 1, "server-rejected id: one request, failed")
+check(Idle(), "idle within 5 frames")
 
 if failures > 0 then
   print(failures .. " failed")

@@ -27,7 +27,9 @@
 -- whatever the number of suffixes waiting on it, with at most MAX_LOADING ids
 -- outstanding. Its links are looked up as soon as ITEM_DATA_LOAD_RESULT says
 -- it arrived, so the pace follows the server's answers; an id with no answer
--- is asked again after TIMEOUT_SECONDS, up to MAX_TRIES times. While a
+-- is asked again after TIMEOUT_SECONDS, up to MAX_TRIES requests in all; an
+-- id the client does not know (C_Item.DoesItemExistByID) or the server
+-- reports failed is marked failed at once. While a
 -- request list runs, a progress line goes to chat every REPORT_SECONDS.
 
 if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForever) then
@@ -263,6 +265,9 @@ function Work()
     head = head + 1
     if Resolve(entry, stamp) then
       Finish(entry)
+    elseif C_Item.DoesItemExistByID and not C_Item.DoesItemExistByID(entry.id) then
+      -- Not in this game's data (ids from other WoW versions): no request.
+      Fail(entry)
     elseif waiting[entry.id] then
       table.insert(waiting[entry.id].entries, entry)
     elseif (asked[entry.id] or 0) >= MAX_TRIES then
@@ -291,18 +296,20 @@ function Work()
 end
 
 -- The server answered for an item: look its links up again now, or on a
--- failed answer, ask again at the deadline.
+-- failed answer mark them failed.
 local function Loaded(id, success)
   local w = waiting[id]
   if w == nil then
     return
   end
-  if success then
-    for _, entry in ipairs(w.entries) do
+  for _, entry in ipairs(w.entries) do
+    if success then
       queue[#queue + 1] = entry
+    else
+      Fail(entry)
     end
-    Release(id)
   end
+  Release(id)
 end
 
 -- A full scan's rows, read a batch per frame.
