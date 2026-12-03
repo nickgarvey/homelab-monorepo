@@ -11,7 +11,7 @@
 --                      ("<itemID>:" with none): the suffixed name,
 --                      C_Item.GetItemStats of the link, and the tooltip's text
 --                      lines ("left\tright") from C_TooltipInfo.GetHyperlink.
---   failed[key]     = tries, for links the client never loaded.
+--   failed[key]     = requests made, for links the client never loaded.
 --
 -- Items come from three places:
 --   * a full scan (REPLICATE_ITEM_LIST_UPDATE): every listing's link;
@@ -108,12 +108,15 @@ local function MakeLink(id, bonus)
 end
 
 -- queue: links ready to look up. waiting[itemID]: links of an item asked of
--- the server, {entries, tries, deadline}; one request per item id, however
+-- the server, {entries, deadline}; one request per item id, however
 -- many suffixes wait on it. deferred: links of uncached items held back
 -- while MAX_LOADING requests are out.
 local queue, head = {}, 1
 local queued = {}
 local waiting, loading = {}, 0
+-- asked[itemID]: requests sent this session, capped at MAX_TRIES in total,
+-- even when the server says an item loaded but its link still has no info.
+local asked = {}
 local deferred = {}
 local requestTotal, requestPending = 0, 0
 local nextReport = 0
@@ -212,9 +215,14 @@ local function Resolve(entry, now)
 end
 
 local function Request(id, w, now)
-  w.tries = w.tries + 1
+  asked[id] = (asked[id] or 0) + 1
   w.deadline = now + TIMEOUT_SECONDS
   C_Item.RequestLoadItemDataByID(id)
+end
+
+local function Fail(entry)
+  Store().failed[entry.key] = asked[entry.id] or 0
+  Finish(entry)
 end
 
 -- A request finished (answered or given up): its slot frees, and the links
@@ -238,10 +246,9 @@ function Work()
   end
   for id, w in pairs(waiting) do
     if w.deadline <= now then
-      if w.tries >= MAX_TRIES then
+      if (asked[id] or 0) >= MAX_TRIES then
         for _, entry in ipairs(w.entries) do
-          Store().failed[entry.key] = w.tries
-          Finish(entry)
+          Fail(entry)
         end
         Release(id)
       else
@@ -258,8 +265,10 @@ function Work()
       Finish(entry)
     elseif waiting[entry.id] then
       table.insert(waiting[entry.id].entries, entry)
+    elseif (asked[entry.id] or 0) >= MAX_TRIES then
+      Fail(entry)
     elseif loading < MAX_LOADING then
-      local w = {entries = {entry}, tries = 0}
+      local w = {entries = {entry}}
       waiting[entry.id] = w
       loading = loading + 1
       Request(entry.id, w, now)

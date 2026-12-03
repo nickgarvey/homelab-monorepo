@@ -228,6 +228,20 @@ check(Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.variants) == 300, "all 300 suffix
   .. Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.variants))
 check(Idle(), "idle when done")
 
+-- 7. The server says an item loaded, but its link never gets info: it is
+-- asked for at most 5 times in all, then marked failed.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
+ITEMS[70001] = {name = "Ghost", quality = 2, ilvl = 20, req = 15, equip = "INVTYPE_CHEST", sell = 5, class = 4, subclass = 1, bind = 2}
+AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 5, items = {{70001, 0}}}
+dofile(path)
+local getInfo = C_Item.GetItemInfo
+C_Item.GetItemInfo = function(x) if x == "item:70001" or x == 70001 then return nil end return getInfo(x) end
+Fire("PLAYER_LOGIN")
+Frames(200, 0.1)
+check(requested[70001] == 5, "loaded-but-empty item asked for 5 times in all, got " .. tostring(requested[70001]))
+check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.failed["70001:"] == 5 and Idle(), "then marked failed, and idle")
+
 if failures > 0 then
   print(failures .. " failed")
   os.exit(1)
