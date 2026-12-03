@@ -94,13 +94,20 @@ Everything runs on talos from the repo root. `$G` is a directory for the inputs,
 
 A gear listing's random suffix ("of the Bear") is its one `bonus_lists` id.
 Battle.net has no record of suffix stats, the CheapUpgrades addon asks the game
-client, and forever-db has none. Wowhead's Forever tooltip endpoint applies
-bonus ids:
+client, and forever-db has none. The in-game item-data collector
+(nix-iBNDf.4) is meant to be the primary source of suffix stats. Wowhead is a
+last-resort fallback for a handful of items; its Forever tooltip endpoint
+applies bonus ids:
 
     https://nether.wowhead.com/forever/tooltip/item/<item_id>?bonus=<bonus_id>
 
-It returns the suffixed name and stat lines (www.wowhead.com item pages answer
-403). Measured on 2026-12-02 from 415 tooltips:
+It returns the suffixed name and stat lines. We do not scrape Wowhead in bulk
+(www.wowhead.com's robots.txt disallows AI crawlers), so `suffix/whfetch.py`
+is polite: it sends the generic User-Agent `homelab-gear-model/1.0`, makes one
+request at a time at least 3 s apart, never refetches a cached tooltip, stops
+the run on the first HTTP 403, 429 or 5xx, prints how many uncached requests
+the CSV needs, and refuses more than 50 in one run unless `--max-requests N`
+is passed. The rule below was measured on 2026-12-02 from 415 tooltips:
 
 - Each of the 112 bonus ids (12688–13181) has one suffix name on every item.
   12718–12761 is the main set, 12737–12739 jewelry only, 12905–12920
@@ -125,7 +132,7 @@ To rebuild after a patch (`$G` as above, with `gear_items.parquet` and
     WOWAH_ROOT=~/wow-ah nix run nixpkgs#duckdb -- -init packages/wow-ah/duckdb/wow-ah.sql \
       -cmd "SET VARIABLE gear_dir = '$G'" -c '.read packages/wow-ah/gear-model/suffix/combos.sql'
     P='python3.withPackages (p: [p.duckdb])'
-    for f in packages/wow-ah/gear-model/suffix/samples/sample*.csv; do   # about 1 request a second, cached
+    for f in packages/wow-ah/gear-model/suffix/samples/sample*.csv; do   # 3 s a request, cached; over 50 uncached needs --max-requests
       nix-shell -p "$P" --run "python3 packages/wow-ah/gear-model/suffix/whfetch.py $f $G/wh/tt"
     done
     nix-shell -p "$P" --run "python3 packages/wow-ah/gear-model/suffix/whparse.py $G/wh/tt > $G/wh/parsed.jsonl"
