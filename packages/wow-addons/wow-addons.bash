@@ -330,9 +330,12 @@ buy_list() {
   if running; then echo "WoW is running: /reload, then open an auctioneer"; fi
 }
 
-[[ -d "$addons" ]] || die "no AddOns folder at $addons"
 cmd="${1:-}"
 shift || true
+# `check DIR` needs only DIR: flake-bot runs it on wabbajack, which has no game.
+if [[ ! ( "$cmd" == check && $# -gt 0 ) ]]; then
+  [[ -d "$addons" ]] || die "no AddOns folder at $addons"
+fi
 case "$cmd" in
 snapshot) snapshot "$@" ;;
 snapshots) snapshots ;;
