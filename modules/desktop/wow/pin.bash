@@ -372,7 +372,9 @@ cmd_update() {
   for name in $(updatable); do
     old=$(jq -r --arg n "$name" '.[$n].version' "$lock")
     since=$(jq -r --arg n "$name" '.[$n].failingSince // ""' "$lock")
-    if WOW_ADDONS_LOCK="$lock" bash "$0" update-one "$name" >"$tmp/one.log" 2>&1; then
+    # "$BASH": the shell running this script; a caller's PATH (flake-bot's
+    # service) need not have bash.
+    if WOW_ADDONS_LOCK="$lock" "$BASH" "$0" update-one "$name" >"$tmp/one.log" 2>&1; then
       if ! grep -qx current "$tmp/one.log"; then
         echo "updated $name: $old -> $(jq -r --arg n "$name" '.[$n].version' "$lock")"
         grep 'the zip adds' "$tmp/one.log" | sed 's/^/  /' || true
