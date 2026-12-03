@@ -505,7 +505,7 @@ check(line(t, "  AUCTION (Alliance)") == "501  today" and line(t, "  AUCTION (Bo
   "tooltip at the neutral AH: lines still match their houses")
 closeAH(); advance(1)
 
--- 8. With the collector's data addon: a collector line under each house line.
+-- 8. With the collector's data addon: a collector line above each house line.
 AUCTIONATOR_NEUTRAL_HOUSE_DATA = {generated = time(), houses = {
   [110] = {time = time() - 40 * 60, items = {[20001] = {480, 9}}},
   [116] = {time = time() - 3 * 3600, items = {}},
@@ -513,8 +513,8 @@ AUCTIONATOR_NEUTRAL_HOUSE_DATA = {generated = time(), houses = {
 t = tooltip(20001, 1)
 local order = {}
 for _, l in ipairs(t) do order[#order + 1] = l[1] .. "=" .. l[2] end
-check(table.concat(order, ";") == "  AUCTION (Alliance)=501  today;garvey.sh=480  40 min;"
-  .. "  AUCTION (Booty Bay)=101  today;garvey.sh=none listed  3 h",
+check(table.concat(order, ";") == "garvey.sh=480  40 min;  AUCTION (Alliance)=501  today;"
+  .. "garvey.sh=none listed  3 h;  AUCTION (Booty Bay)=101  today",
   "tooltip with collector data: four lines (" .. table.concat(order, ";") .. ")")
 check(not hasPlain(t), "tooltip with collector data: no plain Auction or Auction Age line")
 AUCTIONATOR_NEUTRAL_HOUSE_DATA = nil
