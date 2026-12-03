@@ -131,7 +131,8 @@ What a scan is:
   by house, so a scan at Blackwater (116) by an Alliance character lands in
   the same table as one at the Alliance house (110). Our companion addon
   AuctionatorNeutralHouse (`packages/wow-addons/`, in use since 2026-11-29)
-  files neutral-house scans under `PvP Neutral` instead. Check it with
+  files neutral-house scans under `PvP Neutral` instead; home-manager installs
+  it (`modules/desktop/wow/addons.nix`). Check it with
   `nix run .#wow-addons -- companion status` (the user can also untick it in
   game; its chat line on opening an auctioneer shows it is running):
   - installed: `PvP Neutral` is 116 and `PvP Alliance` is 110, but days
@@ -154,7 +155,7 @@ In game, the item tooltip shows both: AuctionatorNeutralHouse replaces
 Auctionator's Auction line with `Auction (Alliance)` and `Auction (Booty
 Bay)` from the user's scans, each with a `collector` line beneath it. The
 collector lines come from the AuctionatorNeutralHouse_Data addon, which a
-user timer on talos (`modules/desktop/wow-addon-data.nix`) rewrites hourly
+user timer on talos (`modules/desktop/wow/addon-data.nix`) rewrites hourly
 from the newest 110 and 116 snapshots: the lowest unit price per item, and
 "none listed" when the snapshot has none. WoW reads it only at login or
 /reload, so its age is the snapshot's age as of the user's last reload.

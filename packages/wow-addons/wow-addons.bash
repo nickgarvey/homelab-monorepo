@@ -5,10 +5,9 @@
 #
 #   snapshot [LABEL]       copy AddOns and WTF into ~/.local/share/wow-addon-backups
 #   snapshots              list snapshots, with their Auctionator version
-#   restore NAME           put a snapshot's AddOns and saved variables back
-#   companion status       whether AuctionatorNeutralHouse is installed and current
-#   companion install      install (or update) it from this build
-#   companion remove       remove it
+#   restore NAME           put a snapshot's saved variables and unmanaged addon
+#                          folders back (managed addons roll back with git)
+#   companion status       whether the installed AuctionatorNeutralHouse is this build
 #   check [DIR]            run it against the Auctionator in DIR (default: installed)
 #   users                  installed addons whose code uses Auctionator
 #   collector-data [--out DIR]   write the collector's latest prices as the
@@ -19,6 +18,9 @@
 #                          AuctionatorNeutralHouse_BuyList addon; /reload to load it
 #   buy-list status [DIR]  the current buy list
 #   buy-list clear [DIR]   remove it
+#
+# Home-manager installs the addons, ours included, as symlinks into the Nix
+# store (modules/desktop/wow/addons.nix); snapshots keep those links as links.
 
 share="${WOW_ADDONS_SHARE:?set by the nix wrapper}"
 # WOW_DIR, WOW_ADDON_BACKUPS and WOW_RUNNING_PATTERN are for testing against a copy.
@@ -51,21 +53,32 @@ snapshots() {
     found=1
     printf '%-48s Auctionator %-6s %s addons\n' "$(basename "$d")" \
       "$(toc_version "$d/AddOns/Auctionator/Auctionator.toc")" \
-      "$(find "$d/AddOns" -mindepth 1 -maxdepth 1 -type d | wc -l)"
+      "$(find "$d/AddOns" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) | wc -l)"
   done
   [[ $found == 1 ]] || echo "no snapshots in $backups"
 }
 
 restore() {
-  local name="${1:?usage: restore NAME (see snapshots)}" snap rel
+  local name="${1:?usage: restore NAME (see snapshots)}" snap rel d f skipped=()
   snap="$backups/$name"
   [[ -d "$snap/AddOns" && -d "$snap/WTF" ]] || die "no snapshot $snap"
   running && die "WoW is running; quit it first (it rewrites saved variables at logout)"
   echo "saving the current state first:"
   snapshot pre-restore
-  cp -a --reflink=auto "$snap/AddOns" "$addons.restoring"
-  rm -rf "$addons"
-  mv "$addons.restoring" "$addons"
+  # Addons that are home-manager's links now, or were in the snapshot, stay as
+  # deployed: they roll back with git and a deploy. Plain folders, such as the
+  # runtime data addons, are put back.
+  for d in "$snap/AddOns"/*/; do
+    f=$(basename "$d")
+    if [[ -L "$addons/$f" || -L "$snap/AddOns/$f" ]]; then
+      skipped+=("$f")
+      continue
+    fi
+    rm -rf "${addons:?}/$f.restoring"
+    cp -a --reflink=auto "$snap/AddOns/$f" "$addons/$f.restoring"
+    rm -rf "${addons:?}/$f"
+    mv "$addons/$f.restoring" "$addons/$f"
+  done
   # Saved variables only, account-wide and per character; WoW's own settings
   # (Config.wtf, keybindings, layouts) stay as they are.
   while IFS= read -r -d '' rel; do
@@ -74,7 +87,10 @@ restore() {
     mkdir -p "$(dirname "$wow/WTF/$rel")"
     cp -a --reflink=auto "$snap/WTF/$rel" "$wow/WTF/$rel"
   done < <(find "$snap/WTF" -type d -name SavedVariables -print0)
-  echo "restored AddOns and saved variables from $name"
+  echo "restored saved variables and unmanaged addon folders from $name"
+  if (( ${#skipped[@]} )); then
+    echo "left as deployed (home-manager's, roll back with git): ${skipped[*]}"
+  fi
 }
 
 companion_cmd() {
@@ -86,24 +102,10 @@ companion_cmd() {
     elif diff -rq "$src" "$dst" >/dev/null; then
       echo "$companion $(toc_version "$dst/$companion.toc"): installed, same as this build"
     else
-      echo "$companion $(toc_version "$dst/$companion.toc"): installed, differs from this build ($(toc_version "$src/$companion.toc")); run companion install"
+      echo "$companion $(toc_version "$dst/$companion.toc"): installed, differs from this build ($(toc_version "$src/$companion.toc")); deploy talos to install this one"
     fi
     ;;
-  install)
-    rm -rf "$dst.new"
-    cp -r "$src" "$dst.new"
-    chmod -R u+w "$dst.new"
-    rm -rf "$dst"
-    mv "$dst.new" "$dst"
-    echo "installed $companion $(toc_version "$dst/$companion.toc")"
-    if running; then echo "WoW is running: /reload to load it"; fi
-    ;;
-  remove)
-    [[ -d "$dst" ]] || { echo "$companion: not installed"; return; }
-    rm -rf "$dst"
-    echo "removed $companion; Neutral prices stay in Auctionator's saved variables"
-    ;;
-  *) die "usage: companion status|install|remove" ;;
+  *) die "usage: companion status (home-manager installs it: modules/desktop/wow/addons.nix)" ;;
   esac
 }
 

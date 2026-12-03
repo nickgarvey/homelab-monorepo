@@ -7,7 +7,9 @@
 #
 # Convention: home-manager manages config files ONLY (via xdg.configFile, sourced
 # verbatim from dotfiles/); the programs themselves are installed system-wide via
-# environment.systemPackages, not by home-manager.
+# environment.systemPackages, not by home-manager. One exception keeps its own
+# home-manager config out of this file: modules/desktop/wow/addons.nix installs
+# the WoW Forever addons on talos, so all of it can be removed as one directory.
 { config, lib, inputs, ... }:
 
 {

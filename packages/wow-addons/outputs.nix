@@ -2,8 +2,9 @@
 # addon (neutral-house prices, a Deposit column in the Cancelling tab, buy lists
 # as Auctionator shopping lists), its compatibility check against an Auctionator
 # version (`nix run .#wow-addons -- check`), the collector-price data addon its
-# tooltips read (`collector-data`, hourly from modules/desktop/wow-addon-data.nix),
+# tooltips read (`collector-data`, hourly from modules/desktop/wow/addon-data.nix),
 # and the buy-list data addon (`buy-list`, written from the wow-trading skill).
+# Home-manager installs our addon on talos (modules/desktop/wow/addons.nix).
 # Imported by packages/outputs.nix.
 { nixpkgs, system }:
 let
