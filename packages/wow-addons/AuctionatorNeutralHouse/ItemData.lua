@@ -27,7 +27,8 @@
 -- whatever the number of suffixes waiting on it, with at most MAX_LOADING ids
 -- outstanding. Its links are looked up as soon as ITEM_DATA_LOAD_RESULT says
 -- it arrived, so the pace follows the server's answers; an id with no answer
--- is asked again after TIMEOUT_SECONDS, up to MAX_TRIES times.
+-- is asked again after TIMEOUT_SECONDS, up to MAX_TRIES times. While a
+-- request list runs, a progress line goes to chat every REPORT_SECONDS.
 
 if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForever) then
   return
@@ -38,6 +39,7 @@ local PER_FRAME = 200         -- links looked up per frame
 local SCAN_PER_FRAME = 5000   -- replicate rows read per frame
 local MAX_LOADING = 20        -- item ids requested from the server and not yet answered
 local TIMEOUT_SECONDS = 5     -- ask again when the server has not answered by then
+local REPORT_SECONDS = 10     -- progress line in chat while a request list runs
 local MAX_TRIES = 5
 local GEAR_CLASS = {[2] = true, [4] = true}  -- Enum.ItemClass.Weapon, Armor
 
@@ -114,6 +116,7 @@ local queued = {}
 local waiting, loading = {}, 0
 local deferred = {}
 local requestTotal, requestPending = 0, 0
+local nextReport = 0
 local frame = CreateFrame("Frame")
 
 -- Known: the plain item is recorded, and for gear its variant too.
@@ -228,6 +231,11 @@ end
 
 function Work()
   local now = GetTime()
+  if requestTotal > 0 and now >= nextReport then
+    nextReport = now + REPORT_SECONDS
+    Message(string.format("item data: %d of %d requested items done; %d waiting on the server, %d queued behind them",
+      requestTotal - requestPending, requestTotal, loading, #deferred))
+  end
   for id, w in pairs(waiting) do
     if w.deadline <= now then
       if w.tries >= MAX_TRIES then
@@ -320,6 +328,7 @@ local function LoadRequests()
     end
   end
   requestTotal = requestPending - before
+  nextReport = GetTime() + REPORT_SECONDS
   if requestTotal > 0 then
     Message(string.format("item data: looking up %d requested items in the background", requestTotal))
   end

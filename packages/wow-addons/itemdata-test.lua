@@ -141,6 +141,11 @@ check(store.failed["99999:"] == 5 and store.items[99999] == nil, "never-loading 
 check(requested[99999] == 5, "it was requested 5 times: " .. tostring(requested[99999]))
 check(messages[#messages]:find("request list done; 3 items, 2 gear variants recorded, 1 failed", 1, true) ~= nil,
   "done message: " .. tostring(messages[#messages]))
+local progress = 0
+for _, m in ipairs(messages) do
+  if m:find("requested items done;", 1, true) then progress = progress + 1 end
+end
+check(progress >= 2 and progress <= 3, "a progress line every 10 s while it ran (" .. progress .. ")")
 
 -- 2. After a /reload, known and failed items are not looked up again.
 Reset()
