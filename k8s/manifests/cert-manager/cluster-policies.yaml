@@ -56,12 +56,14 @@ metadata:
     app.kubernetes.io/managed-by: ngarvey-homelab
 spec:
   # The Temporal frontend's server certificate
-  # (manifests/temporal/frontend-certificate.yaml), for its ClusterIP Service.
+  # (manifests/temporal/frontend-certificate.yaml), for its ClusterIP Service
+  # and its LAN LoadBalancer (manifests/temporal/service-lb.yaml).
   allowed:
     dnsNames:
       values:
         - temporal-frontend.temporal.svc
         - temporal-frontend.temporal.svc.cluster.local
+        - frontend.temporal.k8s.home.garvey.sh
     usages:
       - server auth
       - digital signature
@@ -141,6 +143,10 @@ rules:
       - cluster-synapse
       - cluster-mas
       - cluster-playwright-renderer
+      - cluster-corpus-pg-server
+      - cluster-corpus-pg-replication
+      - cluster-wow-corpus
+      - cluster-wow-corpus-read
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -626,3 +632,141 @@ spec:
     namespace:
       matchNames:
         - playwright-renderer
+---
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: cluster-corpus-pg-server
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  # corpus-pg's server certificate (manifests/wow-corpus/corpus-pg-certificates.yaml),
+  # for the three Services the operator creates.
+  allowed:
+    dnsNames:
+      values:
+        - corpus-pg-rw.wow-corpus.svc
+        - corpus-pg-rw.wow-corpus.svc.cluster.local
+        - corpus-pg-r.wow-corpus.svc
+        - corpus-pg-r.wow-corpus.svc.cluster.local
+        - corpus-pg-ro.wow-corpus.svc
+        - corpus-pg-ro.wow-corpus.svc.cluster.local
+    usages:
+      - server auth
+      - digital signature
+      - key encipherment
+    isCA: false
+  constraints:
+    privateKey:
+      algorithm: ECDSA
+      minSize: 256
+      maxSize: 521
+  selector:
+    issuerRef:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: cluster-ca
+    namespace:
+      matchNames:
+        - wow-corpus
+---
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: cluster-corpus-pg-replication
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  # corpus-pg's streaming_replica certificate
+  # (manifests/wow-corpus/corpus-pg-certificates.yaml). The shared postgres
+  # would accept it too (same CA, same CN), so creating Certificates in
+  # wow-corpus must stay as restricted as in postgres: nothing but an admin may.
+  allowed:
+    commonName:
+      value: streaming_replica
+    usages:
+      - client auth
+      - digital signature
+      - key encipherment
+    isCA: false
+  constraints:
+    privateKey:
+      algorithm: ECDSA
+      minSize: 256
+      maxSize: 521
+  selector:
+    issuerRef:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: cluster-ca
+    namespace:
+      matchNames:
+        - wow-corpus
+---
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: cluster-wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  # The wow-corpus worker's client certificate for corpus-pg: subject exactly
+  # CN=wow_corpus, the DN corpus-pg maps to the role.
+  allowed:
+    commonName:
+      value: wow_corpus
+    uris:
+      values:
+        - spiffe://home.garvey.sh/ns/wow-corpus/sa/wow-corpus
+    usages:
+      - client auth
+      - digital signature
+      - key encipherment
+    isCA: false
+  constraints:
+    privateKey:
+      algorithm: ECDSA
+      minSize: 256
+      maxSize: 521
+  selector:
+    issuerRef:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: cluster-ca
+    namespace:
+      matchNames:
+        - wow-corpus
+---
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: cluster-wow-corpus-read
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  # The WoW Forever MCP's client certificate for corpus-pg, read only:
+  # subject exactly CN=wow_corpus_read.
+  allowed:
+    commonName:
+      value: wow_corpus_read
+    uris:
+      values:
+        - spiffe://home.garvey.sh/ns/mcp-wow-forever/sa/mcp-wow-forever
+    usages:
+      - client auth
+      - digital signature
+      - key encipherment
+    isCA: false
+  constraints:
+    privateKey:
+      algorithm: ECDSA
+      minSize: 256
+      maxSize: 521
+  selector:
+    issuerRef:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: cluster-ca
+    namespace:
+      matchNames:
+        - mcp-wow-forever
