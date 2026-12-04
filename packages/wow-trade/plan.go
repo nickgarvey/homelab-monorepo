@@ -466,21 +466,23 @@ func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
 	return nil
 }
 
-// buyListTSV is the buy list: item id, name, quantity, max buy per unit and
-// list price per unit, one line per item id (the addon keys by id).
+// buyListTSV is the buy list: item id, name, quantity, max buy per unit, list
+// price per unit and the house to list on, one line per item id (the addon
+// keys by id).
 func buyListTSV(items []PlanItem) string {
 	type line struct {
 		id         int
 		name       string
 		qty        int
 		max, list_ int64
+		sellHouse  int
 	}
 	var order []int
 	byID := map[int]*line{}
 	for _, it := range items {
 		l := byID[it.ItemID]
 		if l == nil {
-			l = &line{id: it.ItemID, name: it.Name, list_: it.ListUnit}
+			l = &line{id: it.ItemID, name: it.Name, list_: it.ListUnit, sellHouse: it.SellHouse}
 			byID[it.ItemID] = l
 			order = append(order, it.ItemID)
 		}
@@ -488,11 +490,11 @@ func buyListTSV(items []PlanItem) string {
 		l.max = max(l.max, it.MaxUnit)
 	}
 	var b strings.Builder
-	b.WriteString("# item id\tname\tqty\tmax buy\tlist (copper)\n")
+	b.WriteString("# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\n")
 	for _, id := range order {
 		l := byID[id]
 		name := strings.NewReplacer("\t", " ", "\"", "", "\\", "", ";", ",", "^", "").Replace(l.name)
-		fmt.Fprintf(&b, "%d\t%s\t%d\t%d\t%d\n", l.id, name, l.qty, l.max, l.list_)
+		fmt.Fprintf(&b, "%d\t%s\t%d\t%d\t%d\t%d\n", l.id, name, l.qty, l.max, l.list_, l.sellHouse)
 	}
 	return b.String()
 }

@@ -14,7 +14,8 @@
 #                          AuctionatorNeutralHouse_Data addon (hourly timer)
 #   collector-data status [DIR]  when that data was made, and its snapshots' ages
 #   buy-list FILE.tsv [--name NAME] [--out DIR]  write a buy list (id, name, qty,
-#                          max buy, list price; tab-separated, copper) as the
+#                          max buy, list price, and optionally the house to list
+#                          on, 110 or 116; tab-separated, copper) as the
 #                          AuctionatorNeutralHouse_BuyList addon; /reload to load it
 #   buy-list status [DIR]  the current buy list
 #   buy-list clear [DIR]   remove it
@@ -332,11 +333,13 @@ buy_list() {
     }
     /^#/ || /^[[:space:]]*$/ { next }
     {
-      if (NF != 5) fail("want 5 tab-separated fields, got " NF)
+      if (NF != 5 && NF != 6) fail("want 5 or 6 tab-separated fields, got " NF)
+      house = (NF == 6) ? $6 : 0
+      if (house !~ /^(0|110|116)$/) fail("the sell house must be 110, 116 or 0 (unknown)")
       if ($1 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ || $4 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/) fail("id, quantity and prices must be whole numbers")
       if ($3 == 0 || $4 == 0) fail("quantity and max buy must be above 0")
       if ($2 == "" || $2 ~ /["\;^]/) fail("the name must be set and can'"'"'t hold \" \\ ; or ^")
-      printf "    {id = %d, name = \"%s\", qty = %d, max = %d, list = %d},\n", $1, $2, $3, $4, $5
+      printf "    {id = %d, name = \"%s\", qty = %d, max = %d, list = %d, house = %d},\n", $1, $2, $3, $4, $5, house
       n++
     }
     END {

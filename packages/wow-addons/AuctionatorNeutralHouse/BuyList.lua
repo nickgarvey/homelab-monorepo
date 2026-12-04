@@ -1,7 +1,8 @@
 -- Buy lists: turns the list in AuctionatorNeutralHouse_BuyList (written by
 -- `nix run .#wow-addons -- buy-list`) into an Auctionator shopping list the
--- first time an auctioneer opens after a /reload, and adds a "Buy list" line
--- to the tooltip of every item on it.
+-- first time an auctioneer opens after a /reload, and adds to the tooltip of
+-- every item on it a "Buy list" line (quantity and cap) and a "List on" line
+-- naming the house to post it on, in that house's colour, and the price.
 --
 -- Each item becomes an exact-name search with a maximum price and a quantity.
 -- Auctionator's Shopping tab hides an item whose cheapest listing is above
@@ -14,7 +15,12 @@ if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForeve
 end
 
 local CALLER = "AuctionatorNeutralHouse"
-local NEUTRAL_LABEL = "Booty Bay"
+-- The houses a plan lists on (the sell house in the list), as the user
+-- calls them, each in its own colour so the two read apart at a glance.
+local HOUSES = {
+  [110] = "|cff3fa9ffStormwind|r",
+  [116] = "|cffff9a2eBooty Bay|r",
+}
 
 local function Message(text)
   Auctionator.Utilities.Message("Neutral House: " .. text)
@@ -70,17 +76,28 @@ local function Import()
     list.name, #list.items, Money(total)))
 end
 
--- The tooltip line, or nil for an item not on the list.
-local function TipLine(itemID)
+-- The tooltip lines for an item on the list: {left, right} pairs, or nil.
+-- A list without the sell house (house 0 or missing) gives the price alone.
+-- Each piece of the right side is coloured on its own: colour codes are not
+-- nested, so the house's colour ends where the white text starts.
+local function TipLines(itemID)
   local item = itemID and byItem[itemID]
   if item == nil then
     return nil
   end
-  local text = item.qty .. " at ≤ " .. Money(item.max)
-  if item.list and item.list > 0 then
-    text = text .. ", list on " .. NEUTRAL_LABEL .. " at " .. Money(item.list)
+  local function White(text)
+    return WHITE_FONT_COLOR:WrapTextInColorCode(text)
   end
-  return text
+  local lines = {{"Buy list", White(item.qty .. " at ≤ " .. Money(item.max))}}
+  if item.list and item.list > 0 then
+    local house = HOUSES[item.house or 0]
+    if house then
+      table.insert(lines, {"List on", house .. White(" at " .. Money(item.list))})
+    else
+      table.insert(lines, {"List at", White(Money(item.list))})
+    end
+  end
+  return lines
 end
 
 local function HookTooltip()
@@ -91,9 +108,9 @@ local function HookTooltip()
   local showTip = tip.ShowTipWithPricingDBKey
   tip.ShowTipWithPricingDBKey = function(tooltipFrame, dbKeys, itemLink, ...)
     showTip(tooltipFrame, dbKeys, itemLink, ...)
-    local text = itemLink and TipLine(C_Item.GetItemInfoInstant(itemLink))
-    if text then
-      tooltipFrame:AddDoubleLine("Buy list", WHITE_FONT_COLOR:WrapTextInColorCode(text))
+    local lines = itemLink and TipLines(C_Item.GetItemInfoInstant(itemLink))
+    for _, line in ipairs(lines or {}) do
+      tooltipFrame:AddDoubleLine(line[1], line[2])
     end
   end
 end

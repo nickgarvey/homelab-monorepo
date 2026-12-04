@@ -50,8 +50,10 @@ end
 local LIST = {
   generated = 2000, name = "Carry test",
   items = {
-    {id = 5996, name = "Draught of Water Breathing", qty = 26, max = 629, list = 1350},
-    {id = 249409, name = "Cerulean Dye", qty = 7, max = 10849, list = 0},
+    {id = 5996, name = "Draught of Water Breathing", qty = 26, max = 629, list = 1350, house = 116},
+    {id = 249409, name = "Cerulean Dye", qty = 7, max = 10849, list = 0, house = 116},
+    {id = 5750, name = "Warchief's Girdle", qty = 1, max = 2266, list = 6070, house = 110},
+    {id = 40, name = "Recruit's Boots", qty = 1, max = 5619, list = 9599},
   },
 }
 
@@ -67,9 +69,9 @@ check(#created == 1 and created[1].name == "Carry test" and created[1].caller ==
   "imported at an auctioneer, under the list's name")
 check(created[1] and created[1].strings[1] == "AuctionatorNeutralHouse|Draught of Water Breathing|true|629.5|26",
   "exact name, half a copper over the cap, quantity")
-check(#created[1].strings == 2, "one search per item")
+check(#created[1].strings == 4, "one search per item")
 check(AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED == 2000, "stamp saved")
-check(messages[1] and messages[1]:find('buy list "Carry test": 2 items, 9g 22s 97c at the caps', 1, true) ~= nil,
+check(messages[1] and messages[1]:find('buy list "Carry test": 4 items, 10g 1s 82c at the caps', 1, true) ~= nil,
   "chat line with the total at the caps: " .. tostring(messages[1]))
 handler(nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
 check(#created == 1, "not imported again in the same session")
@@ -85,12 +87,19 @@ dofile(path)
 handler(nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
 check(#created == 1 and created[1].name == "Carry 2", "a newer list is imported")
 
--- 3. Tooltips.
+-- 3. Tooltips: the buy line, then the house to list on in its colour.
 local lines = Tooltip(5996)
-check(lines[1] == "Auction: x" and lines[2] == "Buy list: 26 at ≤ 6s 29c, list on Booty Bay at 13s 50c",
-  "tooltip line after Auctionator's: " .. tostring(lines[2]))
+check(lines[1] == "Auction: x" and lines[2] == "Buy list: 26 at ≤ 6s 29c",
+  "buy line after Auctionator's: " .. tostring(lines[2]))
+check(lines[3] == "List on: |cffff9a2eBooty Bay|r at 13s 50c" and #lines == 3,
+  "Booty Bay in its colour, then the price: " .. tostring(lines[3]))
+lines = Tooltip(5750)
+check(lines[3] == "List on: |cff3fa9ffStormwind|r at 60s 70c",
+  "a resale on 110 names Stormwind: " .. tostring(lines[3]))
 lines = Tooltip(249409)
-check(lines[2] == "Buy list: 7 at ≤ 1g 8s 49c", "no list price, no Booty Bay part: " .. tostring(lines[2]))
+check(lines[2] == "Buy list: 7 at ≤ 1g 8s 49c" and #lines == 2, "no list price, no list line: " .. tostring(lines[3]))
+lines = Tooltip(40)
+check(lines[3] == "List at: 95s 99c", "no sell house: the price alone, no house guessed: " .. tostring(lines[3]))
 check(#Tooltip(2589) == 1, "no line for an item not on the list")
 
 -- 4. No API: a message, no error.

@@ -155,11 +155,11 @@ func TestPlanName(t *testing.T) {
 
 func TestBuyListTSV(t *testing.T) {
 	got := buyListTSV([]PlanItem{
-		{ItemID: 1, Name: `Odd "name"; x`, Qty: 2, MaxUnit: 100, ListUnit: 300},
-		{ItemID: 2, Name: "B", Qty: 1, MaxUnit: 50, ListUnit: 90},
-		{ItemID: 1, Name: "A", Qty: 3, MaxUnit: 120, ListUnit: 300},
+		{ItemID: 1, Name: `Odd "name"; x`, Qty: 2, MaxUnit: 100, ListUnit: 300, SellHouse: 116},
+		{ItemID: 2, Name: "B", Qty: 1, MaxUnit: 50, ListUnit: 90, SellHouse: 110},
+		{ItemID: 1, Name: "A", Qty: 3, MaxUnit: 120, ListUnit: 300, SellHouse: 116},
 	})
-	want := "# item id\tname\tqty\tmax buy\tlist (copper)\n1\tOdd name, x\t5\t120\t300\n2\tB\t1\t50\t90\n"
+	want := "# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\n1\tOdd name, x\t5\t120\t300\t116\n2\tB\t1\t50\t90\t110\n"
 	if got != want {
 		t.Errorf("got %q", got)
 	}
