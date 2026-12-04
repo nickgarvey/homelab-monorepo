@@ -487,10 +487,14 @@ The deposit column is what the game charged for the 8h listing on 116.
 | Listed (UTC) | Item | Route | Bought at | Listed at | 8h deposit | Predicted sell / 8h | Break-even | Net if sold | Outcome |
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12-03 06:18 | Shadoweave Robe | 110→116 | 1g33s | 4g30s90c | 57s38c | not scored (picked by hand from vanish prices) | 20% | 2g33s | sold 14:23 (8h05m); net 2g33s27c, as predicted |
-| 2026-12-03 07:02 | Scarlet Gauntlets | 110→116 | 3g00s | 7g54s | 34s03c | 26% | 9% | 3g41s | pending |
-| 2026-12-03 07:02 | Lei of Lilies | 110→116 | 6g70s | 11g10s | 1g30s | 56% (own history 25%) | 32% | 2g74s | pending |
+| 2026-12-03 07:02 | Scarlet Gauntlets | 110→116 | 3g00s | 7g54s | 34s03c | 26% | 9% | 3g41s | expired unsold after 8h (mail collected 2026-12-04 00:58; lost 34s03c); relisted on 116 at 10g00s |
+| 2026-12-03 07:02 | Lei of Lilies | 110→116 | 6g70s | 11g10s | 1g30s | 56% (own history 25%) | 32% | 2g74s | expired unsold after 8h (mail collected 2026-12-04 00:58; lost 1g30s); held |
 | 2026-12-03 07:03 | Blue Suede Shoes | 110→116 | 96s79c | 2g45s | 96s65c | 14% | 46% | 1g11s | sold 14:23 (7h20m); net 1g11s46c, as predicted, despite the 14% forecast |
-| 2026-12-03 07:04 | Minor Recombobulator | 110→116 | 69s98c | 1g50s | 6s | about 25% | 9% | 58s | pending |
+| 2026-12-03 07:04 | Minor Recombobulator | 110→116 | 69s98c | 1g50s | 6s | about 25% | 9% | 58s | expired unsold after 8h (mail collected 2026-12-04 00:58; lost 6s); 4 listed under it at 1g43s by then |
+| 2026-12-04 ~01:30 (planned) | Outrider's Gloves | 110→116 | ≤3g59s | 9g25s | 46s57c | 25% (own history 13%) | 10% | 4g27s | pending |
+| 2026-12-04 ~01:30 (planned) | Ogre Magi's Mantle | 110→116 | ≤1g45s | 5g25s | 59s45c | 18% (own history 30%) | 16% | 3g01s | pending |
+| 2026-12-04 ~01:30 (planned) | Feet of the Lynx | 110→116 | ≤5g00s | 7g94s | 10s75c | 17% (own history 21%) | 6% | 1g75s | pending |
+| 2026-12-04 ~01:30 (planned) | Magefist Gloves | 110→116 | ≤1g20s | 3g00s | 3s55c | 22% (own history 22%) | 3% | 1g35s | pending |
 
 What the first listings taught (2026-12-03):
 
