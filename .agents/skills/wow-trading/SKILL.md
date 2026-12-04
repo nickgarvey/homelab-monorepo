@@ -48,8 +48,8 @@ length:
   item whose break-even is above about 35%, and show the figure in the
   tables.
 - **Size:** what sells within one interval, not a day. Count real buys on
-  the destination over the same hours of the day, and keep the 25% cap on
-  that share.
+  the destination over the same hours of the day, and buy at most 30% of
+  them, minus what the user already has listed there (the user's rule).
 - **Advice:** never tell the user to reprice or relist more often than the
   interval.
 
@@ -162,8 +162,8 @@ method", steps 1–9:
 2. Run the doc's query "Cross-house flips with real buys". Set `since` to the
    first hour after the last reset on the destination.
 3. For the top rows, check the vendors (`gd_vendors`; a vendor in the
-   destination town caps the price), the size (no more than a day's real
-   buys minus what is listed ahead of you at the floor, and within the
+   destination town caps the price), the size (at most 30% of the real buys over the listing
+   interval, minus what the user already has listed, and within the
    budget, spread over the best items rather than all on one), who buys it
    (`item_demand`), and the deposit at the agreed check interval (see
    "Required input").
