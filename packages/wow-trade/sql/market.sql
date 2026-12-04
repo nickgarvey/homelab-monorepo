@@ -12,7 +12,9 @@
 -- between consecutive snapshots. Auctions, per key (item and suffix): a
 -- listing that vanished at LONG or VERY_LONG, was the cheapest copy of the
 -- key, and no cheaper copy appeared within 6h (with at least 2h of later
--- snapshots to tell), not reposted at the same price the next hour.
+-- snapshots to tell), not reposted at the same price the next hour, and at
+-- most one per key per hour. sale_prices lists them, so a chance to sell
+-- counts only the sales at or above the price asked.
 
 SET TimeZone = 'UTC';
 
@@ -55,13 +57,13 @@ CREATE TEMP TABLE latest AS
 CREATE TEMP TABLE keyfloor AS
   SELECT house, key, snapshot_time, min(unit_price) AS lo FROM c WHERE kind = 'auction' GROUP BY ALL;
 
-CREATE TEMP TABLE sales AS
-  SELECT a.house, a.key, (a.quantity - b.quantity) AS units, a.unit_price AS price
+CREATE TEMP TABLE sales0 AS
+  SELECT a.house, a.key, a.kind, a.snapshot_time AS t0, (a.quantity - b.quantity) AS units, a.unit_price AS price
   FROM c a JOIN pairs p ON p.house = a.house AND p.t0 = a.snapshot_time AND p.t1 IS NOT NULL
   JOIN c b ON b.house = a.house AND b.snapshot_time = p.t1 AND b.auction_id = a.auction_id
   WHERE a.kind = 'commodity' AND b.quantity < a.quantity
   UNION ALL
-  SELECT a.house, a.key, a.quantity AS units, a.unit_price AS price
+  SELECT a.house, a.key, a.kind, a.snapshot_time, a.quantity AS units, a.unit_price AS price
   FROM c a JOIN pairs p ON p.house = a.house AND p.t0 = a.snapshot_time AND p.t1 IS NOT NULL
   JOIN keyfloor f ON f.house = a.house AND f.key = a.key AND f.snapshot_time = a.snapshot_time
   WHERE a.kind = 'auction' AND a.time_left IN ('LONG', 'VERY_LONG') AND a.unit_price = f.lo
@@ -72,9 +74,17 @@ CREATE TEMP TABLE sales AS
     AND NOT EXISTS (SELECT 1 FROM c b WHERE b.house = a.house AND b.snapshot_time = p.t1 AND b.key = a.key
                     AND b.unit_price = a.unit_price AND b.auction_id <> a.auction_id
                     AND NOT EXISTS (SELECT 1 FROM c o WHERE o.house = a.house AND o.snapshot_time = p.t0 AND o.auction_id = b.auction_id));
+-- An auction key sells at most once an hour: copies of one item vanishing
+-- together are more likely one seller's cancel than several buyers.
+CREATE TEMP TABLE sales AS
+  SELECT * FROM sales0 WHERE kind = 'commodity'
+  UNION ALL
+  SELECT * FROM sales0 WHERE kind = 'auction'
+  QUALIFY row_number() OVER (PARTITION BY house, key, t0 ORDER BY price) = 1;
 CREATE TEMP TABLE sold AS
-  SELECT house, key, sum(units)::BIGINT AS buys, count(*) AS sales, median(price)::BIGINT AS sale_median
-  FROM sales GROUP BY ALL;
+  SELECT house, key, sum(units)::BIGINT AS buys, count(*) AS sales, median(price)::BIGINT AS sale_median,
+         list(price ORDER BY price) FILTER (kind = 'auction') AS sale_prices
+  FROM sales GROUP BY house, key;
 CREATE TEMP TABLE covered AS
   SELECT house, coalesce(sum(epoch(t1) - epoch(t0)) / 3600.0, 0) AS hours FROM pairs WHERE t1 IS NOT NULL GROUP BY 1;
 CREATE TEMP TABLE kinds AS SELECT DISTINCT key, kind FROM c;
@@ -96,6 +106,7 @@ SELECT g.house, g.item_id, g.key, coalesce(any_value(kd.kind), '') AS kind,
        coalesce(any_value(x.ladder), []) AS ladder,
        coalesce(any_value(s.buys), 0) AS buys, coalesce(any_value(s.sales), 0) AS sales,
        coalesce(any_value(s.sale_median), 0) AS sale_median,
+       coalesce(any_value(s.sale_prices), []) AS sale_prices,
        round(coalesce(any_value(v.hours), 0), 2) AS hours,
        strftime(any_value(l.t), '%Y-%m-%dT%H:%M:%SZ') AS snapshot
 FROM grid g

@@ -93,10 +93,12 @@ func TestFlagRuleAuctions(t *testing.T) {
 		t.Fatalf("thin evidence: %+v", f)
 	}
 
-	// 110: 30 sales over 120h = 2 per 8h, at a median 4g: priced at the
-	// median, nothing at or below it, p = min(0.6, 2 / 1).
+	// 110: 30 sales over 120h, half at 3g 50s and half at 4g 50s, a median
+	// of 4g: priced at the median, the 15 sales at or above it are 1 per 8h,
+	// nothing at or below it, p = min(0.6, 1 / 1).
 	it = gear()
-	it.Market[110] = MarketRow{Kind: "auction", Floor: 61000, Ladder: []Level{{61000, 1}, {70000, 2}}, Buys: 30, Sales: 30, SaleMedian: 40000, Hours: 120}
+	it.Market[110] = MarketRow{Kind: "auction", Floor: 61000, Ladder: []Level{{61000, 1}, {70000, 2}}, Buys: 30, Sales: 30, SaleMedian: 40000, Hours: 120,
+		SalePrices: prices(15, 35000, 15, 45000)}
 	f = flagItem(it, 8)
 	o := f.Outlook[1]
 	if !o.Known || o.Price != 40000 || o.PSell != 0.6 || o.NetUnit != 38000-30000 {
@@ -106,8 +108,10 @@ func TestFlagRuleAuctions(t *testing.T) {
 	if strings.Join(f.Flags, ",") != "move" || o.Expected != 4640 || f.GoldPerDay != 0 {
 		t.Errorf("move: %+v", f)
 	}
-	// Copies at or below the price share the sales: 3 copies → 2 / 4 = 0.5.
-	it.Market[110] = MarketRow{Kind: "auction", Floor: 30000, Ladder: []Level{{30000, 3}}, Buys: 30, Sales: 30, SaleMedian: 40000, Hours: 120}
+	// Copies at or below the price share the sales: 3 copies, all 30 sales
+	// at or above 3g → 2 / 4 = 0.5.
+	it.Market[110] = MarketRow{Kind: "auction", Floor: 30000, Ladder: []Level{{30000, 3}}, Buys: 30, Sales: 30, SaleMedian: 40000, Hours: 120,
+		SalePrices: prices(15, 35000, 15, 45000)}
 	if o := flagItem(it, 8).Outlook[1]; o.Price != 30000 || o.PSell != 0.5 {
 		t.Errorf("copies: %+v", o)
 	}
@@ -134,5 +138,40 @@ func TestParsePosts(t *testing.T) {
 	}
 	if ps["6:123"] == nil {
 		t.Error("suffixed key missing")
+	}
+}
+
+// prices is n1 sales at p1 then n2 at p2.
+func prices(n1 int, p1 int64, n2 int, p2 int64) []int64 {
+	var out []int64
+	for i := 0; i < n1; i++ {
+		out = append(out, p1)
+	}
+	for i := 0; i < n2; i++ {
+		out = append(out, p2)
+	}
+	return out
+}
+
+// Formula: Enchant Gloves - Mining on 116, 2026-12-04: 25 sales of the key
+// in a week at 75s to 2g 99c, the user's copy listed at 3g 14s 80c. Counting
+// every sale gave 25 / 168h x 8h = 1.2 per listing and p at the 60% cap;
+// no buyer paid 3g 14s 80c, so p is 0.
+func TestAuctionPAtOurPrice(t *testing.T) {
+	ps := []int64{7500, 7588, 7588, 7588, 7588, 7588, 7588, 7588, 7588, 7758, 7758, 7945, 8858, 8858, 8858, 8858,
+		9900, 9900, 9900, 10000, 10000, 10000, 10000, 29890, 29890}
+	it := FlagItem{Key: "11150", ItemID: 11150, Name: "Formula: Enchant Gloves - Mining", Units: 1, Listed: 1, UnitCost: 745,
+		Here: 116, ListPrice: 31480, VendorSell: 250, Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{},
+		Market: map[int]MarketRow{116: {Kind: "auction", Floor: 31490, Ladder: []Level{{31490, 1}, {31500, 1}, {39890, 1}},
+			Buys: 25, Sales: 25, SaleMedian: 8858, Hours: 168, SalePrices: ps}}}
+	if o := outlook(it, 116, 8); !o.Known || o.PSell != 0 || o.Price != 31480 {
+		t.Errorf("at 3g 14s 80c: %+v", o)
+	}
+	// Judged from the other house, it is priced at the median, 88s 58c: the
+	// 13 sales at or above it are 0.62 per 8h with no copy at or below it,
+	// so p is at the 60% cap.
+	it.Here, it.ListPrice = 110, 0
+	if o := outlook(it, 116, 8); o.Price != 8858 || o.PSell != 0.6 {
+		t.Errorf("at the median: %+v", o)
 	}
 }

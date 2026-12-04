@@ -288,6 +288,7 @@ type MarketRow struct {
 	Buys       int64   `json:"buys"`        // units sold over the lookback
 	Sales      int64   `json:"sales"`       // sales (fills or auctions) over the lookback
 	SaleMedian int64   `json:"sale_median"` // median unit price of those sales
+	SalePrices []int64 `json:"sale_prices"` // auctions: each sale's unit price, cheapest first
 	Hours      float64 `json:"hours"`       // hours of snapshots behind the sales
 	Snapshot   string  `json:"snapshot"`
 }

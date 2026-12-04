@@ -256,7 +256,21 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, 
 	if r.DstMin != nil {
 		pick.Evidence.FloorNow = *r.DstMin
 	}
-	pick.PSell, pick.PSellSource = round2(pSellMarket(bpi, ahead, 1)), "market"
+	// Buyers who paid at least the list price, shared with the copies at or
+	// below it.
+	var above int
+	for _, x := range r.Prices {
+		if x >= list {
+			above++
+		}
+	}
+	var atOrBelow int64
+	for _, x := range r.DstPrices {
+		if x <= list {
+			atOrBelow++
+		}
+	}
+	pick.PSell, pick.PSellSource = round2(auctionP(float64(above)*float64(p.IntervalH)/p.WindowH, atOrBelow)), "market"
 	ownEvidence(pick, ost)
 	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
 	pick.Tier = recipeTier(r, pick)

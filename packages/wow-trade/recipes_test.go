@@ -14,6 +14,7 @@ func recipeRow() RecipeRow {
 	sell := int64(1000) // 10s: an 8h deposit on 116 of 10s
 	return RecipeRow{ItemID: 7989, Name: "Plans: Mithril Spurs", Kind: "recipe", VendorSell: &sell,
 		Sales: 10, Copies: 12, Days: 3, SaleMed: 50000, SaleMin: 35000, SaleMax: 65000,
+		Prices:    []int64{35000, 40000, 45000, 48000, 49000, 50000, 52000, 55000, 60000, 65000},
 		SrcPrices: []int64{25000, 26000}, DstPrices: []int64{70000}}
 }
 
@@ -35,8 +36,9 @@ func TestEvalRecipe(t *testing.T) {
 	if pick.Evidence.SrcAvail != 2 || pick.Evidence.Ahead != 0 || d.Sales != 10 {
 		t.Errorf("evidence %+v, detail %+v", pick.Evidence, d)
 	}
-	// 10 sales over 60h is 1.33 per 8h, alone on the house: 95% capped.
-	if pick.PSell != 0.95 || pick.PSellSource != "market" {
+	// 5 of the 10 sales were at or above the 5g list: 0.67 per 8h over 60h,
+	// alone at that price: the 60% auction cap.
+	if pick.PSell != 0.6 || pick.PSellSource != "market" {
 		t.Errorf("p %v %s", pick.PSell, pick.PSellSource)
 	}
 
@@ -178,5 +180,17 @@ func TestRecipesSQL(t *testing.T) {
 	}
 	if pet.ItemID != 4401 || pet.Kind != "pet" || pet.Sales != 8 || pet.RepostLike != 8 || pet.SaleMed != 0 {
 		t.Errorf("pet: %+v", pet)
+	}
+}
+
+func TestRecipePAtListPrice(t *testing.T) {
+	// Two of the ten sales at or above the 5g list, over 60h: 0.27 per 8h,
+	// shared with one copy listed at 5g: 0.13.
+	r := recipeRow()
+	r.Prices = []int64{30000, 31000, 32000, 33000, 34000, 35000, 36000, 37000, 50000, 65000}
+	r.DstPrices = []int64{50000, 70000}
+	pick, _, drop := evalRecipe(r, RecipeParams{Src: HouseAlliance, Dst: HouseBlackwater, IntervalH: 8, WindowH: 60}, nil, OwnSellThrough{}, 0)
+	if pick == nil || pick.PSell != 0.13 {
+		t.Errorf("p: %+v %+v", pick, drop)
 	}
 }

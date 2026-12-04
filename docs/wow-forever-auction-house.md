@@ -810,8 +810,14 @@ the check interval, with net after the cut and the unit cost. P is the
 user's [own sell-through](#own-sell-through) for the item key on that house
 when it counts, else the market's: for commodities from real buys, capped
 at 95%; for auctions from the key's sales by the rule in "How sales were
-counted", min(60%, sales per interval ÷ (copies at or below the price + 1)),
-and unknown with fewer than 3 sales.
+counted" (at most one per key per hour), min(60%, sales per interval at or
+above the price ÷ (copies at or below the price + 1)), and unknown with
+fewer than 3 sales. Only sales at or above the price count: a buyer who
+paid 75s would not have paid our 3g. Counting every sale put p at the 60%
+cap for nearly every recipe on 116 (Formula: Enchant Gloves - Mining
+listed at 3.15g with 25 sales at 75s-2.99g in a week: 60%, now 0%).
+`wow-trade recipes` takes its p the same way, from the sales at or above
+its list price.
 
 - **move:** the other house expects more per listing.
 - **stop:** both houses expect a loss; vendor or hold.

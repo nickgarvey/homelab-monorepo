@@ -154,8 +154,11 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 	case own:
 		o.PSell, o.PSource = ost.Rate(), "own"
 	case auction:
+		// Only buyers who paid at least our price would have bought ours;
+		// they share the sales with the copies at or below it.
 		copies := max(0, m.unitsAtOrBelow(price)-ours)
-		o.PSell, o.PSource = math.Min(AuctionMaxP, spi/float64(copies+1)), "market"
+		above := salesAtOrAbove(m.SalePrices, price)
+		o.PSell, o.PSource = auctionP(float64(above)/m.Hours*float64(intervalH), copies), "market"
 	default:
 		var ahead int64
 		if ok {
@@ -543,4 +546,22 @@ func writeFlagsMarkdown(w io.Writer, r *FlagReport) {
 			cols[HouseAlliance], cols[HouseBlackwater], money(f.DepLost), money(f.NetSoFar), money(f.GoldPerDay), gain, f.Action)
 	}
 	fmt.Fprintln(w)
+}
+
+// salesAtOrAbove counts the sales at a price or higher.
+func salesAtOrAbove(prices []int64, price int64) int {
+	n := 0
+	for _, p := range prices {
+		if p >= price {
+			n++
+		}
+	}
+	return n
+}
+
+// auctionP is the chance a copy of an auction sells within one listing:
+// the sales per interval at or above its price, shared with the copies at
+// or below it, at most AuctionMaxP.
+func auctionP(salesPerInterval float64, copies int64) float64 {
+	return math.Min(AuctionMaxP, salesPerInterval/float64(copies+1))
 }

@@ -48,7 +48,7 @@ func TestMarketSQL(t *testing.T) {
 		comm("110", s2, "(5::BIGINT, 1, 1, 1::BIGINT)") +
 		comm("110", s3, "(5::BIGINT, 1, 1, 1::BIGINT)") +
 		comm("110", s4, "(5::BIGINT, 1, 1, 1::BIGINT)") +
-		auc("110", s1, "(10::BIGINT, 10331, 1, 60000::BIGINT, 'LONG', "+none+"), (11, 10331, 1, 61000, 'MEDIUM', "+none+"), (12, 10331, 1, 62000, 'VERY_LONG', "+none+"), (13, 10331, 1, 99000, 'VERY_LONG', "+none+"), (40, 10331, 1, 50000, 'VERY_LONG', "+sfx+")") +
+		auc("110", s1, "(10::BIGINT, 10331, 1, 60000::BIGINT, 'LONG', "+none+"), (11, 10331, 1, 61000, 'MEDIUM', "+none+"), (12, 10331, 1, 62000, 'VERY_LONG', "+none+"), (13, 10331, 1, 99000, 'VERY_LONG', "+none+"), (14, 10331, 1, 60000, 'VERY_LONG', "+none+"), (40, 10331, 1, 50000, 'VERY_LONG', "+sfx+")") +
 		auc("110", s2, "(13::BIGINT, 10331, 1, 99000::BIGINT, 'VERY_LONG', "+none+")") +
 		auc("110", s3, "(13::BIGINT, 10331, 1, 99000::BIGINT, 'VERY_LONG', "+none+"), (41, 10331, 1, 45000, 'VERY_LONG', "+sfx+")") +
 		auc("110", s4, "(13::BIGINT, 10331, 1, 99000::BIGINT, 'VERY_LONG', "+none+"), (41, 10331, 1, 45000, 'VERY_LONG', "+sfx+")") +
@@ -74,8 +74,9 @@ func TestMarketSQL(t *testing.T) {
 	if g, ok := m.at("9061", 110); !ok || g.Floor != 0 || g.Buys != 0 {
 		t.Errorf("GRF on 110 (not listed): %+v", g)
 	}
+	// Two copies at 60000 vanished in one hour: one sale.
 	a, _ := m.at("10331", 110)
-	if a.Kind != "auction" || a.Sales != 1 || a.Buys != 1 || a.SaleMedian != 60000 || a.Floor != 99000 || a.Units != 1 || a.Hours != 3 {
+	if a.Kind != "auction" || a.Sales != 1 || a.Buys != 1 || a.SaleMedian != 60000 || len(a.SalePrices) != 1 || a.SalePrices[0] != 60000 || a.Floor != 99000 || a.Units != 1 || a.Hours != 3 {
 		t.Errorf("gauntlets on 110: %+v", a)
 	}
 	if s, _ := m.at("10331:5", 110); s.Sales != 0 || s.Floor != 45000 {
