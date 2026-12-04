@@ -17,9 +17,19 @@ const fixture = "testdata/Journalator.lua"
 // each record with the JSON that make-fixture.lua wrote from the source
 // tables.
 func TestFixtureArchives(t *testing.T) {
-	var out bytes.Buffer
-	if err := run([]string{"raw", fixture}, &out); err != nil {
+	archives, err := LoadArchives(fixture)
+	if err != nil {
 		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	for _, a := range archives {
+		data, err := toJSON(a.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writeJSONLine(&out, map[string]any{"store": a.Store, "archive": a.Name, "data": data}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	want, err := os.ReadFile("testdata/Journalator.expected.jsonl")
 	if err != nil {
@@ -27,7 +37,7 @@ func TestFixtureArchives(t *testing.T) {
 	}
 	got, exp := jsonLines(t, out.String()), jsonLines(t, string(want))
 	if !reflect.DeepEqual(got, exp) {
-		t.Errorf("raw output differs from Journalator.expected.jsonl\ngot:  %s\nwant: %s", out.String(), want)
+		t.Errorf("decoded archives differ from Journalator.expected.jsonl\ngot:  %s\nwant: %s", out.String(), want)
 	}
 }
 
@@ -141,19 +151,6 @@ func TestAHTotalsPartial(t *testing.T) {
 	// (20), and two units have no posting.
 	if tot.DepositsLost != 74 || tot.Unmatched != 2 || tot.Received != 9 {
 		t.Errorf("totals: %+v", tot)
-	}
-}
-
-func TestStats(t *testing.T) {
-	var out bytes.Buffer
-	if err := run([]string{"stats", "testdata/Journalator_Statistics.lua"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	want := `{"item":"2592","item_id":2592,"realm":"TestRealm","stats":{"failures":1,"successes":0,"totalBought":{"count":0,"value":0},"totalSold":{"count":0,"value":0}}}
-{"item":"Linen Cloth","realm":"TestRealm","stats":{"failures":0,"lastSold":{"time":1790000300,"value":600},"successes":2,"totalBought":{"count":0,"value":0},"totalSold":{"count":40,"value":1200}}}
-`
-	if out.String() != want {
-		t.Errorf("stats:\n%s\nwant:\n%s", out.String(), want)
 	}
 }
 

@@ -14,7 +14,7 @@ import (
 // Auctionator.lua holds the addon Auctionator's price database
 // (AUCTIONATOR_PRICE_DATABASE), the user's own posting history
 // (AUCTIONATOR_POSTING_HISTORY) and the vendor prices it has seen
-// (AUCTIONATOR_VENDOR_PRICE_CACHE).
+// (AUCTIONATOR_VENDOR_PRICE_CACHE); journalator reads the price database.
 //
 // The price database maps "<realm> <faction>" to a realm table. Auctionator
 // keeps the realm the character is on as a plain Lua table while the game
@@ -174,7 +174,6 @@ type AuctionatorFile struct {
 	ModTime   time.Time
 	DBVersion int64
 	Realms    []Realm
-	globals   map[string]Value
 }
 
 func LoadAuctionator(path string) (*AuctionatorFile, error) {
@@ -190,7 +189,7 @@ func LoadAuctionator(path string) (*AuctionatorFile, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	f := &AuctionatorFile{Path: path, ModTime: st.ModTime(), globals: globals}
+	f := &AuctionatorFile{Path: path, ModTime: st.ModTime()}
 	db, ok := globals["AUCTIONATOR_PRICE_DATABASE"].(*Table)
 	if !ok {
 		return nil, fmt.Errorf("%s: no AUCTIONATOR_PRICE_DATABASE table", path)

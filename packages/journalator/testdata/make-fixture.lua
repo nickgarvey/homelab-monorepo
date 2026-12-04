@@ -1,7 +1,7 @@
 -- Writes the test fixtures from synthetic data, encoded by the addon's own
 -- LibSerialize and LibDeflate the way Archivist stores Journalator's logs:
 --   Journalator.lua               a SavedVariables file with two archive stores
---   Journalator.expected.jsonl    each archive record as `journalator raw` prints it
+--   Journalator.expected.jsonl    each archive record, decoded
 --   types.txt                     one archive string with every LibSerialize
 --                                 type the encoder can produce (types_test.go
 --                                 rebuilds the same values)

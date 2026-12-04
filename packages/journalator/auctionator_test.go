@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -69,12 +70,32 @@ func TestCBORErrors(t *testing.T) {
 	}
 }
 
-// TestAuctionatorDump compares `auctionator dump` on the fixture with each
-// record as LibCBOR decoded it.
-func TestAuctionatorDump(t *testing.T) {
-	var out bytes.Buffer
-	if err := run([]string{"auctionator", "dump", aucFixture}, &out); err != nil {
+// TestAuctionatorDecode compares each item record LoadAuctionator decodes
+// from the fixture with the record as LibCBOR decoded it.
+func TestAuctionatorDecode(t *testing.T) {
+	f, err := LoadAuctionator(aucFixture)
+	if err != nil {
 		t.Fatal(err)
+	}
+	days := func(m map[int64]int64) map[string]int64 {
+		out := make(map[string]int64, len(m))
+		for d, v := range m {
+			out[strconv.FormatInt(d, 10)] = v
+		}
+		return out
+	}
+	var out bytes.Buffer
+	for _, r := range f.Realms {
+		for _, it := range r.Items {
+			rec := map[string]any{"realm": r.Name, "key": it.Key,
+				"a": days(it.Available), "h": days(it.High), "l": days(it.Low)}
+			if it.HasMin {
+				rec["m"] = it.Min
+			}
+			if err := writeJSONLine(&out, rec); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	want, err := os.ReadFile("testdata/Auctionator.expected.jsonl")
 	if err != nil {
@@ -98,7 +119,7 @@ func TestAuctionatorDump(t *testing.T) {
 	}
 	got, exp := project(jsonLines(t, out.String())), project(jsonLines(t, string(want)))
 	if !reflect.DeepEqual(got, exp) {
-		t.Errorf("dump differs from Auctionator.expected.jsonl\ngot:\n%s\nwant:\n%s",
+		t.Errorf("decoded records differ from Auctionator.expected.jsonl\ngot:\n%s\nwant:\n%s",
 			strings.Join(got, "\n"), strings.Join(exp, "\n"))
 	}
 }
@@ -201,22 +222,6 @@ func TestAuctionatorScanInfo(t *testing.T) {
 	}
 	if err := runAuctionator([]string{"scan-info", "--realm", "Nowhere", aucFixture}, &out, now); err == nil {
 		t.Error("unknown realm: no error")
-	}
-}
-
-func TestAuctionatorPostsAndVendor(t *testing.T) {
-	posts := aucRun(t, "posts", aucFixture)
-	if len(posts) != 3 {
-		t.Fatalf("%d posts, want 3: %v", len(posts), posts)
-	}
-	if posts[0]["key"] != "10560" || posts[1]["key"] != "gr:15520:of Nature Protection" ||
-		posts[2]["bid"] != 2000.0 || posts[2]["time_utc"] != "2026-11-28T21:08:20Z" {
-		t.Errorf("posts: %v", posts)
-	}
-	vendor := aucRun(t, "vendor", aucFixture)
-	if len(vendor) != 2 || vendor[0]["key"] != "159" || vendor[0]["price"] != 4.6 ||
-		vendor[0]["price_text"] != "5c" || vendor[1]["price"] != 13.0 {
-		t.Errorf("vendor: %v", vendor)
 	}
 }
 

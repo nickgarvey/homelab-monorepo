@@ -4,7 +4,7 @@
 --                                 string, one as a plain table, a posting
 --                                 history and a vendor price cache
 --   Auctionator.expected.jsonl    each item record as LibCBOR decodes it, in
---                                 the shape of `journalator auctionator dump`
+--                                 the shape TestAuctionatorDecode compares
 --   cbor-types.hex                one CBOR map with every major type, each
 --                                 argument width and the indefinite lengths
 --   cbor-types.json               that map as LibCBOR decodes it

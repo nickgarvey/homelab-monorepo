@@ -1,7 +1,6 @@
 // journalator reads WoW addons' SavedVariables: Journalator's compressed log
-// archives (Journalator.lua) and per-item totals
-// (Journalator_Statistics.lua), Auctionator's price scans, posting history
-// and vendor prices (Auctionator.lua, see auctionator.go), and our
+// archives (Journalator.lua), Auctionator's price scans (Auctionator.lua, see
+// auctionator.go), and our
 // AuctionatorNeutralHouse addon's item data (itemdata.go). It works out the
 // item and auction house of each log entry (annotate.go) and follows bought
 // lots to their outcome (ledger.go).
@@ -11,7 +10,6 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -29,12 +27,10 @@ const usage = `usage: journalator <command> [flags] [path]
 Commands:
   dump     every log entry as a JSON line
   summary  entries per section with their time range, and auction house totals
-  raw      each decoded archive record as one JSON line, untouched
-  stats    Journalator_Statistics.lua, one JSON line per item and realm
   ledger   lots from buy to outcome, tagged by trading method, and a
            summary per item and house; see journalator ledger --help
   auctionator COMMAND
-           Auctionator.lua: price scans, posting history and vendor prices;
+           Auctionator.lua: price scans;
            see journalator auctionator --help
 
 path is a SavedVariables file, a SavedVariables directory, or a WoW
@@ -46,10 +42,9 @@ Flags (dump, summary):
   --section NAMES  only these sections (comma-separated, any case)
   --since WHEN     only entries at or after WHEN: an RFC 3339 time, a date
                    (2026-11-28, UTC), or an age such as 36h or 7d
-Flags (dump, summary, stats, ledger):
+Flags (dump, summary, ledger):
   --character NAME only this character's entries, such as "Bankalt Gur"
-                   (any case). stats then adds up that character's log
-                   entries, as Journalator_Statistics.lua has no characters.
+                   (any case)
 Flags (dump, ledger):
   --item-data FILE our AuctionatorNeutralHouse addon's SavedVariables, for
                    vendor sell prices and item names (default:
@@ -112,7 +107,7 @@ func run(args []string, stdout io.Writer) error {
 	w := bufio.NewWriter(stdout)
 	defer w.Flush()
 	switch cmd {
-	case "dump", "summary", "raw", "ledger":
+	case "dump", "summary", "ledger":
 		path, err := resolvePath(opts.path, "Journalator.lua")
 		if err != nil {
 			return err
@@ -133,32 +128,13 @@ func run(args []string, stdout io.Writer) error {
 		case "summary":
 			fmt.Fprintf(w, "%s\n\n", path)
 			return summary(w, archives, opts)
-		case "ledger":
+		default:
 			plans, err := LoadPlans(opts.plans)
 			if err != nil {
 				return err
 			}
 			return ledger(w, Entries(archives), data, plans, opts)
-		default:
-			return raw(w, archives)
 		}
-	case "stats":
-		path, err := resolvePath(opts.path, "Journalator_Statistics.lua")
-		if err != nil {
-			return err
-		}
-		if opts.character != "" {
-			logs, err := resolvePath(filepath.Dir(path), "Journalator.lua")
-			if err != nil {
-				return err
-			}
-			archives, err := LoadArchives(logs)
-			if err != nil {
-				return err
-			}
-			return statsFromLogs(w, Entries(archives), opts)
-		}
-		return stats(w, path)
 	}
 	return fmt.Errorf("unknown command %q\n\n%s", cmd, usage)
 }
@@ -327,22 +303,6 @@ func dump(w io.Writer, archives []Archive, data *ItemData, opts options) error {
 		line, err := entryJSON(e, anns[i])
 		if err != nil {
 			return fmt.Errorf("%s entry in %s/%s: %w", e.Section, e.Store, e.Archive, err)
-		}
-		w.Write(line)
-		io.WriteString(w, "\n")
-	}
-	return nil
-}
-
-func raw(w io.Writer, archives []Archive) error {
-	for _, a := range archives {
-		data, err := toJSON(a.Data)
-		if err != nil {
-			return err
-		}
-		line, err := json.Marshal(map[string]any{"store": a.Store, "archive": a.Name, "data": data})
-		if err != nil {
-			return err
 		}
 		w.Write(line)
 		io.WriteString(w, "\n")
@@ -534,149 +494,6 @@ func summary(w io.Writer, archives []Archive, opts options) error {
 	row("net (received - spent - deposits lost)", t.Net())
 	if t.Unmatched > 0 {
 		fmt.Fprintf(w, "  %d failed units had no earlier posting in the logs; their deposits are not counted.\n", t.Unmatched)
-	}
-	return nil
-}
-
-func stats(w io.Writer, path string) error {
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	globals, err := ParseSavedVariables(string(src))
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	root, ok := globals["JOURNALATOR_STATISTICS"].(*Table)
-	if !ok {
-		return errors.New("no JOURNALATOR_STATISTICS table")
-	}
-	items := getTable(root, "Items")
-	if items == nil {
-		return errors.New("no JOURNALATOR_STATISTICS.Items table")
-	}
-	for _, ik := range items.SortedKeys() {
-		realms, ok := items.Get(ik).(*Table)
-		if !ok {
-			continue
-		}
-		item := keyString(ik)
-		for _, rk := range realms.SortedKeys() {
-			st, ok := realms.Get(rk).(*Table)
-			if !ok {
-				continue
-			}
-			v, err := toJSON(st)
-			if err != nil {
-				return err
-			}
-			m, _ := v.(map[string]any)
-			if m == nil {
-				m = map[string]any{}
-			}
-			out := map[string]any{"item": item, "realm": keyString(rk), "stats": m}
-			// Items are keyed by name, or by id when Journalator had no name.
-			if id, err := strconv.ParseInt(item, 10, 64); err == nil {
-				out["item_id"] = id
-			}
-			line, err := json.Marshal(out)
-			if err != nil {
-				return err
-			}
-			w.Write(line)
-			io.WriteString(w, "\n")
-		}
-	}
-	return nil
-}
-
-// statsFromLogs is stats for one character (--character), added up from its
-// log entries in Journalator_Statistics.lua's shape: per item name and realm,
-// buyer invoices (totalBought, min/max/lastBought), seller invoices
-// (successes, totalSold, min/max/lastSold) and failures. Prices in min, max
-// and last are per unit.
-func statsFromLogs(w io.Writer, entries []Entry, opts options) error {
-	type priced struct {
-		Time  int64   `json:"time"`
-		Value float64 `json:"value"`
-	}
-	type total struct {
-		Count int64 `json:"count"`
-		Value int64 `json:"value"`
-	}
-	type itemStats struct {
-		Successes   int64    `json:"successes"`
-		Failures    int64    `json:"failures"`
-		TotalBought total    `json:"totalBought"`
-		TotalSold   total    `json:"totalSold"`
-		MinBought   *float64 `json:"minBought,omitempty"`
-		MaxBought   *float64 `json:"maxBought,omitempty"`
-		LastBought  *priced  `json:"lastBought,omitempty"`
-		MinSold     *float64 `json:"minSold,omitempty"`
-		MaxSold     *float64 `json:"maxSold,omitempty"`
-		LastSold    *priced  `json:"lastSold,omitempty"`
-	}
-	type key struct{ item, realm string }
-	all := map[key]*itemStats{}
-	var keys []key
-	for _, e := range entries {
-		if !opts.keepCharacter(e) || (e.Section != "Invoices" && e.Section != "Failures") {
-			continue
-		}
-		k := key{getString(e.Fields, "itemName"), getString(getTable(e.Fields, "source"), "realm")}
-		if k.item == "" {
-			continue
-		}
-		s := all[k]
-		if s == nil {
-			s = &itemStats{}
-			all[k] = s
-			keys = append(keys, k)
-		}
-		if e.Section == "Failures" {
-			s.Failures++
-			continue
-		}
-		n := entryCount(e)
-		v, _ := getInt(e.Fields, "value")
-		t, _ := e.Time()
-		unit := float64(v) / float64(n)
-		update := func(tot *total, lo, hi **float64, last **priced) {
-			tot.Count += n
-			tot.Value += v
-			if *lo == nil || unit < **lo {
-				*lo = &unit
-			}
-			if *hi == nil || unit > **hi {
-				*hi = &unit
-			}
-			if *last == nil || t >= (*last).Time {
-				*last = &priced{t, unit}
-			}
-		}
-		switch getString(e.Fields, "invoiceType") {
-		case "buyer":
-			update(&s.TotalBought, &s.MinBought, &s.MaxBought, &s.LastBought)
-		case "seller":
-			s.Successes++
-			update(&s.TotalSold, &s.MinSold, &s.MaxSold, &s.LastSold)
-		}
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i].item != keys[j].item {
-			return keys[i].item < keys[j].item
-		}
-		return keys[i].realm < keys[j].realm
-	})
-	for _, k := range keys {
-		if err := writeJSONLine(w, struct {
-			Item      string     `json:"item"`
-			Realm     string     `json:"realm"`
-			Character string     `json:"character"`
-			Stats     *itemStats `json:"stats"`
-		}{k.item, k.realm, opts.character, all[k]}); err != nil {
-			return err
-		}
 	}
 	return nil
 }

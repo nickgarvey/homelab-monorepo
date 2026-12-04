@@ -111,22 +111,3 @@ func TestCharacterFilter(t *testing.T) {
 		t.Errorf("summary --character Main:\n%s", out.String())
 	}
 }
-
-func TestStatsCharacter(t *testing.T) {
-	dir := t.TempDir()
-	for _, f := range []string{"Journalator.lua"} {
-		b := readFile(t, "testdata/ledger/"+f)
-		writeFile(t, dir+"/"+f, b)
-	}
-	writeFile(t, dir+"/Journalator_Statistics.lua", []byte("JOURNALATOR_STATISTICS = {[\"Items\"] = {}}\n"))
-	var out bytes.Buffer
-	if err := run([]string{"stats", dir, "--character", "Main"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	want := `{"item":"Alpha","realm":"R","character":"Main","stats":{"successes":1,"failures":1,"totalBought":{"count":0,"value":0},"totalSold":{"count":2,"value":1000},"minSold":500,"maxSold":500,"lastSold":{"time":1800003600,"value":500}}}
-{"item":"Cnam","realm":"R","character":"Main","stats":{"successes":0,"failures":1,"totalBought":{"count":0,"value":0},"totalSold":{"count":0,"value":0}}}
-`
-	if out.String() != want {
-		t.Errorf("stats --character Main:\n%s\nwant:\n%s", out.String(), want)
-	}
-}
