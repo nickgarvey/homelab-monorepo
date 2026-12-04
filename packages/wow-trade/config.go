@@ -11,7 +11,7 @@ const BankAlt = "Bankalt Gur"
 
 // Allocation (used by later commands; kept here so every threshold is in one file).
 const (
-	CashBuffer      = 0.10 // free gold kept back from every plan
+	CashBuffer      = 0.10 // share of the bankroll kept as cash by every plan
 	ExperimentSlice = 0.15 // share for unproven methods
 	MethodCap       = 0.50 // largest share one proven method may hold
 )

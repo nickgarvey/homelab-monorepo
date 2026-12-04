@@ -210,54 +210,78 @@ func (l *Ledger) ownSellThrough(key string, house int) (float64, bool) {
 	return 0, false
 }
 
-// MarketRow is one row of sql/market.sql.
+// MarketRow is one row of sql/market.sql: one item key on one house.
 type MarketRow struct {
 	House      int     `json:"house"`
 	ItemID     int     `json:"item_id"`
+	Key        string  `json:"key"`
+	Kind       string  `json:"kind"` // commodity or auction; "" when never listed
 	Name       string  `json:"name"`
 	VendorSell int64   `json:"vendor_sell"`
-	Floor      int64   `json:"floor"`       // lowest unit price on the latest snapshot; 0: none listed
-	FloorUnits int64   `json:"floor_units"` // units at that price
-	Units      int64   `json:"units"`       // units listed in all
-	Buys       int64   `json:"buys"`        // real buys over the lookback
-	Hours      float64 `json:"hours"`       // hours of snapshots behind buys
+	Floor      int64   `json:"floor"` // lowest unit price on the latest snapshot; 0: none listed
+	Units      int64   `json:"units"` // units listed in all
+	Ladder     []Level `json:"ladder"`
+	Buys       int64   `json:"buys"`        // units sold over the lookback
+	Sales      int64   `json:"sales"`       // sales (fills or auctions) over the lookback
+	SaleMedian int64   `json:"sale_median"` // median unit price of those sales
+	Hours      float64 `json:"hours"`       // hours of snapshots behind the sales
 	Snapshot   string  `json:"snapshot"`
 }
 
-// Market is the market by item id and house.
-type Market map[int]map[int]MarketRow
+// unitsAtOrBelow counts the latest listings priced at or below a price.
+func (r MarketRow) unitsAtOrBelow(price int64) int64 {
+	var n int64
+	for _, l := range r.Ladder {
+		if l.Price <= price {
+			n += l.Qty
+		}
+	}
+	return n
+}
 
-func (m Market) at(id, house int) (MarketRow, bool) {
-	r, ok := m[id][house]
+// Market is the market by item key and house.
+type Market map[string]map[int]MarketRow
+
+func (m Market) at(key string, house int) (MarketRow, bool) {
+	r, ok := m[key][house]
 	return r, ok
 }
 
-// readMarket runs sql/market.sql for the items.
-func readMarket(now time.Time, ids []int) (Market, error) {
+// readMarket runs sql/market.sql for the item keys.
+func readMarket(now time.Time, keys []string) (Market, error) {
 	out := Market{}
-	if len(ids) == 0 {
+	if len(keys) == 0 {
 		return out, nil
 	}
+	idSet := map[int]bool{}
+	for _, k := range keys {
+		idSet[keyItemID(k)] = true
+	}
+	ids := make([]int, 0, len(idSet))
+	for id := range idSet {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
 	var rows []MarketRow
 	if err := runSQL("market.sql", map[string]any{
-		"wowah_root": wowahRoot(), "ids": ids, "lookback": now.Add(-Lookback),
+		"wowah_root": wowahRoot(), "ids": ids, "keys": strings.Join(keys, "|"), "lookback": now.Add(-Lookback),
 	}, &rows); err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
-		if out[r.ItemID] == nil {
-			out[r.ItemID] = map[int]MarketRow{}
+		if out[r.Key] == nil {
+			out[r.Key] = map[int]MarketRow{}
 		}
-		out[r.ItemID][r.House] = r
+		out[r.Key][r.House] = r
 	}
 	return out, nil
 }
 
-// lowFloor is the lower of the two houses' floors, for valuing an item with
-// no known cost; 0 when neither lists it.
-func (m Market) lowFloor(id int) int64 {
+// lowFloor is the lower of the two houses' floors for the key, for valuing
+// an item with no known cost; 0 when neither lists it.
+func (m Market) lowFloor(key string) int64 {
 	var lo int64
-	for _, r := range m[id] {
+	for _, r := range m[key] {
 		if r.Floor > 0 && (lo == 0 || r.Floor < lo) {
 			lo = r.Floor
 		}
@@ -280,6 +304,9 @@ type MethodStat struct {
 	DepositsOut int64            `json:"deposits_out"` // deposits of units listed now
 	Current     int64            `json:"current"`      // holdings + deposits out
 	OpenLots    int              `json:"open_lots"`
+	// Returns count only lots with a cost basis: own stock (cost 0) has no
+	// gold tied up, so it has no return per gold-day.
+	OwnStockLots int `json:"own_stock_lots"`
 	// The last 7 days: lots with an event in the window.
 	Realised7d int64    `json:"realised_7d"`
 	GoldDays7d float64  `json:"gold_days_7d"`
@@ -324,9 +351,10 @@ type PortfolioInput struct {
 	Holdings     []Holding // all characters; the bank alt's are used
 	HoldingsNote string
 	Market       Market
-	// AssumeGold stands in for the bank alt's gold when the snapshot has
-	// none (plan --cap with no holdings).
-	AssumeGold *int64
+	// AssumeDeployable stands in for the bank alt's gold when the snapshot
+	// has none (plan --cap with no holdings): the gold is set so that the
+	// deployable gold is this.
+	AssumeDeployable *int64
 }
 
 // heldItems is the bank alt's tradable items in the holdings snapshot, by
@@ -395,7 +423,6 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 	gold, mail := bankGold(in.Holdings)
 	if gold == nil {
 		p.HoldingsKnown = false
-		gold = in.AssumeGold
 	}
 	p.HoldingsNote = in.HoldingsNote
 
@@ -415,7 +442,7 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 		k := l.key()
 		unit := int64(math.Round(l.UnitCost))
 		if l.OwnStock || unit == 0 {
-			if f := in.Market.lowFloor(keyItemID(k)); f > 0 {
+			if f := in.Market.lowFloor(k); f > 0 {
 				unit = f
 				s.ValuedAtMkt += f * (l.Listed + l.Held)
 			} else if l.Listed+l.Held > 0 {
@@ -445,11 +472,15 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 			s.OpenLots++
 		}
 
-		s.RealisedAll += l.Realised
-		s.GoldDaysAll += l.GoldDays
-		if !l.lastEvent().Before(window) || !time.Unix(l.Bought, 0).Before(window) {
-			s.Realised7d += l.Realised
-			s.GoldDays7d += l.GoldDays
+		if l.OwnStock || l.Cost == 0 {
+			s.OwnStockLots++
+		} else {
+			s.RealisedAll += l.Realised
+			s.GoldDaysAll += l.GoldDays
+			if !l.lastEvent().Before(window) || !time.Unix(l.Bought, 0).Before(window) {
+				s.Realised7d += l.Realised
+				s.GoldDays7d += l.GoldDays
+			}
 		}
 		// Finished listings: posts that ended in a sale or expiry. A lot with
 		// units listed has one post still up.
@@ -489,7 +520,7 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 			if n <= 0 {
 				continue
 			}
-			f := in.Market.lowFloor(keyItemID(k))
+			f := in.Market.lowFloor(k)
 			if f == 0 {
 				u.UnvaluedKeys = append(u.UnvaluedKeys, k)
 				continue
@@ -531,17 +562,20 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 	for _, s := range stats {
 		p.Bankroll += s.Current
 	}
+	if gold == nil && in.AssumeDeployable != nil {
+		// gold − buffer × (rest + gold) = deployable
+		g := int64(math.Ceil((float64(*in.AssumeDeployable)+CashBuffer*float64(p.Bankroll))/(1-CashBuffer) - 1e-6))
+		gold = &g
+		p.Notes = append(p.Notes, "no holdings snapshot for "+BankAlt+": taking "+money(g)+" as its free gold, so that "+
+			money(*in.AssumeDeployable)+" (--cap) is deployable")
+	}
 	if gold != nil {
 		p.FreeGold = gold
 		p.MailGold = mail
 		p.Bankroll += *gold
-		p.Buffer = int64(float64(*gold) * CashBuffer)
-		d := *gold - p.Buffer
-		p.Deployable = &d
+		p.Buffer, p.Deployable = deployable(*gold, p.Bankroll)
 	}
-	if !p.HoldingsKnown && in.AssumeGold != nil {
-		p.Notes = append(p.Notes, "no holdings snapshot for "+BankAlt+": taking "+money(*in.AssumeGold)+" as its free gold")
-	} else if gold == nil {
+	if gold == nil {
 		p.Notes = append(p.Notes, "no holdings snapshot for "+BankAlt+": free gold unknown, so the bankroll is the ledger's holdings only, targets are shares without gold, and nothing is deployable; log in on "+BankAlt+", open the mailbox and auctioneer, then /reload")
 	}
 
@@ -567,6 +601,14 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 		}
 	}
 	return p
+}
+
+// deployable is the free gold less the cash buffer, CashBuffer of the whole
+// bankroll; never below 0.
+func deployable(free, bankroll int64) (buffer int64, d *int64) {
+	buffer = int64(math.Round(float64(bankroll) * CashBuffer))
+	v := max(0, free-buffer)
+	return buffer, &v
 }
 
 // graduated: enough finished listings over enough days, in profit after
@@ -693,7 +735,7 @@ func waterFill(weights []float64, total, cap float64) []float64 {
 }
 
 // gatherPortfolio reads the ledger, holdings and market for status and plan.
-func gatherPortfolio(now time.Time, intervalH int, assumeGold *int64) (*Portfolio, *Ledger, []Holding, Market, error) {
+func gatherPortfolio(now time.Time, intervalH int, assumeDeployable *int64) (*Portfolio, *Ledger, []Holding, Market, error) {
 	ledger, err := readLedger()
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -702,31 +744,29 @@ func gatherPortfolio(now time.Time, intervalH int, assumeGold *int64) (*Portfoli
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	ids := map[int]bool{}
+	keys := map[string]bool{}
 	for _, l := range ledger.Lots {
-		if l.Listed+l.Held > 0 {
-			if id := keyItemID(l.key()); id > 0 {
-				ids[id] = true
-			}
+		if k := l.key(); l.Listed+l.Held > 0 && keyItemID(k) > 0 {
+			keys[k] = true
 		}
 	}
 	for k := range heldItems(hs) {
-		if id := keyItemID(k); id > 0 {
-			ids[id] = true
+		if keyItemID(k) > 0 {
+			keys[k] = true
 		}
 	}
-	list := make([]int, 0, len(ids))
-	for id := range ids {
-		list = append(list, id)
+	list := make([]string, 0, len(keys))
+	for k := range keys {
+		list = append(list, k)
 	}
-	sort.Ints(list)
+	sort.Strings(list)
 	var notes []string
 	mkt, err := readMarket(now, list)
 	if err != nil {
 		notes = append(notes, "no market data ("+err.Error()+"); items without a known cost are unvalued")
 		mkt = Market{}
 	}
-	p := computePortfolio(PortfolioInput{Now: now, Ledger: ledger, Holdings: hs, HoldingsNote: hnote, Market: mkt, AssumeGold: assumeGold})
+	p := computePortfolio(PortfolioInput{Now: now, Ledger: ledger, Holdings: hs, HoldingsNote: hnote, Market: mkt, AssumeDeployable: assumeDeployable})
 	p.Notes = append(p.Notes, notes...)
 	if in, err := gatherFresh(now, intervalH, false); err == nil {
 		for _, c := range freshChecks(in) {
@@ -750,7 +790,7 @@ func writeStatusMarkdown(w io.Writer, p *Portfolio) {
 		fmt.Fprintln(w)
 	}
 	if p.FreeGold != nil {
-		fmt.Fprintf(w, "- Free gold %s, mail %s; buffer %s (%.0f%%); **deployable %s**.\n",
+		fmt.Fprintf(w, "- Free gold %s, mail %s; buffer %s (%.0f%% of the bankroll); **deployable %s**.\n",
 			money(*p.FreeGold), money(p.MailGold), money(p.Buffer), CashBuffer*100, money(*p.Deployable))
 	} else {
 		fmt.Fprintln(w, "- Free gold unknown: no holdings snapshot.")
@@ -776,7 +816,7 @@ func writeStatusMarkdown(w io.Writer, p *Portfolio) {
 		fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %d / %.1f | %s | %s |\n",
 			s.Method, s.State, money(s.AtCost["bags"]), money(s.AtCost["bank"]), money(s.AtCost["mail"]),
 			money(s.AtCost["auction"]), money(s.AtCost["held"]), money(s.DepositsOut), money(s.Current),
-			retText(s.Return7d, s.Realised7d), s.Finished, s.Days, target, gap)
+			retText(s), s.Finished, s.Days, target, gap)
 		for _, l := range locations {
 			tot.AtCost[l] += s.AtCost[l]
 		}
@@ -798,11 +838,20 @@ func writeStatusMarkdown(w io.Writer, p *Portfolio) {
 		GraduateListings, GraduateDays)
 }
 
-func retText(r *float64, realised int64) string {
-	if r == nil {
+func retText(s *MethodStat) string {
+	var t string
+	switch {
+	case s.Return7d != nil:
+		t = fmt.Sprintf("%.1f%%/day (%s)", *s.Return7d*100, money(s.Realised7d))
+	case s.OwnStockLots > 0 && s.GoldDaysAll == 0:
+		return "n/a (own stock, no cost basis)"
+	default:
 		return "-"
 	}
-	return fmt.Sprintf("%.1f%%/day (%s)", *r*100, money(realised))
+	if s.OwnStockLots > 0 {
+		t += fmt.Sprintf(", %d own-stock lots left out", s.OwnStockLots)
+	}
+	return t
 }
 
 func orDash(s string) string {

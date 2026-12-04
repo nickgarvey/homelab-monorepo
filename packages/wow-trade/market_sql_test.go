@@ -9,9 +9,10 @@ import (
 )
 
 // TestMarketSQL runs sql/market.sql against a tiny local copy: a commodity
-// partly bought on 116, and on 110 three gear auctions that vanish: one
-// bought (LONG left), one expired (MEDIUM left) and one reposted at the
-// same price.
+// partly bought on 116, and on 110 gear auctions of two keys (plain and
+// suffixed) that vanish: the cheapest plain copy at LONG (a sale), a
+// MEDIUM one and a dearer one (not), and the cheapest suffixed copy that a
+// cheaper one replaces two hours later (not).
 func TestMarketSQL(t *testing.T) {
 	if _, err := exec.LookPath(envOr("DUCKDB", "duckdb")); err != nil {
 		if os.Getenv("WOW_TRADE_NEED_DUCKDB") != "" {
@@ -35,49 +36,55 @@ func TestMarketSQL(t *testing.T) {
 	}
 	auc := func(house, stamp, rows string) string {
 		return "COPY (SELECT TIMESTAMPTZ '" + stampTime(stamp) + "' AS snapshot_time, 'auctions' AS kind, auction_id, item_id, quantity, unit_price," +
-			" unit_price * quantity AS buyout, NULL::BIGINT AS bid, time_left FROM (VALUES " + rows +
-			") t(auction_id, item_id, quantity, unit_price, time_left)) TO '" + file(house, "auctions", stamp) + "' (FORMAT parquet);"
+			" unit_price * quantity AS buyout, NULL::BIGINT AS bid, time_left, bonus_lists FROM (VALUES " + rows +
+			") t(auction_id, item_id, quantity, unit_price, time_left, bonus_lists)) TO '" + file(house, "auctions", stamp) + "' (FORMAT parquet);"
 	}
-	s1, s2 := "20261204T030000Z", "20261204T040000Z"
+	s1, s2, s3, s4 := "20261204T030000Z", "20261204T040000Z", "20261204T050000Z", "20261204T060000Z"
+	none, sfx := "[]::INTEGER[]", "[5]::INTEGER[]"
 	script := "SET TimeZone='UTC';\n" +
 		comm("116", s1, "(1::BIGINT, 9061, 20, 2400::BIGINT), (2, 9061, 5, 2500)") +
 		comm("116", s2, "(1::BIGINT, 9061, 14, 2400::BIGINT), (2, 9061, 5, 2500)") +
 		comm("110", s1, "(5::BIGINT, 1, 1, 1::BIGINT)") +
 		comm("110", s2, "(5::BIGINT, 1, 1, 1::BIGINT)") +
-		auc("110", s1, "(10::BIGINT, 10331, 1, 60000::BIGINT, 'LONG'), (11, 10331, 1, 61000, 'MEDIUM'), (12, 10331, 1, 62000, 'VERY_LONG'), (13, 10331, 1, 99000, 'VERY_LONG')") +
-		auc("110", s2, "(20::BIGINT, 10331, 1, 62000::BIGINT, 'VERY_LONG'), (13, 10331, 1, 99000, 'VERY_LONG')") +
-		auc("116", s1, "(30::BIGINT, 10331, 1, 90000::BIGINT, 'LONG')") +
-		auc("116", s2, "(30::BIGINT, 10331, 1, 90000::BIGINT, 'LONG')") +
+		comm("110", s3, "(5::BIGINT, 1, 1, 1::BIGINT)") +
+		comm("110", s4, "(5::BIGINT, 1, 1, 1::BIGINT)") +
+		auc("110", s1, "(10::BIGINT, 10331, 1, 60000::BIGINT, 'LONG', "+none+"), (11, 10331, 1, 61000, 'MEDIUM', "+none+"), (12, 10331, 1, 62000, 'VERY_LONG', "+none+"), (13, 10331, 1, 99000, 'VERY_LONG', "+none+"), (40, 10331, 1, 50000, 'VERY_LONG', "+sfx+")") +
+		auc("110", s2, "(13::BIGINT, 10331, 1, 99000::BIGINT, 'VERY_LONG', "+none+")") +
+		auc("110", s3, "(13::BIGINT, 10331, 1, 99000::BIGINT, 'VERY_LONG', "+none+"), (41, 10331, 1, 45000, 'VERY_LONG', "+sfx+")") +
+		auc("110", s4, "(13::BIGINT, 10331, 1, 99000::BIGINT, 'VERY_LONG', "+none+"), (41, 10331, 1, 45000, 'VERY_LONG', "+sfx+")") +
+		auc("116", s1, "(30::BIGINT, 10331, 1, 90000::BIGINT, 'LONG', "+none+")") +
+		auc("116", s2, "(30::BIGINT, 10331, 1, 90000::BIGINT, 'LONG', "+none+")") +
 		"COPY (SELECT * FROM (VALUES (9061, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Goblin Rocket Fuel', 250::BIGINT))" +
 		" t(item_id, fetched_at, last_modified, name, sell_price)) TO '" + filepath.Join(ah, "items", "date="+day, "a.parquet") + "' (FORMAT parquet);"
 	if out, err := exec.Command(envOr("DUCKDB", "duckdb"), "-bail", ":memory:", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("fixtures: %v: %s", err, out)
 	}
 
-	now := time.Date(2026, 12, 4, 5, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 12, 4, 7, 0, 0, 0, time.UTC)
 	t.Setenv("WOWAH_ROOT", ah)
-	m, err := readMarket(now, []int{9061, 10331})
+	m, err := readMarket(now, []string{"9061", "10331", "10331:5"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, ok := m.at(9061, 116)
-	if !ok || g.Name != "Goblin Rocket Fuel" || g.VendorSell != 250 || g.Floor != 2400 || g.FloorUnits != 14 ||
-		g.Units != 19 || g.Buys != 6 || g.Hours != 1 || g.Snapshot != "2026-12-04T04:00:00Z" {
+	g, ok := m.at("9061", 116)
+	if !ok || g.Kind != "commodity" || g.Name != "Goblin Rocket Fuel" || g.VendorSell != 250 || g.Floor != 2400 || g.unitsAtOrBelow(2400) != 14 ||
+		g.Units != 19 || g.Buys != 6 || g.Sales != 1 || g.Hours != 1 || g.Snapshot != "2026-12-04T04:00:00Z" {
 		t.Errorf("GRF on 116: %+v", g)
 	}
-	if g, ok := m.at(9061, 110); !ok || g.Floor != 0 || g.Buys != 0 {
+	if g, ok := m.at("9061", 110); !ok || g.Floor != 0 || g.Buys != 0 {
 		t.Errorf("GRF on 110 (not listed): %+v", g)
 	}
-	// Only auction 10 counts: 11 had MEDIUM left, 12 was reposted as 20 at
-	// the same price, 13 is still up.
-	a, _ := m.at(10331, 110)
-	if a.Buys != 1 || a.Floor != 62000 || a.Units != 2 {
+	a, _ := m.at("10331", 110)
+	if a.Kind != "auction" || a.Sales != 1 || a.Buys != 1 || a.SaleMedian != 60000 || a.Floor != 99000 || a.Units != 1 || a.Hours != 3 {
 		t.Errorf("gauntlets on 110: %+v", a)
 	}
-	if b, _ := m.at(10331, 116); b.Buys != 0 || b.Floor != 90000 {
+	if s, _ := m.at("10331:5", 110); s.Sales != 0 || s.Floor != 45000 {
+		t.Errorf("suffixed gauntlets on 110: %+v", s)
+	}
+	if b, _ := m.at("10331", 116); b.Sales != 0 || b.Floor != 90000 {
 		t.Errorf("gauntlets on 116: %+v", b)
 	}
-	if m.lowFloor(10331) != 62000 {
-		t.Errorf("lowFloor %d", m.lowFloor(10331))
+	if m.lowFloor("10331") != 90000 || m.lowFloor("10331:5") != 45000 {
+		t.Errorf("lowFloor %d %d", m.lowFloor("10331"), m.lowFloor("10331:5"))
 	}
 }

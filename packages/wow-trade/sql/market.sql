@@ -1,14 +1,18 @@
--- Market per item and house for items the bank alt holds: the floor on the
--- latest snapshot, the units at it, and real buys over the lookback, for
+-- Market per item key and house for items the bank alt holds: the floor on
+-- the latest snapshot and its listings, and sales over the lookback, for
 -- `wow-trade status` (valuing items with no known cost) and `wow-trade flags`
 -- (each house's chance to sell).
 --
--- Set by wow-trade before this file: wowah_root, ids (INTEGER[]), lookback
--- (TIMESTAMPTZ). Commodities and auctions both count; a commodity buy is a
--- listing whose quantity went down between consecutive snapshots, an auction
--- buy one within 20% of the floor that vanished while it had LONG or VERY_LONG
--- left (over 2h: it cannot have expired within the hour) and was not reposted
--- at the same price.
+-- Set by wow-trade before this file: wowah_root, ids (INTEGER[]), keys
+-- (item keys joined by '|': "<id>", or "<id>:<bonus ids>" for suffixed
+-- gear), lookback (TIMESTAMPTZ).
+--
+-- Sales are counted as docs/wow-forever-auction-house.md, "How sales were
+-- counted", says. Commodities, per item: a listing whose quantity went down
+-- between consecutive snapshots. Auctions, per key (item and suffix): a
+-- listing that vanished at LONG or VERY_LONG, was the cheapest copy of the
+-- key, and no cheaper copy appeared within 6h (with at least 2h of later
+-- snapshots to tell), not reposted at the same price the next hour.
 
 SET TimeZone = 'UTC';
 
@@ -27,50 +31,53 @@ CREATE TEMP TABLE pairs AS
   FROM snaps;
 
 CREATE TEMP TABLE c AS
-  SELECT house, snapshot_time, auction_id, item_id, unit_price, quantity, NULL::VARCHAR AS time_left, 'commodity' AS kind
+  SELECT house, snapshot_time, auction_id, item_id, item_id::VARCHAR AS key, unit_price, quantity,
+         NULL::VARCHAR AS time_left, 'commodity' AS kind
   FROM read_parquet(files('commodities'), hive_partitioning = true)
   WHERE date >= getvariable('lookback')::DATE AND snapshot_time >= getvariable('lookback')
     AND unit_price > 0 AND list_contains(getvariable('ids'), item_id)
   UNION ALL
-  SELECT house, snapshot_time, auction_id, item_id, unit_price, quantity, time_left, 'auction' AS kind
+  SELECT house, snapshot_time, auction_id, item_id,
+         CASE WHEN len(coalesce(bonus_lists, [])) = 0 THEN item_id::VARCHAR
+              ELSE item_id::VARCHAR || ':' || array_to_string(bonus_lists, ',') END AS key,
+         unit_price, quantity, time_left, 'auction' AS kind
   FROM read_parquet(files('auctions'), hive_partitioning = true, union_by_name = true)
   WHERE date >= getvariable('lookback')::DATE AND snapshot_time >= getvariable('lookback')
     AND unit_price > 0 AND list_contains(getvariable('ids'), item_id);
 
+-- The latest listings of each key, cheapest first.
 CREATE TEMP TABLE latest AS
-  SELECT c.house, c.item_id, min(c.unit_price) AS floor, sum(c.quantity)::BIGINT AS units
+  SELECT c.house, c.key, min(c.unit_price) AS floor, sum(c.quantity)::BIGINT AS units,
+         list({'price': c.unit_price, 'qty': c.quantity::BIGINT} ORDER BY c.unit_price) AS ladder
   FROM c JOIN lastsnap l ON l.house = c.house AND l.t = c.snapshot_time
   GROUP BY ALL;
-CREATE TEMP TABLE atfloor AS
-  SELECT c.house, c.item_id, sum(c.quantity)::BIGINT AS floor_units
-  FROM c JOIN lastsnap l ON l.house = c.house AND l.t = c.snapshot_time
-  JOIN latest x ON x.house = c.house AND x.item_id = c.item_id AND c.unit_price = x.floor
-  GROUP BY ALL;
 
--- Each snapshot's floor per item: auction buyers take the cheap ones, so a
--- vanished auction far above it was more likely cancelled than bought.
-CREATE TEMP TABLE snapfloor AS
-  SELECT house, item_id, snapshot_time, min(unit_price) AS lo FROM c GROUP BY ALL;
+CREATE TEMP TABLE keyfloor AS
+  SELECT house, key, snapshot_time, min(unit_price) AS lo FROM c WHERE kind = 'auction' GROUP BY ALL;
 
-CREATE TEMP TABLE fills AS
-  SELECT a.house, a.item_id, (a.quantity - b.quantity) AS units
+CREATE TEMP TABLE sales AS
+  SELECT a.house, a.key, (a.quantity - b.quantity) AS units, a.unit_price AS price
   FROM c a JOIN pairs p ON p.house = a.house AND p.t0 = a.snapshot_time AND p.t1 IS NOT NULL
   JOIN c b ON b.house = a.house AND b.snapshot_time = p.t1 AND b.auction_id = a.auction_id
   WHERE a.kind = 'commodity' AND b.quantity < a.quantity
   UNION ALL
-  SELECT a.house, a.item_id, a.quantity AS units
+  SELECT a.house, a.key, a.quantity AS units, a.unit_price AS price
   FROM c a JOIN pairs p ON p.house = a.house AND p.t0 = a.snapshot_time AND p.t1 IS NOT NULL
-  JOIN snapfloor f ON f.house = a.house AND f.item_id = a.item_id AND f.snapshot_time = a.snapshot_time
-  WHERE a.kind = 'auction' AND a.time_left IN ('LONG', 'VERY_LONG')
-    AND a.unit_price <= f.lo * 1.2
+  JOIN keyfloor f ON f.house = a.house AND f.key = a.key AND f.snapshot_time = a.snapshot_time
+  WHERE a.kind = 'auction' AND a.time_left IN ('LONG', 'VERY_LONG') AND a.unit_price = f.lo
     AND NOT EXISTS (SELECT 1 FROM c b WHERE b.house = a.house AND b.snapshot_time = p.t1 AND b.auction_id = a.auction_id)
-    -- a repost: a new auction of the item at the same price in the next snapshot
-    AND NOT EXISTS (SELECT 1 FROM c b WHERE b.house = a.house AND b.snapshot_time = p.t1 AND b.item_id = a.item_id
+    AND EXISTS (SELECT 1 FROM snaps s WHERE s.house = a.house AND s.snapshot_time >= a.snapshot_time + INTERVAL 2 HOUR)
+    AND NOT EXISTS (SELECT 1 FROM c b WHERE b.house = a.house AND b.key = a.key AND b.unit_price < a.unit_price
+                    AND b.snapshot_time > a.snapshot_time AND b.snapshot_time <= a.snapshot_time + INTERVAL 6 HOUR)
+    AND NOT EXISTS (SELECT 1 FROM c b WHERE b.house = a.house AND b.snapshot_time = p.t1 AND b.key = a.key
                     AND b.unit_price = a.unit_price AND b.auction_id <> a.auction_id
                     AND NOT EXISTS (SELECT 1 FROM c o WHERE o.house = a.house AND o.snapshot_time = p.t0 AND o.auction_id = b.auction_id));
-CREATE TEMP TABLE buys AS SELECT house, item_id, sum(units)::BIGINT AS buys FROM fills GROUP BY ALL;
+CREATE TEMP TABLE sold AS
+  SELECT house, key, sum(units)::BIGINT AS buys, count(*) AS sales, median(price)::BIGINT AS sale_median
+  FROM sales GROUP BY ALL;
 CREATE TEMP TABLE covered AS
   SELECT house, coalesce(sum(epoch(t1) - epoch(t0)) / 3600.0, 0) AS hours FROM pairs WHERE t1 IS NOT NULL GROUP BY 1;
+CREATE TEMP TABLE kinds AS SELECT DISTINCT key, kind FROM c;
 
 CREATE TEMP TABLE it AS
   SELECT item_id, name, sell_price
@@ -79,17 +86,24 @@ CREATE TEMP TABLE it AS
   QUALIFY row_number() OVER (PARTITION BY item_id ORDER BY last_modified DESC, fetched_at DESC) = 1;
 
 CREATE TEMP TABLE grid AS
-  SELECT h.house, unnest(getvariable('ids')) AS item_id FROM lastsnap h;
+  SELECT h.house, k AS key, split_part(k, ':', 1)::INTEGER AS item_id
+  FROM lastsnap h, unnest(string_split(getvariable('keys'), '|')) t(k)
+  WHERE k <> '';
 
-SELECT g.house, g.item_id, coalesce(i.name, '') AS name, coalesce(i.sell_price, 0) AS vendor_sell,
-       coalesce(x.floor, 0) AS floor, coalesce(f.floor_units, 0) AS floor_units, coalesce(x.units, 0) AS units,
-       coalesce(b.buys, 0) AS buys, round(coalesce(v.hours, 0), 2) AS hours,
-       strftime(l.t, '%Y-%m-%dT%H:%M:%SZ') AS snapshot
+SELECT g.house, g.item_id, g.key, coalesce(any_value(kd.kind), '') AS kind,
+       coalesce(any_value(i.name), '') AS name, coalesce(any_value(i.sell_price), 0) AS vendor_sell,
+       coalesce(any_value(x.floor), 0) AS floor, coalesce(any_value(x.units), 0) AS units,
+       coalesce(any_value(x.ladder), []) AS ladder,
+       coalesce(any_value(s.buys), 0) AS buys, coalesce(any_value(s.sales), 0) AS sales,
+       coalesce(any_value(s.sale_median), 0) AS sale_median,
+       round(coalesce(any_value(v.hours), 0), 2) AS hours,
+       strftime(any_value(l.t), '%Y-%m-%dT%H:%M:%SZ') AS snapshot
 FROM grid g
 JOIN lastsnap l USING (house)
-LEFT JOIN latest x USING (house, item_id)
-LEFT JOIN atfloor f USING (house, item_id)
-LEFT JOIN buys b USING (house, item_id)
+LEFT JOIN latest x USING (house, key)
+LEFT JOIN sold s USING (house, key)
 LEFT JOIN covered v USING (house)
-LEFT JOIN it i USING (item_id)
-ORDER BY g.item_id, g.house;
+LEFT JOIN kinds kd USING (key)
+LEFT JOIN it i ON i.item_id = g.item_id
+GROUP BY g.house, g.item_id, g.key
+ORDER BY g.key, g.house;

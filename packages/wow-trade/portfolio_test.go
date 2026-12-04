@@ -79,7 +79,8 @@ func TestPortfolioNoneGraduated(t *testing.T) {
 	if !p.NoneGraduated {
 		t.Fatal("expected none graduated")
 	}
-	if *p.Deployable != 90*10000 || p.Buffer != 10*10000 {
+	// The buffer is 10% of the bankroll (1,100,100c), not of the free gold.
+	if *p.Deployable != 1000000-110010 || p.Buffer != 110010 {
 		t.Errorf("buffer %d deployable %d", p.Buffer, *p.Deployable)
 	}
 	carry, gear, crafts := stat(p, "carry"), stat(p, "gear"), stat(p, "crafts")
@@ -173,7 +174,7 @@ func TestPortfolioLocationsAndUnmanaged(t *testing.T) {
 	l := lot("carry", 7, 10, 50, 1, 0.1)
 	l.Listed, l.Held, l.Listings = 4, 6, 1
 	own := lot(unmanaged, 8, 2, 0, 1, 0.1)
-	own.OwnStock, own.Held = true, 2
+	own.OwnStock, own.Held, own.Realised, own.Sold, own.Listings = true, 2, 500, 1, 1
 	hs := gold(10)
 	add := func(loc string, id, n int, house *int) {
 		hs = append(hs, Holding{Character: BankAlt, Location: loc, ItemID: ref(id), Key: ref(itoa(id) + ":"), Count: ref(n), House: house, Status: ref("active")})
@@ -183,7 +184,7 @@ func TestPortfolioLocationsAndUnmanaged(t *testing.T) {
 	add("auction", 7, 4, ref(116))
 	add("mail", 7, 5, nil)
 	add("bags", 8, 2, nil)
-	mkt := Market{7: {116: {Floor: 80}}, 8: {110: {Floor: 300}, 116: {Floor: 200}}}
+	mkt := Market{"7": {116: {Floor: 80}}, "8": {110: {Floor: 300}, 116: {Floor: 200}}}
 	p := computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: []Lot{l, own}}, Holdings: hs, Market: mkt})
 	c := stat(p, "carry")
 	want := map[string]int64{"auction": 200, "bags": 150, "bank": 100, "mail": 50}
@@ -197,6 +198,10 @@ func TestPortfolioLocationsAndUnmanaged(t *testing.T) {
 	if u.AtCost["bags"] != 400 || u.AtCost["mail"] != 4*80 || u.ValuedAtMkt != 400+320 {
 		t.Errorf("unmanaged %+v (market %d)", u.AtCost, u.ValuedAtMkt)
 	}
+	// Own stock has no cost basis: no return figure from it.
+	if u.Return7d != nil || u.ReturnAll != nil || u.OwnStockLots != 1 || u.RealisedAll != 0 || retText(u) != "n/a (own stock, no cost basis)" {
+		t.Errorf("own-stock return: %v %v %d %q", u.Return7d, u.ReturnAll, u.OwnStockLots, retText(u))
+	}
 }
 
 func TestPortfolioNoHoldings(t *testing.T) {
@@ -209,8 +214,17 @@ func TestPortfolioNoHoldings(t *testing.T) {
 		t.Errorf("shares without gold: %+v", s)
 	}
 	// --cap stands in for the gold.
-	p = computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{}, Market: Market{}, AssumeGold: ref(int64(100000))})
-	if p.FreeGold == nil || *p.Deployable != 90000 || stat(p, "carry").Gap != 50000 {
+	p = computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{}, Market: Market{}, AssumeDeployable: ref(int64(90000))})
+	if p.FreeGold == nil || *p.FreeGold != 100000 || *p.Deployable != 90000 || stat(p, "carry").Gap != 50000 {
 		t.Errorf("assumed gold: %+v", p)
+	}
+}
+
+func TestDeployable(t *testing.T) {
+	if b, d := deployable(1000, 20000); b != 2000 || *d != 0 {
+		t.Errorf("floor at 0: buffer %d deployable %d", b, *d)
+	}
+	if b, d := deployable(50000, 100000); b != 10000 || *d != 40000 {
+		t.Errorf("buffer %d deployable %d", b, *d)
 	}
 }

@@ -250,12 +250,10 @@ func runPlan(now time.Time, intervalH int, capGold int64, dry, force bool) (*Pla
 		r.Notes = append(r.Notes, "planned on stale data (--force)")
 	}
 
-	// With no holdings snapshot, --cap stands in for the free gold (as the
-	// gold whose deployable part is the cap).
+	// With no holdings snapshot, --cap stands in for the deployable gold.
 	var assume *int64
 	if capGold > 0 {
-		g := int64(math.Ceil(float64(capGold) / (1 - CashBuffer)))
-		assume = &g
+		assume = &capGold
 	}
 	port, ledger, _, _, err := gatherPortfolio(now, intervalH, assume)
 	if err != nil {
