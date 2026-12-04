@@ -23,7 +23,7 @@ let
   #   gear-model-gearquest DATA_LUA STATS ROLLS  tools/gearquest_dump.lua
   gear-model =
     let
-      python = pkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn scipy pyarrow ]);
+      python = pkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn pyarrow ]);
       src = pkgs.lib.fileset.toSource {
         root = ./.;
         fileset = pkgs.lib.fileset.unions [ ./gear-model ./duckdb ];
