@@ -28,15 +28,11 @@ with `$G` = `~/.cache/wow-trade/gear`: it regenerates the addon tables, the item
 inputs and the item-data export on every run (keeping the earlier file, with
 a note, when a refresh fails), and needs `suffix_stats.parquet` copied there
 once, since that is built from Wowhead tooltips (step 5). It does not sync
-the data (step 1; `wow-trade sync` does).
+the data (step 1).
 
 1. Local copies of the data (the scripts read local files):
 
-       aws --profile wow-ah --endpoint-url https://rgw.home.garvey.sh s3 sync s3://wow-ah ~/wow-ah
-       aws --profile wow-ah --endpoint-url https://rgw.home.garvey.sh s3 sync s3://wow-gamedata ~/wow-gamedata
-
-   (`--exclude`/`--include` to the current forever-db version and the listing
-   dates you want keeps this small.)
+       nix run .#wow-trade -- sync
 
 2. Addon tables, after every addon update (paths are the talos install):
 
@@ -129,6 +125,36 @@ all suffixes instead (`hist_source` "item (n suffixes, xS)"):
   gives r 0.48 (R² 0.23) on 110 and r 0.32 with slope 0.5 on 116, so 116
   uses half of it (`SUFFIX_PREMIUM_116`).
 
+## What the backtest found
+
+Measured on 2026-12-02 over 2026-11-29 to 12-03 (the numbers are in
+`backtest.json`):
+
+- **Data:** Battle.net has records for about a third of the gear ids that
+  get listed (1,594 of 4,759); GearQuest's item-stat table fills in almost
+  all the rest. About 43 % of gear listings carry a random suffix.
+- **Who plays what:** the 60.tools census (2.58M characters at level 10+)
+  and Raider.IO talent shares put Hunter (15 %, Beast Mastery) first, then
+  Paladin (14 %, Retribution), Druid (12 %, Feral) and Warrior (11 %,
+  Protection to about 40). The median character was level 22, about 5 % 60.
+- **CheapUpgrades** lists an item if the gain is at least 2 %, caps price
+  at 50g by default, and ranks by gain ÷ (price + 0.15 × max(50s, L² ×
+  2.5s)). Unless the player picks a spec it uses the class's first, so
+  Paladins default to Holy and Priests to Discipline.
+- **Sales:** on 110 bots cancel and repost gear every hour, often under a
+  different suffix, and vendor-flippers buy near the vendor price. A strict
+  sale is a listing that vanishes at LONG or VERY_LONG time left, with no
+  listing of the same item (any suffix) reappearing within ±15 % of its
+  price, at above 1.25× vendor: about 85k on 110 and 13k on 116 over the 4
+  days. Of new gear listings, 10.8 % on 116 and 5.0 % on 110 sold within 8h.
+- **What predicts a sale:** being CheapUpgrades' headline pick for many
+  players at its price. Trained before 12-01 16:00 and tested after, it
+  raised 116's per-listing AUC from 0.723 to 0.740 (gradient boosting 0.727
+  to 0.764) over price, levels, quality, slot and listing counts; on 110 it
+  added almost nothing (0.004). Without the suffix stats it added nothing.
+- **Price moves:** the model barely helps (24h R² 0.145 to 0.160 on 116);
+  reversion to the item's own median does most of the work.
+
 ## Item data
 
 `wow-addons item-data export DIR` writes what our AuctionatorNeutralHouse
@@ -146,7 +172,19 @@ ratings, and tooltip lines). The script reads it from `<gear-dir>/itemdata`
   96s65c in game); the estimate it fell back to was a median 21 % low.
 - **Stats**: a variant the client recorded is scored with its exact stats,
   replacing the base stats plus suffix estimate; items without Battle.net or
-  GearQuest stats take the plain item's client stats.
+  GearQuest stats take the plain item's client stats. They cover 85 % of gear
+  sightings on 110 and 83 % on 116 over 2026-11-29 to 12-03.
+
+Why the sell price matters: it is the deposit. On the first gear listings
+(2026-12-03) the estimate was well under what the game charged (Lei of
+Lilies 1g30s against 75s, Scarlet Gauntlets 34s against 19s; 66 % under at
+the 90th percentile of candidates), and Lei of Lilies and Blue Suede Shoes
+drop out at their real deposits. Wowhead's Forever tooltip
+(`https://nether.wowhead.com/forever/tooltip/item/<id>`, "Sell Price")
+equalled the deposit charged to the copper for all four items listed that
+day (also Shadoweave Robe 57s38c), which confirms the 8h deposit on
+Blackwater is exactly 100 % of the vendor sell price. Auctionator's vendor
+price cache had none of them.
 
 The suffix rule below was checked against 19,142 client-recorded variants on
 2026-12-03: every stat exact on 83 % of them, 98.7 % of stat values within ±1.
@@ -221,5 +259,5 @@ gearquest or scaled_rule).
 
 ## After a game patch
 
-Re-sync the data, run `/nh itemscan` in game, re-run steps 2-6 (with the suffix rebuild in step 5), and check `spec_share`/`CLASS_SHARE` against current census numbers.
+Re-sync the data (`wow-trade sync`), run `/nh itemscan` in game, re-run steps 2-6 (with the suffix rebuild in step 5), and check `spec_share`/`CLASS_SHARE` against current census numbers.
 If the addon adds stat keys, `map_stats` in `gear_model.py` needs the new Battle.net/GearQuest names.

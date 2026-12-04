@@ -18,8 +18,7 @@ and keep the doc current.
 
 Read `docs/wow-forever-auction-house.md` first, every time: "Methods and
 allocation" (the registry, the allocation and flag rules, the freshness
-gate), "Arbitrage method", "Gear demand" with its experiment log, and the
-market sections. New market findings go in that doc, not here.
+gate), "Arbitrage method", "Gear demand", and the market sections. New market findings go in that doc, not here.
 
 WoW Forever is not WoW Classic. For ad-hoc lookups use the garvey.sh WoW
 Forever MCP (`mcp__claude_ai_garvey_sh_WoW_Forever__*`), not forever-ah.com,
@@ -64,36 +63,20 @@ interval without asking.
    reused for an hour). Its markdown ends with carry's three tier tables
    sized to the same budget (see "Report"). Present both, with your checks.
 6. **Write it** once the user agrees: have them scan at the source
-   auctioneer and `/reload`, then run the same `plan` command without
-   `--dry-run`. Before writing, `plan` runs the buy check (`fresh --buy`)
-   on each house its picks are bought from: that house's scan table must be
-   from today and the file saved within 30 minutes, or nothing is written
-   (a dry run only notes it). If the user is going to one auctioneer only,
-   add `--source 110|116` so the plan and the buy list hold only picks
-   bought there. If the user asks to buy without scanning, add `--no-scan`
-   (buy prices from the collector) and tell them to check the price per
-   unit in the buy dialog. carry and recipes take the source house's buy prices
-   from the scan when it is newer than the collector and drop picks the
-   scan prices past their buy limit or no longer shows; gear checks each
-   exact suffix against it. Say which picks the scan dropped. It writes the
-   plan record (`~/.local/share/wow-trade/plans/`, which the ledger uses
-   to tag buys by method) and loads the buy list named
-   `Plan: <Mon D>, <h:mmam/pm>` in Pacific time (e.g. `Plan: Dec 3,
-   10:59pm`). Tell the user to `/reload`; the next auctioneer they open turns
-   it into an Auctionator shopping list, capped at each buy limit. The cap
-   checks only the cheapest listing, so they should check the price per unit
-   in the buy dialog.
-7. **If time passes before they buy** (over 30 minutes), have them scan
-   and `/reload` again and rerun the `plan` from step 6, so the list is
-   rebuilt on current data. A rewritten list replaces the old one; the
-   earlier plan record does no harm (the ledger takes the first plan whose
-   item and price match a buy). The scan holds only the cheapest unit per
-   item, so a commodity's deeper listings still come from the collector.
+   auctioneer and `/reload`, then run the same `plan` without `--dry-run`.
+   `plan --help` covers the buy check it runs first, `--source 110|116`
+   (one auctioneer only) and `--no-scan` (only when the user asks to buy
+   on the collector's prices). Say which picks the scan dropped. Then tell the user to
+   `/reload`: the next auctioneer turns the buy list into an Auctionator
+   shopping list capped at each buy limit, and since the cap checks only
+   the cheapest listing, they check the price per unit in the buy dialog.
+7. **If over 30 minutes pass before they buy**, have them scan and `/reload`
+   again and rerun the `plan` from step 6; the new list replaces the old.
 8. **Listing rules** to remind them of: match the floor on commodities,
    undercut slightly on auctions, list for the agreed interval, and never
    relist more often than it.
-9. **Gear picks** they buy go into the doc's experiment log with the
-   prediction; fill in the outcome from the ledger at the next check.
+9. **Gear outcomes** come from the plan records: `journalator ledger` tags
+   each gear buy with its plan, so read the result there at the next check.
 
 If the user picks a carry tier, plan again with `--tier
 conservative|balanced|high`: carry's picks then come only from that table
@@ -205,8 +188,10 @@ item are usually other suffixes, so check the exact one.
 2. **Portfolio**: gold by method, states, deployable, and what changed.
 3. **Plan**: per method, the picks with buy limit, quantity, cost,
    deposits at the interval, list price, total net, p and its source,
-   expected profit; totals and cash left. Explain the picks and anything
-   you doubted or dropped.
+   expected profit; cash left. Every plan table shows investment, total
+   profit, ROI % and a totals row; gear lines also show the deposit at the
+   interval and the expected ROI, (p × net − (1 − p) × deposit) ÷ buy.
+   Explain the picks and anything you doubted or dropped.
 4. **Three tiers** for carries, from the end of `plan --md` (the same
    tables as `carry --md` at the plan's budget): high risk, balanced,
    conservative, each a complete alternative (not added together), with
@@ -216,12 +201,10 @@ item are usually other suffixes, so check the exact one.
    appear in the plan only.
 5. **Ages** of every source used, and the buy list's name once written.
 
-The user's rules, which the commands apply and you must not override:
-size to at most 30% of the destination's real buys over the listing window,
-minus what is already listed or held; every line of a plan flows at least
-35s if it all sells (per unit for gear and recipes, per stack for carries:
-the user's clicks are worth that; `plan --min-net` changes it only to
-measure what the rule costs), and every gear trade is a logged experiment; deposits are scored at
-the check interval; buy lists are named by type and Pacific time; 30% of
-the bankroll stays as cash. For a long result, publish a page (Artifact) and
-give the link.
+The user's rules, which the commands apply and you must not override (the
+numbers are in `packages/wow-trade/config.go` and the doc's "Allocation"):
+size to at most 30% of the destination's real buys over the listing
+window; every line flows at least 35s if it all sells; carries also net
+1.5s per unit; deposits are scored at the check interval; 30% of the
+bankroll stays as cash; buy lists are named by type and Pacific time. For
+a long result, publish a page (Artifact) and give the link.

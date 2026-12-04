@@ -121,7 +121,7 @@ curl -s localhost:18000/mcp -H 'Content-Type: application/json' -H 'Accept: appl
 diff api.json mcp.json && echo same
 ```
 
-Run locally against a copy of the bucket (see "Bulk analysis" for `aws s3 sync`):
+Run locally against a copy of the bucket (see "Bulk analysis"):
 `BLOB_DIR=~/wow-ah LISTEN=127.0.0.1:8080 nix run .#wow-ah-api`.
 
 ## The bucket
@@ -234,11 +234,10 @@ path partitions); DuckDB then reads only those files. The first run downloads
 DuckDB's `httpfs` and `aws` extensions.
 
 A local copy, for faster or offline work (the bucket grows ~670 MB a day):
+`nix run .#wow-trade -- sync` copies it without `raw/` to `~/wow-ah`, then
 
 ```sh
-AWS_PROFILE=wow-ah AWS_DEFAULT_REGION=default AWS_REQUEST_CHECKSUM_CALCULATION=when_required \
-  aws --endpoint-url https://rgw.home.garvey.sh s3 sync s3://wow-ah ~/wow-ah
-WOWAH_ROOT=~/wow-ah duckdb -init packages/wow-ah/duckdb/wow-ah.sql
+WOWAH_ROOT=~/wow-ah nix run nixpkgs#duckdb -- -init packages/wow-ah/duckdb/wow-ah.sql
 ```
 
 Analysis reads the bucket only. Never call Battle.net from scripts: they

@@ -82,8 +82,6 @@ across all US houses:
   earlier one. That held on houses 110 and 116 for all ~96,000 new commodity
   listings.
 
-The test is under [Queries](#which-commodity-listing-sells-first).
-
 In practice, on a commodity, matching the lowest price puts you next in line,
 so there is no need to undercut by 1c. Anyone who posts later at the same
 price goes ahead of you.
@@ -165,12 +163,11 @@ from the newest 110 and 116 snapshots: the lowest unit price per item, and
 /reload, so its age is the snapshot's age as of the user's last reload.
 `nix run .#wow-addons -- collector-data status` shows how fresh the file is.
 
-A buy list goes into the game the same way. `wow-trade plan` writes one
-named "Plan: <Mon D>, <h:mmam/pm>"; a list made by hand uses
-`nix run .#wow-addons -- buy-list FILE.tsv --name "<Type>: <Date>, <Time>"`.
-Both write the AuctionatorNeutralHouse_BuyList addon. Each list is named by
-its kind and the user's local (US Pacific) time, never UTC, e.g. "Plan: Dec
-3, 10:59pm" or "Recipes: Dec 3, 8:01pm". After a /reload, the first
+A buy list goes into the game the same way. `wow-trade plan` writes one (its
+name is under [Plan records](#plan-records-and-attribution)); a list made by
+hand uses `nix run .#wow-addons -- buy-list FILE.tsv --name "<Type>: <Mon D>,
+<h:mmam/pm>"`, e.g. "Recipes: Dec 3, 8:01pm". Both write the
+AuctionatorNeutralHouse_BuyList addon. After a /reload, the first
 auctioneer opened turns it into an Auctionator shopping list, once per
 list. Each item is an exact-name search, capped at the buy limit, and the
 quantity is filled in Auctionator's commodity buy dialog. Item tooltips
@@ -179,14 +176,11 @@ filter, which checks only an item's cheapest listing. Buying more units
 goes up the price ladder, so the dialog's price per unit is what to
 check.
 
-
-For bulk work, copy the bucket locally. Skip `raw/`, which is most of the
-size.
+For bulk work, `nix run .#wow-trade -- sync` copies `s3://wow-ah` (without
+`raw/`, which is most of its size) to `~/wow-ah` and `s3://wow-gamedata` to
+`~/wow-gamedata`. Then:
 
 ```sh
-AWS_PROFILE=wow-ah AWS_DEFAULT_REGION=default AWS_REQUEST_CHECKSUM_CALCULATION=when_required \
-  nix run nixpkgs#awscli2 -- --endpoint-url https://rgw.home.garvey.sh \
-  s3 sync s3://wow-ah ~/wow-ah --exclude 'raw/*'
 WOWAH_ROOT=~/wow-ah nix run nixpkgs#duckdb -- -init packages/wow-ah/duckdb/wow-ah.sql
 ```
 
@@ -255,72 +249,40 @@ class, effects); `game_search` and `game_item` are forever-db's.
   listed on both 110 and 116 on 2026-11-29, about 1,160 were cheap
   (≤ 30s) and more profitable to sell on 116; only about 150 were worth taking
   the other way.
-- **Markets get reset.** At 00:26 UTC on 2026-11-29, many items on 116 jumped
-  4–8× within one hour, e.g. Greater Magic Essence went from 8s to 48s and
-  Great Rage Potion from 10s to 40s. In the same 24 hours other items fell
-  80–99%. That pattern points to someone resetting chosen markets, not a
-  change across the house. Judge arbitrage on each item's 14-day floor, not
-  on current asks.
-
-  The same happens to auctions (recipes, gear) on 110. On 2026-11-30 the
-  biggest 116 → 110 gaps were all buyout leftovers: Recipe: Mighty Rage
-  Potion left 110 at 1–2g but was asked at 45.7g; Schematic: Gnomish
-  Alarm-O-Bot left at 40s, asked at 4.56g; Lower Map Fragment had 633
-  listings leave at 29–50s, then the floor stood at 11.39g. For auctions,
-  price from the prices at which listings left, not from the current ask.
+- **Markets get reset.** Someone buys out chosen markets: at 00:26 UTC on
+  2026-11-29 many items on 116 jumped 4–8× within one hour (Greater Magic
+  Essence 8s to 48s), while others fell 80–99% the same day. Auctions get the
+  same treatment: on 2026-11-30 the biggest cross-house gaps on recipes and
+  gear were buyout leftovers. Price a commodity from its floor over days, and
+  an auction from the prices at which listings left, not from the current
+  ask.
 - **Vendors cap prices.** Where a vendor near the auction house sells the
   item, the auction price cannot stay above the vendor's. For example, Sly
   Garrett in Booty Bay sells Dust of Deterioration for 94c.
 - **Faction-only demand stays on the faction house.** For example, Tough
   Condor Meat and Redridge Goulash are for an Alliance-only quest and recipe.
   Blackwater asks for them can be high without anyone buying.
-- **Prices move through the day, but common goods have no weekly cycle.**
-  forever-ah's 14 days on 110 (2026-11-15 to 11-29, two weekends) show no
-  weekend discount worth trading. The daily median of Linen, Silk and
-  Mageweave Cloth, Iron Ore, Strange Dust, Lesser Mystic Essence, Medium
-  Leather, Peacebloom and Bruiseweed was no lower on weekends than midweek.
-  Wool was about 5–10% lower, which the 5% cut and the capital tied up eat.
-  Wool's hourly median stayed between 175c and 200c almost all week. Buying
-  common goods at the weekend to resell midweek does not pay.
-
-  What does fall hour after hour, as on Sunday 2026-11-29 from 04:26 to
-  19:26 UTC, is one of two other things:
-  - **New Forever items finding their price as supply grows.** Two new
-    Leatherworking patterns went from 11–15g to under 1g that day, Recipe:
-    Mighty Rage Potion from 33g to 2g 90s, Brilliant Chromatic Scale from
-    3g 71s to 95s, and Burning Charm from 13s to 4s. This is a slide over days
-    or weeks, not a daily dip that comes back.
-  - **A reset wearing off.** Other sellers undercut a bought-up market back
-    down (see "Markets get reset").
-
-  Some items trend over weeks instead. Lesser Mageblood Elixir went from
-  about 6.9s to 14s and Lesser Arcane Elixir from 8.8s to 17s over those
-  14 days, and Kingsblood, their herb, from 2s to 3.4s. Kingsblood was also
-  bought up in bursts: around 20:26 UTC on Tuesday and Thursday and 14:26 on
-  Saturday its floor jumped to 4.6–6s, then fell back within hours. Three
-  bursts do not make a pattern; check for more once the collector has weeks
-  of data.
-
-  So:
-  - A price that falls all day is not a mispricing to flip. Buy the dip only
-    where the price held for hours and a few cheap listings now sit below a
-    wall at the old level.
-  - Judge a price against the item's own days-long history (its floor before
-    any reset, and its trend), not against the last few hours. Once the
-    collector has a few weeks of data, check for hour-of-day and weekday
-    effects with the query
-    [Hourly floor of chosen items](#hourly-floor-of-chosen-items), grouped by
-    weekday and hour.
+- **Common goods have no weekly cycle.** forever-ah's 14 days on 110
+  (2026-11-15 to 11-29, two weekends): the daily median of common cloth,
+  ore, dust, essences, leather and herbs was no lower on weekends than
+  midweek. Wool was about 5–10% lower, which the 5% cut and the capital tied
+  up eat. Buying common goods at the weekend to resell midweek does not pay.
+  Weekday effects in our own data need weeks of it; check them with
+  [Hourly floor of chosen items](#hourly-floor-of-chosen-items), grouped by
+  weekday and hour.
+- **A price that falls all day is not a mispricing to flip.** It is either a
+  new Forever item finding its price as supply grows, a slide over days or
+  weeks (new patterns, recipes and charms on 2026-11-29), or a reset wearing
+  off. Buy a dip only where the price held for hours and a few cheap listings
+  sit below a wall at the old level, and judge a price against the item's own
+  days-long history (its floor before any reset, and its trend), not the last
+  few hours.
 - **Craftsman's Writs are cheap on faction houses and dear on Blackwater.**
   Sealed writs drop widely and open into a random order. Players turn an
   order in for supply-faction reputation, which unlocks profession recipes,
-  and dump the orders they can't fill. In late November 2026, writs cost
-  20c–5s on 110 and held 20s–1g on 116 for two weeks, selling 1–5 a day each.
-  By 2026-11-30 both had risen about tenfold: on 110 most writs left the
-  house at 40s–1.5g (Earthen Silk Belt still at 1c–29s), and on 116 the
-  few that left went at 1–4g (Goblin Rocket Fuel: 12 at 1.75–4g in 43h;
-  Lesser Troll's Blood Elixir: 5 at 1.4–3g). Those are listings that
-  vanished at LONG or VERY_LONG time left, so cancels are not ruled out.
+  and dump the orders they can't fill. On 2026-11-30 most writs left 110 at
+  40s–1.5g and 116 at 1–4g, a few a day each (listings that vanished at LONG
+  or VERY_LONG time left, so cancels are not ruled out).
 
 ## The daily cycle
 
@@ -330,8 +292,7 @@ on 116). Each hourly floor is taken relative to the item's median over the 24
 hours around it, which removes trends, then averaged over items per hour. The
 shape repeats from day to day: the hourly profiles of different days
 correlate 0.82–0.88 on 110 and 0.64–0.84 on 116, and the standard error per
-hour is about 1%. Weekday effects need more weeks of data. Hours below are US
-Pacific (UTC − 8).
+hour is about 1%. Hours below are US Pacific (UTC − 8).
 
 | Pacific time | 110 floor | 116 floor | Units listed (both) |
 |---|---|---|---|
@@ -342,10 +303,9 @@ Pacific (UTC − 8).
 | 4–7pm | +1–4% | 0–4% | back to average |
 
 - **Why:** new listings peak in the US evening (about 31,000 an hour on 110
-  at 8pm, against 15,000 at 3am). Overnight, listings expire and nobody
-  reposts. Buying stays flat on 110 (375–450 partial fills an hour all day),
-  so the thin morning books cost buyers more. On 116, buying runs from about
-  125 fills an hour at 2–4am to about 195 at 4–7pm.
+  at 8pm, against 15,000 at 3am) and expire overnight unreposted, while
+  buying stays flat on 110 (375–450 partial fills an hour all day). On 116,
+  buying runs from about 125 fills an hour at 2–4am to about 195 at 4–7pm.
 - **For carries, 110 → 116:** buy on 110 in the US evening, about 5% cheaper
   than midday. Post on 116 in the morning, when about a quarter fewer units
   sit ahead of you, so that your listings are up through the afternoon and
@@ -354,14 +314,11 @@ Pacific (UTC − 8).
   Other, parts and enchanting materials swing 15–30% over the day; food,
   elixirs, potions, cloth and junk 2–10%.
 - **Single items do not cycle reliably.** The median item's floor is about
-  1% lower in the evening than at midday, which is less than the cut. The
-  items with the biggest evening–midday gaps (Mithril Casing, Greater Frost
-  Protection Potion, Waylaid Crate: Apprentice Fabrics, Relic Coffer Key)
-  are buyouts: someone clears the cheap end at some hour, mostly in the thin
-  Pacific morning (Mithril Casing went from 22s to 200s at 10am on 12-01),
-  and the floor decays over the next hours as sellers undercut it. Being a
-  seller while such a spike decays pays; buying in the evening to resell at
-  midday on the same house does not.
+  1% lower in the evening than at midday, less than the cut. The biggest
+  evening–midday gaps are buyouts, mostly in the thin Pacific morning, whose
+  floors decay over the next hours as sellers undercut. Selling into such a
+  decay pays; buying in the evening to resell at midday on the same house
+  does not.
 
 ## Effort by item type
 
@@ -387,22 +344,16 @@ below the previous hour's floor, per day, divided by units really bought
 | Herb | 19 | 1s |
 | Elemental | 34 | 4s |
 
-110 ranks the types the same way, at similar levels. Ammunition has almost no
-undercutting but trades at copper prices.
+110 ranks the types the same way, at similar levels. The ratio overstates
+types listed in tiny stacks, whose 1–3 unit listings are mostly bought whole
+and so never show a partial fill: counting whole-listing buys, elementals
+are about 3–5, not 34, and herbs are inflated the same way.
 
-The ratio overstates types listed in tiny stacks, because its buys count only
-partial fills and a 1–3 unit listing is mostly bought whole. Elementals are
-listed 1–3 at a time: counting whole-listing buys too, their ratio is about
-3–5, not 34. Herbs (median new listing 3 units) are inflated the same way.
-
-Single-item auctions on 116 (gear, recipes, bags, pets) mostly expire. In the
+Single-item auctions on 116 (gear, recipes, bags, pets) mostly expire: in the
 same window only 20–35% of listings, by subclass, disappeared at LONG or
-VERY_LONG time left, which is an upper bound on sales. The user's own
-listings agree: recipes sold 0 of 34 posted and pets 1 of 10.
-wowfah's EU-weighted data for 24–30 Nov has recipes at 22.5% bought and
-77.5% expired, against 51% bought for trade goods and 40% for consumables
-(<https://wowfah.com/reports/wow-forever-auctions-sold-or-expired>). Trade
-goods sell, but against the most competition.
+VERY_LONG time left, an upper bound on sales. wowfah's data for 24–30 Nov
+agrees (recipes 22.5% bought, trade goods 51%, consumables 40%;
+<https://wowfah.com/reports/wow-forever-auctions-sold-or-expired>).
 
 So the least work is crafted food and elixirs with a vendor sell price under
 about 10c to 1s. They get little undercutting, and relisting them costs next
@@ -418,10 +369,6 @@ in proportion to the units sold
 (<https://wowfah.com/guides/wow-forever-commodities-and-items>).
 
 ## Booty Bay: gold flow and who buys
-
-Measured on 116 from 2026-11-29 05:26 to 12-04 01:04 UTC (110 hourly
-snapshots), one category at a time. Raids had not opened yet; they open on
-2026-12-09 (Barrow Deeps, Hyjal Summit, Onyxia's Lair, per third-party guides).
 
 ### How sales were counted
 
@@ -447,83 +394,18 @@ snapshots), one category at a time. Raids had not opened yet; they open on
   Converter, Arcanite Bar, gems, pets) can't show partial fills; take the
   middle or above.
 
-### Gold per day on 116
+### What was found
 
-About **30–34k g a day** changes hands; the 15% cut removes about 4.5–5k of it.
-Day-to-day totals were flat across the window.
-
-| Category | g/day | What drives it |
-|---|---|---|
-| Gear (armor, weapons) | 6.5–8k (~2,200 items) | Levelling upgrades at 30–49; median sale 99s; sales of 50g+ are 1% of items and about 1–2k g of the gold |
-| Misc: quest items, pets, gems, bags, ammo, dyes | 3.5–4k | Quest turn-ins near Gadgetzan/Stranglethorn, Blasted Lands buffs, Cenarion Circle rep; whelplings ~140g |
-| Metal & Stone | 2.4–2.8k | Blacksmithing/Engineering skill-ups; Arcanite (8–15 bars a day, transmute-capped) |
-| Alchemy consumables and Consumable Other | ~2.7k | Levelling potions; Waylaid Crates, camp objects and writ orders (~0.7–1.8k of it) |
-| Herbs | 2.2–2.6k, rising | ~10 alchemists levelling a day; raid herbs climbing (Black Lotus 12 → 17g) |
-| Recipes | 2.0–2.5k (600–750 a day) | 57% endgame drops (flasks, Crusader, epic plans), 32% new Forever drops |
-| Leather | 1.9–2.5k | Salt and Cured Rugged Hide nearly half; hide ≈ salt ÷ 2 + the cut |
-| Food & cooking | 2.0–2.2k | Well Fed's +5% XP: levellers at 25–44; neutral-town cooking quests |
-| Engineering (parts, explosives, devices) | 2.0–2.2k | Delicate Arcanite Converter ~22 a day at 45–48g (40–47%); skill-up parts |
-| Enchanting (mats, armor kits) | 1.9–2.3k | Greater Eternal Essence a third; ~5 enchanters levelling and 15–30 major enchants a day |
-| Elemental | 0.7–1.0k | Craft reagents; much of the rest is reset sweeps; Essence of Water the clean market |
-| Cloth | 0.75–0.85k | First Aid and Tailoring levelling; prices pinned at vendor ÷ 0.85 |
-
-### Who comes to 116, and why
-
-116 does about 15–20% of the Alliance house's (110) trade in most categories
-and roughly 7–10% of 110 and 113 (presumed the paired Horde house: the
-collector numbers houses in blocks of three, Alliance 110–112, Horde 113–115,
-Blackwater 116–118) together. Its buyers pay for convenience: 116 prices run a
-median 1.3–1.8× 110's, and the ratio falls with value (engineering: 1.27× at
-1g+, 2.3× under 5s), because carries close the gap on dear goods.
-
-- **Location sets the share.** Blackwater serves Booty Bay, Gadgetzan and
-  Everlook. Gear for levels 30–49 (Stranglethorn, Tanaris) sells 31–36% as
-  much on 116 as on 110, against 14–19% below 30 and 4% at 60. Quest goods for
-  quests in Gadgetzan and Booty Bay outsell 110 (Wastewander Water Pouch 452
-  against 147 a day; Alterac Swiss 676 against 289 for the Gadgetzan cooking
-  quest). Leathers skinned near Gadgetzan and metal (the house nearest
-  Winterspring and Mount Hyjal) reach 25–40%.
-- **Raid and PvP consumables stay on the faction houses.** Flasks, Mongoose,
-  Greater Protection potions and explosives sell 0–2% as much on 116 (Goblin
-  Sapper Charge 102 / 99 / 1.5 g a day on 110 / 113 / 116). Alchemy's 116
-  share falls from 13–15% below level 40 to 0.7% at 50+.
-- **Faction-only demand stays home:** Tough Condor Meat 17 a day on 116
-  against 123 on 110; Favor for Krazek is Alliance-only.
-- **116 can lead where both factions dump goods:** Waylaid Crates (47% of
-  110's gold), pets (47%), Wool (Horde's house is dearer).
-
-### Demand model
-
-Units of an item a day on 116 ≈ Σ over its uses of (characters doing that use
-a day) × (units per use) × (share bought rather than farmed) × (116's share).
-The uses that explain most of the flow:
-
-- **Levelling**: gear, Well Fed food (about 4 an hour while levelling), potions,
-  quest items. Scales with player-hours in each level band; 116's share peaks
-  for levels 25–49.
-- **Profession skill-ups**: herbs, cloth, leather, bars, dust, parts and cheap
-  recipes. Fits at 116: ~10 alchemists, ~5 enchanters, 6–8 leatherworkers at
-  150–200, ~5 Thorium-bracket blacksmiths a day.
-- **Endgame crafts**: Arcanite, Greater Eternal Essence, Cured Rugged Hide,
-  Delicate Arcanite Converter, endgame recipes. Capped by cooldowns
-  (transmutes, Salt Shaker 71h, Mooncloth).
-- **Forever systems**: writ orders (about 1g each on every house), Waylaid
-  Crates, camp objects, cloth-donation factions.
-
-Price ≈ max(vendor sell ÷ 0.85, the faction-house price ÷ 0.85 + a carry
-premium), capped by any vendor near the house (Black Lotus 50g at the
-Riverglades Black Market).
-
-### What should change
-
-- Raids from 2026-12-09: Arcanite, Heavy Thorium, Fel Leather, Pristine
-  Scale, Cured Rugged Hide, Greater Eternal Essence, raid herbs and level 45+
-  food up; Nexus Crystal down as raid epics are disenchanted. Raid consumables
-  mostly on the faction houses.
-- The population levelling past the 20s (median character level 22 at the
-  start) moves gear demand on 116 through the 30s and 40s, then to the faction
-  houses at 60. Low-tier mats and levelling food fade.
-- Re-measure after the raids open and with weeks of data (weekday cycle).
+Measured on 116 from 2026-11-29 to 12-04, before the raids that open on
+2026-12-09: about 30–34k g a day changes hands there, led by levelling gear,
+quest goods and profession skill-up materials. 116 does about 15–20% of the
+Alliance house's trade in most categories, and its buyers pay a median
+1.3–1.8× 110's prices for convenience, the most on cheap goods. Its share is
+highest for gear at levels 30–49 and for quests near Booty Bay and
+Gadgetzan; raid and PvP consumables and faction-only goods stay on the
+faction houses. The category table, the demand model and what should change
+once raids open are in
+[wow-forever-booty-bay-gold-flow.md](wow-forever-booty-bay-gold-flow.md).
 
 ## Gear demand
 
@@ -531,74 +413,29 @@ Gear buyers on our houses look like players using the CheapUpgrades addon:
 upgrades for their spec and level, ranked by gain per gold.
 `packages/wow-ah/gear-model/` re-implements that scoring for the popular
 levelling specs, gives every listed gear item and suffix demand features,
-and backtests them. Its README says how to re-run it after a patch. Measured
-on 2026-12-02 over 2026-11-29 to 12-03:
-
-- **Data:** Battle.net has records for only about a third of the gear ids
-  that get listed (1,594 of 4,759). The GearQuest Forever addon's item-stat
-  table fills in almost all the rest. About 43% of gear listings carry a
-  random suffix. Their stats come from Wowhead's Forever tooltips plus a
-  scaling rule (the README's "Random suffixes").
-- **Who plays what:** the 60.tools census (2.58M characters at level 10+) and
-  Raider.IO talent shares put Hunter (15%, Beast Mastery) first, then
-  Paladin (14%, Retribution), Druid (12%, Feral) and Warrior (11%,
-  Protection to about 40). Paladin and Shaman exist on both factions. The
-  median character was level 22, and about 5% were 60.
-- **CheapUpgrades:** compares an item with the best gear the player owns,
-  lists it if the gain is at least 2%, caps price at 50g by default, and ranks
-  by gain ÷ (price + 0.15 × max(50s, L² × 2.5s)). Unless the player picks a
-  spec, it uses the class's first spec, so Paladins default to Holy and
-  Priests to Discipline.
-- **Sales:** on 110, bots cancel and repost gear every hour, often under a
-  different suffix, and vendor-flippers buy near the vendor price. Count a
-  sale only when a listing vanishes at LONG or VERY_LONG time left, no
-  listing of the same item (any suffix) reappears within ±15% of its price,
-  and the price is above 1.25× vendor. Over the 4 days that gave about 85k
-  sales on 110 and 13k on 116. Of new gear listings, 10.8% on 116 and 5.0% on
-  110 sold within 8h.
-- **What predicts a sale:** whether the listing is CheapUpgrades' headline
-  pick (best gain per gold) for many players at its price. Trained before
-  12-01 16:00 and tested after, it raised 116's per-listing AUC from 0.723
-  to 0.740 (gradient boosting 0.727 to 0.764) over a baseline of price,
-  levels, quality, slot and listing counts. The top tenth of listings sold
-  32.8% of the time against 29.9%. On 110 it added almost nothing (0.004
-  AUC). Price, the number of listings of the same item and quality matter
-  more. Being an upgrade for some players at all adds little. Without the
-  suffix stats the features added nothing.
-- **Suffixes set the price, and the market agrees on which.** Within an
-  item, the suffix explains 55-64 % of the spread in sale prices. The same
-  suffixes command a premium on every item: of Shadow Wrath 3.8x the
-  item's average, of Frozen Wrath 2.0x, of the Tiger 1.4x, of Agility 1.4x;
-  of Stamina, of the Owl and the Protection suffixes sell at about 0.6x.
-  Learned before 12-02 and tested after, this per-suffix premium predicts
-  prices on 110 (r 0.48) and, at half strength, on 116 (r 0.32). The gear
-  model's own value of a suffix explains about 1 %.
-- **Suffixed sales are spread thin.** On 116, suffixed gear is 40 % of
-  gear sales but spread over about 20,000 item+suffix variants; only 118
-  had 3 or more sales over 2026-11-29 to 12-04. The model pools a suffix's
-  history over its item for 110->116 picks (gear-model README, "Suffixed
-  items on 116").
-- **Price moves:** the model barely helps (24h R² 0.145 to 0.160 on 116).
-  A price reverting toward its own median does most of the work.
+and backtests them. Its README has the data, how a gear sale is counted,
+the suffix premiums, what the backtest found and how to re-run it after a
+patch.
 
 So gear flips are a small, selective trade. Take items with their own
 history of sales on the destination, list just under the cheapest, and
-check that the predicted sell-through beats the 8h deposit's break-even.
+check that the predicted sell-through beats the deposit's break-even at the
+check interval.
 
 ### How gear picks are made
 
 `wow-trade gear` runs the model on refreshed inputs and applies these
-rules; `--reuse` re-checks its last output after a new scan. The rules so
-far, and why:
+rules; `--reuse` re-checks its last output after a new scan. The rules,
+and why:
 
-- **At least 35s net per sale.** The user's minimum: 50s from 2026-12-03
-  (smaller gear flips are not worth the trips and the attention), lowered
-  to 35s on 2026-12-04 with the click-worth rule below.
-- **Expected profit at least 10% of the gold at stake per listing**
-  (expected ÷ (buy + deposit)). On 2026-12-04 the plan offered one gear
+- **The click-worth minimum per sale and the gear return**
+  ([Allocation](#allocation)): expected profit per listing ÷ (buy +
+  deposit). On 2026-12-04 the plan offered one gear
   pick, Stonerender Gauntlets: 27g90s to buy, a 36% sell chance, 60s
   expected per 8h listing (2%), and 42% of the bankroll on one auction.
-  It cleared the minimum net and break-even, so only this rule drops it.
+  It cleared the minimum net and break-even, so only the return drops it.
+- **Enough real sales of the exact key:** 3 on 116 for a 110 → 116 carry
+  (the model's own minimum), 5 on 110 for a resale there.
 - **Check the buy price against a fresh scan.** On 2026-12-03, about an
   hour after the model ran, 4 of its 7 picks had moved. Horizon Choker's
   1g55s copy had sold, leaving 4g38s (7g38s at the user's scan). Three
@@ -615,10 +452,10 @@ far, and why:
 
 ### Experiment log
 
-Gear trades and what the model predicted, for checking against
-Journalator. Predictions are per 8h listing on the destination.
-
-The deposit column is what the game charged for the 8h listing on 116.
+Gear trades listed by hand, with the model's prediction per 8h listing on
+the destination and the 8h deposit the game charged on 116. Plan records tag
+every gear buy a plan makes; read those outcomes with `journalator ledger`
+(its `--plans` defaults to the plan records) rather than adding rows here.
 
 | Listed (UTC) | Item | Route | Bought at | Listed at | 8h deposit | Predicted sell / 8h | Break-even | Net if sold | Outcome |
 |---|---|---|---|---|---|---|---|---|---|
@@ -627,55 +464,8 @@ The deposit column is what the game charged for the 8h listing on 116.
 | 2026-12-03 07:02 | Lei of Lilies | 110→116 | 6g70s | 11g10s | 1g30s | 56% (own history 25%) | 32% | 2g74s | expired unsold after 8h (mail collected 2026-12-04 00:58; lost 1g30s); held |
 | 2026-12-03 07:03 | Blue Suede Shoes | 110→116 | 96s79c | 2g45s | 96s65c | 14% | 46% | 1g11s | sold 14:23 (7h20m); net 1g11s46c, as predicted, despite the 14% forecast |
 | 2026-12-03 07:04 | Minor Recombobulator | 110→116 | 69s98c | 1g50s | 6s | about 25% | 9% | 58s | expired unsold after 8h (mail collected 2026-12-04 00:58; lost 6s); 4 listed under it at 1g43s by then |
-| 2026-12-04 ~01:30 (planned) | Outrider's Gloves | 110→116 | ≤3g59s | 9g25s | 46s57c | 25% (own history 13%) | 10% | 4g27s | pending |
-| 2026-12-04 ~01:30 (planned) | Ogre Magi's Mantle | 110→116 | ≤1g45s | 5g25s | 59s45c | 18% (own history 30%) | 16% | 3g01s | pending |
-| 2026-12-04 ~01:30 (planned) | Feet of the Lynx | 110→116 | ≤5g00s | 7g94s | 10s75c | 17% (own history 21%) | 6% | 1g75s | pending |
-| 2026-12-04 ~01:30 (planned) | Magefist Gloves | 110→116 | ≤1g20s | 3g00s | 3s55c | 22% (own history 22%) | 3% | 1g35s | pending |
-| 2026-12-04 17:40 | Selenium Chain of the Boar | 110→116 | 99s | 3g29s (plan said 2g79s08c, the 25th percentile; the user took about the median, 3g27s) | 52s82c | 41% at 2g79s (model; sales pooled over 8 suffixes, none listed on 116) | 23% at 3g29s | 1g81s | pending |
 
-What the first listings taught (2026-12-03):
-
-- **Deposits for items without a Battle.net record ran well above our
-  estimate.** The model estimates a missing vendor price from item level and
-  quality. Lei of Lilies was charged 1g30s against an estimated 75s,
-  Scarlet Gauntlets 34s against 19s, and Blue Suede Shoes 96s65c against 0.
-  Blue Suede Shoes then needs 46% sell-through per 8h to break even, which
-  its predicted 14% does not reach. Battle.net had no record for Lei of
-  Lilies or Scarlet Gauntlets, and gave Blue Suede Shoes a sell price of 0.
-- **Wowhead's Forever tooltip has the true vendor sell price.**
-  `https://nether.wowhead.com/forever/tooltip/item/<id>` shows "Sell
-  Price", and for all four items listed that day it equalled the deposit
-  charged to the copper: Lei of Lilies 1g30s, Scarlet Gauntlets 34s03c,
-  Blue Suede Shoes 96s65c, Shadoweave Robe 57s38c. That also confirms the 8h
-  deposit on Blackwater is exactly 100% of the vendor sell price. Take the
-  deposit from there for any item whose Battle.net sell price is missing or
-  0. Auctionator's vendor price cache had none of these items.
-- **The gear model now takes sell prices and stats from the game client.**
-  Rebuilt on 2026-12-03 from `wow-addons item-data export` (the 06:24 scan
-  at 110: 8,717 items, 25,767 gear variants) plus Wowhead tooltips for the
-  344 listed items the client never loaded
-  (`packages/wow-ah/gear-model/README.md`, "Item data"). Battle.net had no
-  sell price for 3,976 of the 5,189 armor items recorded. On the candidates,
-  the old estimate (already ×1.25) was a median 21% under the true deposit,
-  and 66% under at the 90th percentile; Lei of Lilies and Blue Suede Shoes
-  drop out at their real deposits. The client's exact stats cover 85% of
-  gear sightings on 110 and 83% on 116 in 2026-11-29 to 12-03; the suffix
-  rule they replace was exact on every stat for 83% of 19,142 variants.
-
-## What our models cover
-
-Measured on 2026-12-04 over 2026-11-29 08:00 to 12-04 02:04 UTC, with the
-sale counting of "How sales were counted". Of 116's sales by gold:
-
-| Kind | g/day on 116 | Our model |
-|---|---|---|
-| Gear (with the gear ids Battle.net has no record of) | ~10.5k | the gear model (`wow-trade gear`) |
-| Commodities whose 116 median floor × 0.85 beats 110's by 1.5s+, with fills in 4+ hours | ~13.9k | `wow-trade carry` |
-| Commodities without that gap, raw (herbs, cloth, leather, cooking meat) | ~9.3k | none |
-| Commodities without that gap, crafted (bars, cured hide, bolts, transmutes) | ~6.8k | `crafting_cost`, one recipe at a time |
-| Recipes, pets, bags | ~3.5k (110: ~20k) | `wow-trade recipes` |
-
-### Recipes, pets and bags
+## Recipes, pets and bags
 
 Recipes sell steadily on both houses (on 110 about 15.7k g a day; on 116
 about 2.6k), and 116 pays a median 2–5× 110's sale price for the same recipe.
@@ -696,8 +486,9 @@ A rule that worked, backtested with a split at 2026-12-01 20:00 UTC:
   on 2+ days;
 - buy the cheapest copy on 110 (at most 10g); list on 116 at the median of
   those sales;
-- require net (list × 0.85 − buy) ≥ 50s (35s since 2026-12-04), and the 8h
-  deposit ≤ a third of it.
+- require net (list × 0.85 − buy) ≥ 50s, and the 8h deposit ≤ a third of
+  it. The live rule takes the click-worth minimum
+  ([Allocation](#allocation)) in place of 50s.
 
 15 items qualified. 9 sold within 24h and 11 within 48h, at or above 95% of
 the list price: 13.7g net on 23.7g invested, less 3.5g of deposits lost on
@@ -705,29 +496,9 @@ the list price: 13.7g net on 23.7g invested, less 3.5g of deposits lost on
 returned 6%: thin recipes rarely sell twice. Each pick is one unit; the next
 unit of the same recipe waits for the next buyer.
 
-### Crafting margins
+## Crafting
 
-`crafting_cost` prices one recipe at the latest snapshot. Screening every
-recipe by day (reagents at 110's daily median floor or a recorded vendor
-price, the product at the destination's daily 25th-percentile floor, after
-the cut), with margins positive on all 6 days and fills in 6+ hours, finds
-steady crafts. Almost all need skill 200–315:
-
-| Craft | Sell on | Cost | Net | Real buys/day |
-|---|---|---|---|---|
-| Delicate Arcanite Converter (Eng 305) | 116 | 34.8g | 4.76g | 20 |
-| Enchanted Leather (Enchanting) | 116 | 1.42g | 1.11g | 65 |
-| Smelt Dark Iron (Mining, Black Forge) | 116 | 1.37g | 1.17g | 30 |
-| Powerful Seaforium Charge (Eng 275) | 110 | 1.36g | 0.99g | 31 |
-| Greater Arcane Elixir (Alch 300) | 116 | 1.44g | 1.11g | 14 |
-| Steel Weapon Chain (BS 190) | 116 | 1.01g | 1.01g | 14 |
-| Advanced Target Dummy (Eng 185) | 116 | 0.38g | 0.61g | 40 |
-| SAF-T Tube (Eng 275) | 110 | 0.50g | 0.58g | 60 |
-| Accurate Scope (Eng 200) | 116 | 0.29g | 0.47g | 23 |
-
-Mooncloth and the transmutes show larger margins (Mooncloth 1.6g of
-Felcloth into a 59g sale) but are cooldown-capped; check Forever's cooldowns
-before trusting them.
+Not implemented: the user has no crafting professions.
 
 ## Methods and allocation
 
@@ -757,9 +528,9 @@ in `packages/wow-trade/portfolio.go`.
 | Method | Command | Rule | Status |
 |---|---|---|---|
 | carry | `wow-trade carry` | Commodities bought on one house and sold on the other, both directions: the [Arbitrage method](#arbitrage-method) | enabled; experimental until it graduates |
-| gear | `wow-trade gear` | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110; net at least 35s; expected profit at least 10% of buy plus deposit; enough real sales of the exact key (3 for 116, 5 for a 110 resale); the buy price checked per suffix against the latest Auctionator scan: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental; every trade logged in the [experiment log](#experiment-log) |
-| recipes | `wow-trade recipes` | Recipes, pets and bags: one copy bought on 110 (at most 10g), listed on 116 at the median of its cheapest-copy sales; 8+ sale hours on 2+ days, net at least 35s, deposit at most a third of net: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
-| crafts | none yet | [Crafting margins](#crafting-margins) | registered without a screen; needs the characters' professions |
+| gear | `wow-trade gear` | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
+| recipes | `wow-trade recipes` | Recipes, pets and bags: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
+| crafts | none | [Crafting](#crafting) | registered without a screen |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
 
 `wow-trade status` shows each method's live state. A new method is a new
@@ -768,6 +539,9 @@ asset class, never a variant folded into an old one: write its screen
 describe its rule here. It starts in the experiment slice.
 
 ### Allocation
+
+The system's numbers live here (and in `config.go`); other sections refer
+to this one.
 
 - **Experiments:** unproven methods share a 15% slice of the bankroll
   evenly. While no method has graduated, every enabled method is an
@@ -779,48 +553,56 @@ describe its rule here. It starts in the experiment slice.
   last event, within the bank alt's ledger, which starts on 2026-12-03
   (Fug Gur's trading before then is not in the bankroll).
 - **Proven methods** split the other 85% in proportion to their 7-day
-  realised return per gold-day (realised profit ÷ gold of cost × days held;
-  trades that sell within hours give large figures, near 100%/day on the
-  bank alt's first day), each
-  capped at 50%. Share over the caps stays cash.
+  realised return per gold-day (realised profit ÷ gold of cost × days
+  held; trades that sell within hours give large figures), each capped at
+  50%. Share over the caps stays cash.
 - **Demotion:** a proven method with a negative 7-day return goes back to
   the experiment slice.
-- **Cash buffer:** 30% of the bankroll stays as gold (the user's rule; 10%
-  until 2026-12-04). Deployable = free gold
-  on the bank alt − the buffer, never below 0.
+- **Cash buffer:** 30% of the bankroll stays as gold (the user's rule).
+  Deployable = free gold on the bank alt − the buffer, never below 0. There
+  is no budget question; the user may cap a run (`--cap`).
 - **Rebalancing** happens through new buys only; nothing is sold to rebalance.
   `plan` offers each method with a positive gap (target − current) a share
   of the deployable gold proportional to its gap, capped at the gap, best
   expected profit per gold first within each pick's size cap. Gold a method
   can't absorb passes to the others by remaining gap; the rest stays cash.
+- **Check interval:** the user confirms when they next check the auction
+  house (2h, 8h or 24h). It is the listing length, and every deposit and
+  break-even is scored at it.
 - **Sizing:** at most 30% of the destination's real buys over the listing
   window, minus what is already listed and what the bank alt holds
   unlisted in bags, bank or mail (the user's rule; held stock counts so a
   plan run after a buy doesn't buy the same units again).
-- **Click-worth (the user's rule, 2026-12-04):** every line must flow at
-  least 35s if it all sells: per unit for items that don't stack (gear,
-  recipes), per stack for carries. A cut-down line under 35s is skipped.
-  The user keeps it while it costs under 30% of the expected return.
-  Measured on 2026-12-04 (Alliance-only plan, 8h), against 4g88s
-  expected with no minimum: 50s gave up 1g15s (23.5%, 11 lines dropped:
-  recipes, bags and gear at 1-25s each, Fish Bowl ×6 8s, Waylaid Crate ×2
-  42s, Frost Oil 5s); 35s gave up 47s (9.6%). The user chose 35s.
+- **Click-worth:** every line must flow at least 35s if it all sells: per
+  unit for items that don't stack (gear, recipes), per stack for carries
+  (the user's rule). A cut-down line under 35s is skipped. The user keeps it
+  while it costs under 30% of the expected return; on 2026-12-04 (an
+  Alliance-only plan at 8h) 35s gave up 9.6% of it and 50s 23.5%.
   `plan --min-net 0` measures it again.
-- **Buy limit:** the most a unit may cost and still clear the minimum net
-  (1s 50c), 10% ROI, the 35% break-even and the jump guard, not the price
-  seen. On 2026-12-04 limits set at the snapshot price missed Enchanted
-  Leather by 20c and Smoked Desert Dumplings by 1c an hour later.
-- The user confirms the check interval (2h, 8h or 24h) and may cap a run
-  (`--cap`). There is no budget question. They may also pick a carry tier
-  (`plan --tier conservative|balanced|high`): carry's picks then come only
-  from that table; the other methods are unchanged. `plan --md` ends with
-  the three carry tables at the plan's budget.
+- **Carry minimum per unit:** a carry must also net at least 1.5s per unit
+  after the cut (`MinNetUnit`). This is a different rule from the 35s per
+  line, and a carry line must pass both.
+- **Return:** a carry needs ROI (total net ÷ cost) of at least 10%; a gear
+  pick needs expected profit of at least 10% of buy plus deposit.
+- **Break-even:** a carry's break-even sell-through, deposit ÷ (deposit +
+  net per unit), may be at most 35%. A recipe's deposit may be at most a
+  third of its net.
+- **Buy limit:** the most a unit may cost and still clear the carry minimum
+  per unit, the 10% ROI, the 35% break-even and the jump guard, not the
+  price seen. On 2026-12-04 limits set at the snapshot price missed
+  Enchanted Leather by 20c and Smoked Desert Dumplings by 1c an hour later.
+- **Carry tier:** the user may pick one (`plan --tier
+  conservative|balanced|high`): carry's picks then come only from that
+  table; the other methods are unchanged. `plan --md` ends with the three
+  carry tables at the plan's budget.
 
 ### Plan records and attribution
 
 `wow-trade plan` (without `--dry-run`) writes
 `~/.local/share/wow-trade/plans/<UTC yyyymmddThhmmssZ>.json` and loads the
-buy list `Plan: <Mon D>, <h:mmam/pm>` in Pacific time. `journalator ledger`
+buy list. Every buy list, from a plan or by hand, is named by its kind and
+the user's local (US Pacific) time, never UTC: "Plan: <Mon D>, <h:mmam/pm>",
+e.g. "Plan: Dec 3, 10:59pm". `journalator ledger`
 gives a buy to the first plan (by creation time) with an item of the same
 id, created at most 24h before the buy, whose buy limit the unit price does
 not exceed; other buys are unmanaged. The record format is in `journalator
@@ -882,201 +664,60 @@ No analysis runs on stale data (the user's rule). `wow-trade fresh
 The fix is nearly always: on Bankalt Gur, open the mailbox, open the
 auctioneer, then `/reload`. The other house's auctions are its last snapshot
 plus Journalator's events since; ask for a visit when they are older than
-one check interval. `plan` runs the gate and stops (exit 1) when it fails.
-Before writing, `plan` runs the buy check on each house its picks are
-bought from: a stale table stops a written plan, and a dry run only notes
-it. `plan --source 110|116` keeps only the picks bought on one house;
-`--no-scan` writes without a fresh scan when the user asks to buy on the
-collector's prices.
+one check interval. `plan` runs the gate, and the buy check on each house
+its picks are bought from (`plan --help`).
 
 ## Arbitrage method
 
-`wow-trade carry` implements this method for every commodity, in both
-directions (110 → 116 and 116 → 110), and prints the picks as three tier
-tables (`--md`). The steps below are its reasoning. It takes the settled
-floor over the last 24h, drops an item whose settled floor is more than 35%
-above its earlier daily floors (it pays only at a jumped price), and, for
-one within 10% of that limit, requires the margin at the earlier floor too
-(the buy limit is set there). It drops picks with ROI under 10%, items sold
-by a vendor in a destination town (Booty Bay, Gadgetzan, Everlook for 116)
-or by generic reagent, fishing and trade-goods vendors, and items whose
-demand is faction-only (step 7).
+`wow-trade carry` screens every commodity for carries between the houses
+and prints three tier tables; `wow-trade plan` takes its picks. Its
+thresholds are in [Allocation](#allocation) and `config.go`. The user
+carries 110 → 116. What the screen checks, and why:
 
-This method chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit for
-110 → 116 on 2026-11-29. The user bought them on 110, listed them at the
-recommended 116 prices, and all three sold within hours. The same day, an
-earlier method priced Greater Magic Essence and Blue Power Crystal from the
-current asks right after a reset, and nothing sold (see "Markets get reset").
-The difference is in steps 2–4.
+- **Sale price: the destination's lowest hourly floor over the last 24h,
+  not the current ask.** A floor more than 35% above the item's earlier
+  daily floors is priced at the earlier floor (within 10% of that limit,
+  the margin must hold there too); floors that moved over 35% in the 24h
+  put a pick in the high-risk table, over 2× drop it. On 2026-11-29 this
+  chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit, which all
+  sold within hours; Greater Magic Essence and Blue Power Crystal, priced
+  from the asks just after a reset, did not sell.
+- **Demand: real buys only.** A listing partly bought between two snapshots
+  (same auction id, smaller quantity) is a sale; one that vanishes whole may
+  be a cancel, an expiry or a repricing. A pick needs 3 partial fills in 4
+  different hours over 7 days (2 in 2 for the high-risk table).
+- **Buy price:** the source's listings walked for the quantity wanted. When
+  the source house's Auctionator scan is from today and newer than the
+  collector, the buy prices come from it, and a pick it prices over its buy
+  limit, or doesn't show, is dropped (Orange Dye went from 5.5s back to 10s
+  within an hour on 2026-11-29).
+- **Vendors and faction:** an item a vendor sells in a destination town, or
+  that generic reagent, fishing and trade-goods vendors sell, is dropped
+  (Bronze Tube, Dust of Deterioration), and so is one whose every known
+  quest or recipe use serves only Alliance (Tough Condor Meat).
+- **Own sell-through** ([Own sell-through](#own-sell-through)) overrides
+  the market. On 2026-12-02 partial fills on 116 showed about 100 Elixir of
+  Ogre Strength and 40 Mightfish Steak bought a day, yet the user had sold
+  0 of 96 and 10 of 70 at the floor. Items they sold out (Flank au Poivre
+  80 of 80, Troll's Blood Elixir 8 of 8) are the strongest evidence there is.
+- **Deposits at the check interval.** Let an unsold listing expire rather
+  than cancel it: the deposit is lost either way. From 2026-11-29 to 12-02
+  the user lost 17.35g in deposits against 30.7g net, mostly on 8h and 24h
+  listings on 116 and on cancels to reprice:
 
-1. **Screen every commodity at once** (`wow-trade carry`; the query
-   [Cross-house flips with real buys](#cross-house-flips-with-real-buys) is
-   the same screen by hand). It applies steps 2–6 and 8. Gear and writs
-   are auctions, and a partial fill can't happen to a single item, so judge
-   those by hand with `item_demand` and the relist check in step 3.
-2. **Price the sale at the destination's lowest floor since it settled, not
-   at the current ask.** Take the minimum of the hourly floors over the hours
-   since any reset, and require the highest of them to be within about 35% of
-   that minimum. A price that jumped (Goblin Rocket Fuel went from 26s to
-   35.7s at 08:00) is priced from before the jump. An item that pays only at
-   the jumped price is dropped.
-3. **Count only real buys as demand.** A commodity partly bought between two
-   snapshots, with the same auction id and a smaller quantity, is a sale.
-   Listings that vanish whole may be cancels, expiries or one seller's
-   repricing. Require at least 3 partial fills, in at least 4 different hours.
-   For auctions, a listing last seen at MEDIUM time left has mostly expired,
-   and 5–8 listings vanishing while 5–8 appear at the same price in one hour
-   is a relist.
-4. **Price the buy by walking the source's listings** for the quantity
-   wanted, not from the single cheapest listing, and require at least 1.5s
-   net per unit at the sale price from step 2: price × (1 − cut) − buy.
-5. **Check the vendors.** If a vendor sells the item (`gd_vendors`; ignore
-   "Mister Graphed, Agent of the Black Market"), the AH price holds only
-   while the vendor is out of stock, especially if the vendor is in the
-   destination's town. Bronze Tube (8s at engineering vendors, one of them in
-   Booty Bay) and Dust of Deterioration (1s at poison vendors) were dropped
-   for this reason.
-6. **Size each buy to demand.** Buy at most 30% of the destination's real
-   buys over the listing window (the same hours of the day, the check
-   interval long), minus what the user already has listed there and what
-   the bank alt holds unlisted (the user's rule). Units already listed at the floor are a reason to take less: First
-   Aid Kit had about 28 units bought on 116 in a day and 108 listed.
+  | Item | Vendor sell | 24h deposit on 116 | Deposits lost | Sold |
+  |---|---|---|---|---|
+  | Advanced Target Dummy | 25s | 75s each | 7.0g | 5 of 36 posted (5.1g) |
+  | Solid Dynamite | 3.5s | 10.5s each | 2.1g | 40 of 120 |
+  | Explosive Sheep | 10s | 30s each | 1.5g | 22 of 48 |
+  | Frost Protection Potion | 3s | 9s each | 1.4g | 2 of 49 |
 
-   Then check the user's own Journalator logs for each pick:
-   - **What they already have listed.** Posted units minus units sold and
-     expired come off the cap. Some of the units "at the floor" may be the
-     user's own.
-   - **Their own sell-through** ([Own sell-through](#own-sell-through)). If
-     they sold few of the item at the floor price, drop it, whatever the
-     real buys say. On 2026-12-02, partial
-     fills on 116 showed about 100 Elixir of Ogre Strength and 40 Mightfish
-     Steak bought a day, yet the user had sold 0 of 96 and 10 of 70 at the
-     floor. Items they sold out (Flank au Poivre 80 of 80, Troll's Blood
-     Elixir 8 of 8) are the strongest evidence there is.
-7. **Find who buys it.** Run `item_demand` and `game_item` on the survivors.
-   Demand that only Horde has (Horde quests, Horde-only recipes) is a reason
-   an item stays dear on 116; demand that only Alliance has keeps it on 110.
-   `wow-trade carry` checks the uses forever-db knows: a quest serves the
-   factions of its givers (`nfac`, each NPC's reaction: A, H or AH; an
-   object giver counts as both), a recipe the factions that can get it (its
-   recipe item's vendors and the quests rewarding it; a drop, or no recipe
-   item, means both). When every use serves only Alliance it drops a
-   110 → 116 carry (Tough Condor Meat: Chef Breanna's quest and the
-   Redridge Goulash recipe, sold only by Kendor Kabonka); when every use is
-   Horde-only it drops a 116 → 110 one (Baked Salmon's two "The Horde
-   Needs" quests). Favor for Krazek, given by a Booty Bay goblin, serves
-   both. Food and gear with no quest or recipe use have no known demand
-   side and are not judged.
-8. **Check the deposit, and choose the listing length.** Deposit = the vendor
-   sell price × the destination's rate, and it is lost on every expiry and
-   every cancel. The listing length is the time until the user next checks
-   the auction house (2h, 8h or 24h), not the length with the smallest
-   deposit. The user can't relist every two hours. Score each item at that
-   length: break-even sell-through = deposit ÷ (deposit + net per unit), and
-   drop items above about 35%. At 24h on 116 the deposit is 3× the vendor
-   sell price. White Spider Meat (1.12s vendor, about 1.8s net) needs 65% of
-   its listings to sell. Items with a vendor sell price near zero pass at
-   any length: writs, essences, most new Forever foods, Sharpening Wheel,
-   Iron Oven and dyes. Let an unsold listing expire rather than cancel it:
-   the deposit is lost either way.
-
-   Long listings cost the user real money. From 2026-11-29 to 12-02 they
-   lost 17.35g in deposits against 30.7g net from the auction house, most of
-   it on 8h and 24h listings on 116 and on cancels to reprice:
-
-   | Item | Vendor sell | 24h deposit on 116 | Deposits lost | Sold |
-   |---|---|---|---|---|
-   | Advanced Target Dummy | 25s | 75s each | 7.0g | 5 of 36 posted (5.1g) |
-   | Solid Dynamite | 3.5s | 10.5s each | 2.1g | 40 of 120 |
-   | Explosive Sheep | 10s | 30s each | 1.5g | 22 of 48 |
-   | Frost Protection Potion | 3s | 9s each | 1.4g | 2 of 49 |
-
-   Unstable Trigger (30s for 24h, 2.5s for 2h) is the same case.
-9. **Re-check just before buying.** Prices move within the hour. Have the
-   user scan the source house, `/reload`, and read the scan
-   (`journalator auctionator prices --items …`). Drop anything whose buy
-   price has risen past the limit, or whose cheap listings are gone (Orange
-   Dye went from 5.5s back to 10s within an hour on 2026-11-29). `wow-trade
-   carry` and `recipes` do this when the source house's scan (table `PvP
-   Alliance` for 110, `PvP Neutral` for 116) is from today and was saved
-   after the collector's snapshot: the collector's listings under the
-   scan's cheapest unit count as gone, a pick whose scan price is over its
-   buy limit is dropped, and so is one the scan does not show. Scan days
-   carry no time, so the user should scan the source house just before
-   planning. The destination still comes from the collector, unless the
-   user scans there.
-
-The listing rules that go with it are in "Which listing sells first": match
-the floor on commodities, and undercut slightly on auctions.
+List at the floor: on a commodity, matching it puts you next in line
+([Which listing sells first](#which-listing-sells-first)).
 
 ## Queries
 
 These run in DuckDB after `-init packages/wow-ah/duckdb/wow-ah.sql`.
-
-### Cross-house gap, buy on 110 and sell on 116
-
-```sql
-WITH cur AS (
-  SELECT house, item_id, min(unit_price) AS lo, sum(quantity) AS units, count(*) AS n
-  FROM latest WHERE house IN (110, 116) AND unit_price > 0 GROUP BY ALL)
-SELECT i.name, b.lo AS buy, b.units AS buy_units, s.lo AS sell, s.n AS sell_listings,
-       round(s.lo * 0.85 - b.lo) AS net
-FROM cur b JOIN cur s ON s.item_id = b.item_id AND b.house = 110 AND s.house = 116
-JOIN items i ON i.item_id = b.item_id
-WHERE s.lo * 0.85 > b.lo AND s.n >= 3
-ORDER BY net DESC;
-```
-
-### Cross-house flips with real buys
-
-Steps 2–4 of the [Arbitrage method](#arbitrage-method) for every commodity,
-buying on 110 and selling on 116. Set `since` to the first hour after the
-last reset, or to the start of the window you trust. To go the other way,
-swap the houses and use a 0.95 cut. The sale price is `min116` (the lowest
-settled floor). `buys` is partly bought units, with `fills` events in
-`hours` different hours. `buy` is the average unit price of the cheapest
-20 units on 110. `dep2h` is the 2h deposit on 116 in copper.
-
-```sql
-SET VARIABLE since = TIMESTAMPTZ '2026-11-29 08:00:00+00';
-CREATE TEMP TABLE c AS SELECT house, snapshot_time, auction_id, item_id, unit_price, quantity
-  FROM listings WHERE kind = 'commodities' AND house IN (110, 116);
-CREATE TEMP TABLE snaps AS
-  SELECT house, snapshot_time, lead(snapshot_time) OVER (PARTITION BY house ORDER BY snapshot_time) AS nxt
-  FROM (SELECT DISTINCT house, snapshot_time FROM c);
--- real buys on 116: listings whose quantity went down between two snapshots
-CREATE TEMP TABLE buys AS
-  SELECT a.item_id, sum(a.quantity - b.quantity) AS buys, count(*) AS fills,
-         count(DISTINCT a.snapshot_time) AS hours
-  FROM c a JOIN snaps s ON s.house = a.house AND s.snapshot_time = a.snapshot_time AND s.nxt IS NOT NULL
-  JOIN c b ON b.house = a.house AND b.snapshot_time = s.nxt AND b.auction_id = a.auction_id
-  WHERE a.house = 116 AND b.quantity < a.quantity GROUP BY 1;
--- 116 floors since the market settled
-CREATE TEMP TABLE sell AS
-  SELECT item_id, min(lo) AS min116, max(lo) AS max116, arg_max(lo, snapshot_time) AS now116
-  FROM (SELECT item_id, snapshot_time, min(unit_price) AS lo FROM c
-        WHERE house = 116 AND snapshot_time >= getvariable('since') GROUP BY ALL)
-  GROUP BY 1;
--- buy cost on 110: walk the latest listings for 20 units
-CREATE TEMP TABLE buy AS
-  WITH l AS (SELECT item_id, unit_price, quantity,
-                    sum(quantity) OVER (PARTITION BY item_id ORDER BY unit_price ROWS UNBOUNDED PRECEDING) AS cum
-             FROM latest WHERE house = 110 AND kind = 'commodities')
-  SELECT item_id, sum(unit_price * least(quantity, greatest(0, 20 - (cum - quantity)))) / least(20, max(cum)) AS buy,
-         max(cum) AS avail
-  FROM l WHERE cum - quantity < 20 GROUP BY 1;
-SELECT i.name, item_id, round(b.buy) AS buy, s.min116, s.max116, s.now116,
-       round(s.min116 * 0.85 - b.buy) AS net, r.buys, r.fills, r.hours,
-       round(i.sell_price * 0.25) AS dep2h
-FROM sell s JOIN buy b USING (item_id) JOIN buys r USING (item_id) JOIN items i USING (item_id)
-WHERE s.max116 <= s.min116 * 1.35
-  AND s.min116 * 0.85 - b.buy >= 150
-  AND r.fills >= 3 AND r.hours >= 4
-ORDER BY (s.min116 * 0.85 - b.buy) * least(r.buys, 200) DESC;
-```
-
-`wow-trade carry` applies steps 5, 6 and 8 as well; who buys it (step 7)
-and the fresh scan (step 9) stay judgment.
 
 ### Hourly floor of chosen items
 
@@ -1109,38 +750,6 @@ JOIN s2 ON s2.house = a.house AND s2.kind = a.kind AND s2.snapshot_time = a.snap
 LEFT JOIN listings b ON b.house = a.house AND b.kind = a.kind AND b.snapshot_time = s2.nxt AND b.auction_id = a.auction_id
 WHERE a.house = 116 AND b.auction_id IS NULL AND a.time_left <> 'SHORT'
 GROUP BY ALL ORDER BY units_gone DESC;
-```
-
-### Which commodity listing sells first
-
-```sql
-CREATE TEMP TABLE c AS
-  SELECT house, snapshot_time, auction_id, item_id, unit_price, quantity
-  FROM listings WHERE kind = 'commodities';
-CREATE TEMP TABLE s AS
-  SELECT house, snapshot_time,
-         lead(snapshot_time) OVER (PARTITION BY house ORDER BY snapshot_time) AS nxt
-  FROM (SELECT DISTINCT house, snapshot_time FROM c);
-CREATE TEMP TABLE ev AS
-  SELECT a.house, a.snapshot_time, a.item_id, a.unit_price,
-         CASE WHEN b.auction_id IS NULL THEN 'gone'
-              WHEN b.quantity < a.quantity THEN 'partial' ELSE 'same' END AS fate,
-         count(*) OVER (PARTITION BY a.house, a.snapshot_time, a.item_id, a.unit_price) AS n_at_price,
-         rank() OVER (PARTITION BY a.house, a.snapshot_time, a.item_id, a.unit_price
-                      ORDER BY a.auction_id DESC) AS newest_rank
-  FROM c a
-  JOIN s ON s.house = a.house AND s.snapshot_time = a.snapshot_time AND s.nxt IS NOT NULL
-  LEFT JOIN c b ON b.house = a.house AND b.snapshot_time = s.nxt AND b.auction_id = a.auction_id;
--- price levels where exactly one listing was partly bought and the rest untouched
-WITH g AS (
-  SELECT house, snapshot_time, item_id, unit_price,
-         count(*) FILTER (fate = 'partial') AS np, count(*) FILTER (fate = 'same') AS ns,
-         max(newest_rank) FILTER (fate = 'partial') AS prank, max(n_at_price) AS n
-  FROM ev WHERE n_at_price >= 2 GROUP BY ALL)
-SELECT count(*) AS cases,
-       count(*) FILTER (prank = 1) AS partial_is_newest,
-       count(*) FILTER (prank = n) AS partial_is_oldest
-FROM g WHERE np = 1 AND ns = n - 1;
 ```
 
 ### Game data: who buys an item
