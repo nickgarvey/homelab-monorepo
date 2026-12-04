@@ -263,6 +263,26 @@ fire("BAG_UPDATE_DELAYED"); runTimers()
 check(find(AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Bankalt-Gur"].bags.items, "2589:", nil) ~= nil, "bound unknown")
 check(#messages == 1 and messages[1]:find("soulbound"), "said once: " .. tostring(messages[1]))
 
+-- A realm not known yet ("" early in loading) saves under "Name-"; once
+-- the realm is known that snapshot moves to "Name-Realm".
+UnitName = function() return "Early" end
+GetNormalizedRealmName = function() return "" end
+GetRealmName = function() return "" end
+dofile(path)
+fire("PLAYER_LOGIN")
+check(AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Early-"] and AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Early-"].gold.copper == 99,
+  "realm unknown")
+GetNormalizedRealmName = function() return "Gur" end
+fire("PLAYER_MONEY")
+check(AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Early-"] == nil and AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Early-Gur"]
+  and AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Early-Gur"].gold.copper == 99, "realm known later")
+GetNormalizedRealmName = function() return nil end
+GetRealmName = function() return "Gur Realm" end
+UnitName = function() return "Late" end
+dofile(path)
+fire("PLAYER_LOGIN")
+check(AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Late-GurRealm"], "GetRealmName fallback")
+
 if failures > 0 then
   print(failures .. " failed")
   os.exit(1)

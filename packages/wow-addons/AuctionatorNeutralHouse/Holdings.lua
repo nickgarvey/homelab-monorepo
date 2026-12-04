@@ -126,18 +126,40 @@ local function Store()
   return store
 end
 
+-- The realm, or nil while the client doesn't know it yet: early in loading
+-- GetNormalizedRealmName returns "" rather than nil.
+local function Realm()
+  local realm = GetNormalizedRealmName and GetNormalizedRealmName()
+  if realm == nil or realm == "" then
+    realm = GetRealmName and (GetRealmName() or ""):gsub("[%s%-]", "")
+  end
+  if realm == nil or realm == "" then
+    return nil
+  end
+  return realm
+end
+
 local characterKey
 local function Character()
-  if characterKey == nil then
-    local realm = (GetNormalizedRealmName and GetNormalizedRealmName())
-      or (GetRealmName and GetRealmName() or "?"):gsub("[%s%-]", "")
-    characterKey = (UnitName("player") or "?") .. "-" .. realm
-  end
   local store = Store()
-  local c = store[characterKey]
+  if characterKey == nil then
+    local name = UnitName("player") or "?"
+    local realm = Realm()
+    if realm then
+      characterKey = name .. "-" .. realm
+      -- A snapshot saved before the realm was known sits under "Name-".
+      local early = store[name .. "-"]
+      if type(early) == "table" and store[characterKey] == nil then
+        store[characterKey] = early
+      end
+      store[name .. "-"] = nil
+    end
+  end
+  local key = characterKey or ((UnitName("player") or "?") .. "-")
+  local c = store[key]
   if type(c) ~= "table" then
     c = {}
-    store[characterKey] = c
+    store[key] = c
   end
   c.faction = UnitFactionGroup("player")
   return c
