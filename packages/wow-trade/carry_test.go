@@ -1,0 +1,215 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestWalkLadder(t *testing.T) {
+	l := []Level{{100, 5}, {120, 10}, {200, 50}}
+	cases := []struct {
+		max             int
+		maxUnit, budget int64
+		qty             int
+		cost, limit     int64
+	}{
+		{8, 1000, 0, 8, 5*100 + 3*120, 120},
+		{100, 150, 0, 15, 500 + 1200, 120}, // stops at the unit limit
+		{100, 1000, 1000, 9, 500 + 4*120, 120},
+		{3, 50, 0, 0, 0, 0},
+	}
+	for _, c := range cases {
+		q, cost, lim := walkLadder(l, c.max, c.maxUnit, c.budget)
+		if q != c.qty || cost != c.cost || lim != c.limit {
+			t.Errorf("walkLadder(%d, %d, %d) = %d, %d, %d; want %d, %d, %d", c.max, c.maxUnit, c.budget, q, cost, lim, c.qty, c.cost, c.limit)
+		}
+	}
+}
+
+func TestBreakEvenAndDeposit(t *testing.T) {
+	if got := breakEven(100, 300); got != 0.25 {
+		t.Errorf("breakEven = %v", got)
+	}
+	if breakEven(0, 10) != 0 || breakEven(5, 0) != 1 {
+		t.Error("breakEven edges")
+	}
+	// White Spider Meat: 1.12s vendor sell, 24h on Blackwater = 3x.
+	if d := depositFor(112, HouseBlackwater, 24); d != 336 {
+		t.Errorf("deposit = %d", d)
+	}
+	if d := depositFor(0, HouseBlackwater, 8); d != 1 {
+		t.Errorf("minimum deposit = %d", d)
+	}
+	if d := depositFor(1000, HouseAlliance, 8); d != 200 {
+		t.Errorf("faction 8h deposit = %d", d)
+	}
+}
+
+func TestSizing(t *testing.T) {
+	// 386 buys in the window's hours over 40 hourly pairs of an 8h window = 5 days.
+	bpi, days := perInterval(386, 40, 8)
+	if days != 5 || bpi != 77.2 {
+		t.Fatalf("perInterval = %v, %v", bpi, days)
+	}
+	// Briny Seafood Stew on 2026-12-03: ~18 of the cap already listed.
+	capN, size := sizeCap(bpi, 18)
+	if capN != 23 || size != 5 {
+		t.Errorf("sizeCap = %d, %d", capN, size)
+	}
+	if h := listingHours(time.Date(2026, 12, 4, 22, 30, 0, 0, time.UTC), 8); len(h) != 8 || h[0] != 22 || h[2] != 0 || h[7] != 5 {
+		t.Errorf("listingHours wraps: %v", h)
+	}
+	if h := listingHours(time.Now(), 24); len(h) != 24 {
+		t.Errorf("24h window: %v", h)
+	}
+}
+
+func TestVendorRule(t *testing.T) {
+	heming := Vendor{NPC: "Old Man Heming", Subname: "Fisherman", Spawns: []Spawn{{1434, 274, 772}}}
+	if why, _ := vendorVerdict([]Vendor{heming}, HouseBlackwater); !strings.Contains(why, "Booty Bay") {
+		t.Errorf("Booty Bay vendor: %q", why)
+	}
+	reagent := Vendor{NPC: "Kyra Boucher", Subname: "Reagent Vendor", Spawns: []Spawn{{1429, 500, 500}}}
+	if why, _ := vendorVerdict([]Vendor{reagent}, HouseAlliance); !strings.Contains(why, "reagent") {
+		t.Errorf("reagent vendor: %q", why)
+	}
+	graphed := Vendor{NPC: "Mister Graphed, Agent of the Black Market", Subname: "Reagents", Spawns: []Spawn{{1434, 280, 760}}}
+	if why, else_ := vendorVerdict([]Vendor{graphed}, HouseBlackwater); why != "" || len(else_) != 0 {
+		t.Errorf("Mister Graphed counted: %q %v", why, else_)
+	}
+	faire := Vendor{NPC: "Lhara", Subname: "Darkmoon Faire Exotic Goods", Spawns: []Spawn{{1429, 400, 800}}}
+	why, elsewhere := vendorVerdict([]Vendor{faire}, HouseBlackwater)
+	if why != "" || len(elsewhere) != 1 {
+		t.Errorf("vendor elsewhere: %q %v", why, elsewhere)
+	}
+	// A Booty Bay vendor does not cap the Alliance house.
+	if why, _ := vendorVerdict([]Vendor{{NPC: "Sly Garrett", Subname: "Shady Goods", Spawns: []Spawn{{1434, 284, 768}}}}, HouseAlliance); why != "" {
+		t.Errorf("Booty Bay vendor dropped a 116→110 carry: %q", why)
+	}
+}
+
+func TestPriorFloor(t *testing.T) {
+	days := []DayFloor{{"2026-11-29", 3390}, {"2026-11-30", 2278}, {"2026-12-01", 1949}, {"2026-12-02", 3027}, {"2026-12-03", 2545}}
+	p, n := priorFloor(days, time.Date(2026, 12, 3, 5, 0, 0, 0, time.UTC))
+	if n != 4 || p != (2278+3027)/2 {
+		t.Errorf("priorFloor = %d, %d", p, n)
+	}
+	if _, n := priorFloor(days[:1], time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)); n != 0 {
+		t.Error("no earlier days")
+	}
+}
+
+// row builds a carry row from tonight's (2026-12-03 evening) shapes: a
+// steady floor with real buys in the listing window, cheap on 110.
+func row(id int, name string, floor, src int64, vendorSell int64) CarryRow {
+	return CarryRow{
+		ItemID: id, Name: name, VendorSell: vendorSell,
+		SettledMin: floor, SettledMax: floor * 11 / 10, NowFloor: floor, SettledHours: 24,
+		Buys: 1500, Fills: 66, FillHours: 66, WindowBuys: 386, WindowFills: 19, Pairs: 116, WindowPairs: 40,
+		Days:      []DayFloor{{"2026-11-30", floor}, {"2026-12-01", floor}, {"2026-12-02", floor}, {"2026-12-03", floor}},
+		SrcLadder: []Level{{src, 30}, {src + 50, 100}},
+		DstLadder: []Level{{floor, 40}},
+	}
+}
+
+var params = CarryParams{Src: HouseAlliance, Dst: HouseBlackwater, IntervalH: 8,
+	SettleStart: time.Date(2026, 12, 3, 5, 0, 0, 0, time.UTC), Hours: listingHours(time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC), 8)}
+
+func TestEvalCarryTonight(t *testing.T) {
+	// Goblin Rocket Fuel: 386 window buys over 5 days → cap 23.
+	p, d := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 0)
+	if d != nil {
+		t.Fatalf("GRF dropped: %s", d.Reason)
+	}
+	if p.Qty != 23 || p.ListPrice != 2399 || p.BuyLimit != 1400 || p.NetUnit != 2039-1400 {
+		t.Errorf("GRF pick: %+v", p)
+	}
+	if p.Tier != "conservative" {
+		t.Errorf("GRF tier %s", p.Tier)
+	}
+
+	// The same with 24 already listed: nothing more to buy.
+	if _, d := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 24); d == nil || !strings.Contains(d.Reason, "already listed") {
+		t.Errorf("listed units not taken off the cap: %+v", d)
+	}
+
+	// Aquadynamic Fish Attractor: Old Man Heming sells it in Booty Bay.
+	r := row(6533, "Aquadynamic Fish Attractor", 2000, 500, 0)
+	r.Vendors = []Vendor{{NPC: "Old Man Heming", Subname: "Fisherman", Spawns: []Spawn{{1434, 274, 772}}}}
+	if _, d := evalCarry(r, params, nil, 0); d == nil || !strings.Contains(d.Reason, "Booty Bay") {
+		t.Errorf("vendor rule: %+v", d)
+	}
+
+	// Camp Chair: pays only at a price that jumped in the last day.
+	r = row(279979, "Camp Chair", 1200, 700, 0)
+	r.Days = []DayFloor{{"2026-11-30", 500}, {"2026-12-01", 520}, {"2026-12-02", 511}, {"2026-12-03", 1200}}
+	if _, d := evalCarry(r, params, nil, 0); d == nil || !strings.Contains(d.Reason, "jumped") {
+		t.Errorf("jump rule: %+v", d)
+	}
+	// A jumped item that still pays is listed at the earlier floor.
+	r.SrcLadder = []Level{{200, 50}}
+	if p, d := evalCarry(r, params, nil, 0); d != nil || p.ListPrice != 511 || p.Tier == "conservative" {
+		t.Errorf("jumped but paying: %+v %+v", p, d)
+	}
+
+	// Swiftstrike Steak: the user sold 18 of 61.
+	own := &OwnStats{Sold: map[int]int{HouseBlackwater: 18}, Failed: map[int]int{0: 43}, Listed: map[int]int{}}
+	if _, d := evalCarry(row(250072, "Swiftstrike Steak", 2000, 800, 10), params, own, 0); d == nil || !strings.Contains(d.Reason, "18 of 61") {
+		t.Errorf("own sell-through: %+v", d)
+	}
+
+	// A big deposit against a thin margin: break-even too high.
+	if _, d := evalCarry(row(10560, "Unstable Trigger", 3000, 2000, 1000), params, nil, 0); d == nil || !strings.Contains(d.Reason, "break-even") {
+		t.Errorf("break-even rule: %+v", d)
+	}
+
+	// A floor that doubled within the settle window.
+	r = row(12359, "Thorium Bar", 1843, 900, 0)
+	r.SettledMax = 4444
+	if _, d := evalCarry(r, params, nil, 0); d == nil || !strings.Contains(d.Reason, "unsettled") {
+		t.Errorf("unsettled floor: %+v", d)
+	}
+
+	// Thin demand goes to the high-risk table only.
+	r = row(13893, "Large Raw Mightfish", 3000, 1420, 15)
+	r.Fills, r.FillHours = 2, 2
+	if p, d := evalCarry(r, params, nil, 0); d != nil || p.Tier != "high" {
+		t.Errorf("thin demand: %+v %+v", p, d)
+	}
+}
+
+func TestPlanTier(t *testing.T) {
+	a, _ := evalCarry(row(1, "A", 2399, 1400, 0), params, nil, 0) // conservative
+	b := row(2, "B", 5000, 1000, 0)
+	b.Fills, b.FillHours = 2, 2
+	bp, _ := evalCarry(b, params, nil, 0) // high
+	picks := []*Pick{a, bp}
+
+	high := planTier(picks, "high", 0)
+	if len(high.Rows) != 2 || high.Rows[0].ItemID != 2 {
+		t.Errorf("high: %+v", high.Rows)
+	}
+	cons := planTier(picks, "conservative", 0)
+	if len(cons.Rows) != 1 || cons.Rows[0].ItemID != 1 {
+		t.Errorf("conservative: %+v", cons.Rows)
+	}
+	// A 10g budget: conservative holds each item to 25% of it.
+	cons = planTier(picks, "conservative", 100000)
+	if len(cons.Rows) != 1 || cons.Investment > 25000 || cons.Rows[0].Qty != 17 {
+		t.Errorf("conservative within budget: %+v, investment %d", cons.Rows, cons.Investment)
+	}
+	// A tiny budget fits nothing whole but still buys what it can.
+	high = planTier(picks, "high", 5000)
+	if high.Investment > 5000 || len(high.Rows) == 0 {
+		t.Errorf("high within budget: %+v", high)
+	}
+}
+
+func TestMoney(t *testing.T) {
+	for c, want := range map[int64]string{0: "0c", 7: "7c", 1405: "14s 5c", 14400: "1g 44s", -250: "-2s 50c"} {
+		if got := money(c); got != want {
+			t.Errorf("money(%d) = %q, want %q", c, got, want)
+		}
+	}
+}

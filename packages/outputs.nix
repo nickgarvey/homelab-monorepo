@@ -35,6 +35,11 @@ let
   homelab-secrets = import ./homelab-secrets/outputs.nix { inherit nixpkgs system; };
   journalator = import ./journalator/outputs.nix { inherit nixpkgs system; };
   wow-addons = import ./wow-addons/outputs.nix { inherit nixpkgs system; };
+  wow-trade = import ./wow-trade/outputs.nix {
+    inherit nixpkgs system;
+    journalator = journalator.package;
+    wow-addons = wow-addons.package;
+  };
 
   # The deploy binary, built from ./deploy. buildGoModule runs `go test`
   # as part of the build, so this derivation is also the test check.
@@ -171,6 +176,7 @@ in
     homelab-secrets = homelab-secrets.package;
     journalator = journalator.package;
     wow-addons = wow-addons.package;
+    wow-trade = wow-trade.package;
   };
 
   checks.${system} = {
@@ -189,6 +195,7 @@ in
     homelab-secrets-tests = homelab-secrets.package;
     journalator-tests = journalator.package;
     wow-addons-tests = wow-addons.tests;
+    wow-trade-tests = wow-trade.package;
     openshell-images-test = openshell.images-test;
   };
 }

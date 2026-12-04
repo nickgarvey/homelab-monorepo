@@ -1,0 +1,126 @@
+// Tunable thresholds and fixed facts of the trading system, in one place.
+// Money is copper (1g = 100s = 10000c); shares are fractions of 1.
+package main
+
+import "time"
+
+// The bank alt holds the bankroll (epic nix-g01HJ): its gold, bags, bank, mail
+// and auctions. Matched against holdings and Journalator character names
+// ignoring case, spaces and dashes.
+const BankAlt = "Bankalt Gur"
+
+// Allocation (used by later commands; kept here so every threshold is in one file).
+const (
+	CashBuffer      = 0.10 // free gold kept back from every plan
+	ExperimentSlice = 0.15 // share for unproven methods
+	MethodCap       = 0.50 // largest share one proven method may hold
+)
+
+// Houses.
+const (
+	HouseAlliance   = 110
+	HouseBlackwater = 116
+)
+
+// Cut on a sale, by house.
+func cut(house int) float64 {
+	if house == HouseBlackwater {
+		return 0.15
+	}
+	return 0.05
+}
+
+// Deposit as a share of the vendor sell price, by house and listing length
+// (docs/wow-forever-auction-house.md, "Fees").
+func depositRate(house int, intervalH int) float64 {
+	bw := house == HouseBlackwater
+	switch intervalH {
+	case 2:
+		if bw {
+			return 0.25
+		}
+		return 0.05
+	case 8:
+		if bw {
+			return 1.00
+		}
+		return 0.20
+	default: // 24
+		if bw {
+			return 3.00
+		}
+		return 0.60
+	}
+}
+
+// Freshness gate (`wow-trade fresh`).
+const (
+	FreshHoldings  = 30 * time.Minute // gold, bags and mail of the bank alt
+	FreshCollector = 2 * time.Hour    // newest collector snapshot per house
+	FreshScan      = 30 * time.Minute // Auctionator scan before a buy (--buy)
+	// Journalator.lua may be saved a little before the holdings are read.
+	FreshSaveSlack = 2 * time.Minute
+)
+
+// Carry screen (`wow-trade carry`): the doc's "Arbitrage method".
+const (
+	SettleWindow   = 24 * time.Hour     // floors since the market settled
+	Lookback       = 7 * 24 * time.Hour // demand, daily floors, own history
+	MaxFloorSpread = 1.35               // settled max floor ÷ min floor
+	JumpRatio      = 1.35               // settled floor ÷ earlier daily floors that counts as a jump
+	MinNetUnit     = 150                // net per unit after the cut, copper
+	MinROI         = 0.10               // total net ÷ cost: below this the gold is better left free
+	MaxBreakEven   = 0.35               // deposit ÷ (deposit + net)
+	DemandShare    = 0.30               // buy at most this share of real buys over the listing interval
+	MinFills       = 3                  // partial fills on the destination over the lookback
+	MinFillHours   = 4                  // ...in at least this many hours
+	OwnMinUnits    = 10                 // own sold+expired units before own sell-through counts
+	OwnPoor        = 0.35               // own sell-through below this drops the item
+	MaxPSell       = 0.95               // market-estimated chance a unit sells in the interval
+	PostMaxAge     = 24 * time.Hour     // a post older than this has ended
+)
+
+// Tiers: what each table asks of a pick, beyond the hard rules above.
+const (
+	// High risk accepts thin evidence and a floor that moved.
+	HighMinFills     = 2
+	HighMinFillHours = 2
+	HighMaxSpread    = 2.0
+
+	// Conservative: strong evidence only.
+	ConsMinFillHours      = 12
+	ConsWindowFillsPerDay = 1.0  // partial fills in the listing window's hours, per day of data
+	ConsMaxSpread         = 1.15 // settled floor nearly flat
+	ConsMaxBreakEven      = 0.10
+	ConsMaxUnitBuy        = 10000 // 1g: cheap units
+	ConsMaxShare          = 0.25  // of the budget per item, to spread the risk
+	BalMaxShare           = 0.40
+)
+
+// Towns whose vendors cap a destination's prices. Coordinates are forever-db
+// spawn positions (spz: tenths of a percent of the zone map).
+type townBox struct {
+	Name           string
+	Map            int
+	X0, X1, Y0, Y1 float64
+}
+
+var destinationTowns = map[int][]townBox{
+	HouseBlackwater: {
+		{"Booty Bay", 1434, 250, 320, 700, 820},
+		{"Gadgetzan", 1446, 480, 560, 220, 330},
+		{"Everlook", 1452, 590, 640, 340, 410},
+	},
+	HouseAlliance: {
+		{"Stormwind", 1453, 0, 1000, 0, 1000},
+		{"Ironforge", 1455, 0, 1000, 0, 1000},
+		{"Darnassus", 1457, 0, 1000, 0, 1000},
+	},
+}
+
+// Vendor kinds found in every town: an item they sell is vendor-priced
+// everywhere. Matched as substrings of the NPC's subname, lowercase.
+var genericVendorKinds = []string{"reagent", "fish", "tackle", "bait", "trade supplies", "trade goods"}
+
+// Vendors that don't count: unreachable or leftover data.
+var ignoredVendorPrefixes = []string{"Mister Graphed", "[UNUSED]"}

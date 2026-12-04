@@ -1,0 +1,35 @@
+# wow-trade: the routine work of the WoW Forever trading system (sync, the
+# freshness gate, the commodity carry screen), for the wow-trading skill.
+# Runs duckdb on embedded SQL and reads journalator and wow-addons output, so
+# those and the aws CLI are on its PATH. Imported by packages/outputs.nix.
+{ nixpkgs, system, journalator, wow-addons }:
+let
+  pkgs = import nixpkgs { inherit system; };
+  inherit (pkgs) lib;
+in
+{
+  # buildGoModule runs `go test` here; with duckdb present the SQL test runs
+  # carry.sql against small Parquet fixtures.
+  package = pkgs.buildGoModule {
+    pname = "wow-trade";
+    version = "0.1.0";
+    src = lib.fileset.toSource {
+      root = ./.;
+      fileset = lib.fileset.unions [
+        ./go.mod
+        ./sql
+        (lib.fileset.fileFilter (f: f.hasExt "go") ./.)
+      ];
+    };
+    vendorHash = null; # no external deps
+    env.CGO_ENABLED = "0";
+    ldflags = [ "-s" "-w" ];
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    nativeCheckInputs = [ pkgs.duckdb ];
+    env.WOW_TRADE_NEED_DUCKDB = "1"; # the SQL test must run, not skip
+    postFixup = ''
+      wrapProgram $out/bin/wow-trade --prefix PATH : ${lib.makeBinPath [ pkgs.duckdb pkgs.awscli2 journalator wow-addons ]}
+    '';
+    meta.mainProgram = "wow-trade";
+  };
+}

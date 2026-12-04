@@ -1,0 +1,515 @@
+// The commodity carry screen: buy on one house, sell on the other (the doc's
+// "Arbitrage method", steps 2-8, and the wow-trading skill's checks).
+package main
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Level is one price on a house's latest listings and the units at it.
+type Level struct {
+	Price int64 `json:"price"`
+	Qty   int64 `json:"qty"`
+}
+
+type Spawn struct {
+	Map int     `json:"map"`
+	X   float64 `json:"x"`
+	Y   float64 `json:"y"`
+}
+
+type Vendor struct {
+	NPC     string  `json:"npc"`
+	Subname string  `json:"subname"`
+	Spawns  []Spawn `json:"spawns"`
+}
+
+type DayFloor struct {
+	Day   string `json:"day"`
+	Floor int64  `json:"floor"`
+}
+
+// CarryRow is one row of sql/carry.sql.
+type CarryRow struct {
+	ItemID       int        `json:"item_id"`
+	Name         string     `json:"name"`
+	VendorSell   int64      `json:"vendor_sell"`
+	ItemClass    string     `json:"item_class"`
+	ItemSubclass string     `json:"item_subclass"`
+	SettledMin   int64      `json:"settled_min"`
+	SettledMax   int64      `json:"settled_max"`
+	NowFloor     int64      `json:"now_floor"`
+	SettledHours int        `json:"settled_hours"`
+	Buys         int64      `json:"buys"`
+	Fills        int        `json:"fills"`
+	FillHours    int        `json:"fill_hours"`
+	WindowBuys   int64      `json:"window_buys"`
+	WindowFills  int        `json:"window_fills"`
+	Pairs        int        `json:"pairs"`
+	WindowPairs  int        `json:"window_pairs"`
+	Days         []DayFloor `json:"days"`
+	SrcLadder    []Level    `json:"src_ladder"`
+	DstLadder    []Level    `json:"dst_ladder"`
+	Vendors      []Vendor   `json:"vendors"`
+	SrcSnapshot  string     `json:"src_snapshot"`
+	DstSnapshot  string     `json:"dst_snapshot"`
+	DstFirst     string     `json:"dst_first"`
+}
+
+// Evidence is what a pick rests on; every method fills what applies.
+type Evidence struct {
+	BuysPerInterval float64  `json:"buys_per_interval"` // real buys on the destination in the listing window's hours, per interval
+	Buys            int64    `json:"buys"`              // real buys over the lookback
+	Fills           int      `json:"fills"`
+	FillHours       int      `json:"fill_hours"`
+	WindowFills     int      `json:"window_fills"`
+	Days            float64  `json:"days"` // days of data behind buys_per_interval
+	FloorMin        int64    `json:"floor_min"`
+	FloorMax        int64    `json:"floor_max"`
+	FloorNow        int64    `json:"floor_now"`
+	FloorHours      int      `json:"floor_hours"` // hours of the settle window with a listing
+	PriorFloor      int64    `json:"prior_floor"` // median daily floor before the settle window
+	Ahead           int64    `json:"ahead"`       // units on the destination priced below the list price
+	SrcAvail        int64    `json:"src_avail"`   // units on the source at or under the buy limit
+	OwnSold         int      `json:"own_sold"`
+	OwnResolved     int      `json:"own_resolved"`
+	OwnSellThrough  *float64 `json:"own_sell_through"`
+	Cap             int      `json:"cap"`    // 30% of buys per interval, before what is listed
+	Listed          int      `json:"listed"` // the user's units already listed on the destination
+	Vendors         []string `json:"vendors,omitempty"`
+}
+
+// Pick is one recommended trade. The shape is shared by every method
+// (carry, recipes, gear): later commands allocate and plan from it.
+type Pick struct {
+	Method       string   `json:"method"`
+	ItemID       int      `json:"item_id"`
+	Key          string   `json:"key"`
+	Name         string   `json:"name"`
+	BuyHouse     int      `json:"buy_house"`
+	SellHouse    int      `json:"sell_house"`
+	BuyLimit     int64    `json:"buy_limit"` // highest unit price to pay
+	Qty          int      `json:"qty"`
+	Cost         int64    `json:"cost"`       // walking the source's listings for qty
+	ListPrice    int64    `json:"list_price"` // per unit on the destination
+	NetUnit      int64    `json:"net_unit"`   // list × (1 − cut) − average buy
+	TotalNet     int64    `json:"total_net"`
+	ROI          float64  `json:"roi"`
+	DepositUnit  int64    `json:"deposit_unit"`  // at the listing interval
+	BreakEven    float64  `json:"break_even"`    // deposit ÷ (deposit + net)
+	PSell        float64  `json:"p_sell"`        // chance a unit sells within one listing
+	PSellSource  string   `json:"p_sell_source"` // own (the user's history) or market (real buys vs the queue)
+	ExpectedUnit int64    `json:"expected_unit"` // p × net − (1 − p) × deposit, per unit per listing
+	Tier         string   `json:"tier"`          // conservative, balanced or high: the safest table it fits
+	Flags        []string `json:"flags"`
+	Evidence     Evidence `json:"evidence"`
+
+	ladder []Level // the source's listings, for re-sizing within a budget
+	cut    float64
+}
+
+// Dropped is a candidate a rule removed, and which rule.
+type Dropped struct {
+	ItemID     int    `json:"item_id"`
+	Name       string `json:"name"`
+	Reason     string `json:"reason"`
+	WindowBuys int64  `json:"window_buys"`
+}
+
+// CarryParams are the run's settings.
+type CarryParams struct {
+	Src, Dst    int
+	IntervalH   int
+	SettleStart time.Time // start of the settle window (latest snapshot − SettleWindow)
+	Hours       []int     // UTC hours of the listing window
+}
+
+// tierRank orders tiers from riskiest to safest.
+var tierRank = map[string]int{"high": 0, "balanced": 1, "conservative": 2}
+
+// listingHours are the UTC hours a listing posted at now is up, for an
+// interval of h hours.
+func listingHours(now time.Time, h int) []int {
+	if h >= 24 {
+		h = 24
+	}
+	out := make([]int, 0, h)
+	start := now.UTC().Hour()
+	for i := 0; i < h; i++ {
+		out = append(out, (start+i)%24)
+	}
+	return out
+}
+
+// vendorVerdict applies the vendor rule. A vendor in one of the destination's
+// towns, or a generic reagent or fishing vendor anywhere, caps the price: drop.
+// Other vendors are returned for the evidence.
+func vendorVerdict(vendors []Vendor, dst int) (drop string, elsewhere []string) {
+	for _, v := range vendors {
+		if ignoredVendor(v.NPC) {
+			continue
+		}
+		for _, s := range v.Spawns {
+			for _, t := range destinationTowns[dst] {
+				if s.Map == t.Map && s.X >= t.X0 && s.X <= t.X1 && s.Y >= t.Y0 && s.Y <= t.Y1 {
+					return fmt.Sprintf("sold by a vendor in %s (%s)", t.Name, v.NPC), nil
+				}
+			}
+		}
+		sub := strings.ToLower(v.Subname)
+		for _, k := range genericVendorKinds {
+			if strings.Contains(sub, k) {
+				return fmt.Sprintf("sold by %s vendors (%s, %s)", k, v.NPC, v.Subname), nil
+			}
+		}
+	}
+	for _, v := range vendors {
+		if ignoredVendor(v.NPC) {
+			continue
+		}
+		label := v.NPC
+		if v.Subname != "" {
+			label += " (" + v.Subname + ")"
+		}
+		elsewhere = append(elsewhere, label)
+	}
+	return "", elsewhere
+}
+
+func ignoredVendor(npc string) bool {
+	if npc == "" {
+		return true
+	}
+	for _, p := range ignoredVendorPrefixes {
+		if strings.HasPrefix(npc, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// priorFloor is the median daily floor over the days before the settle
+// window, and how many days it rests on.
+func priorFloor(days []DayFloor, settleStart time.Time) (int64, int) {
+	cut := settleStart.UTC().Format("2006-01-02")
+	var fs []int64
+	for _, d := range days {
+		if d.Day < cut {
+			fs = append(fs, d.Floor)
+		}
+	}
+	if len(fs) == 0 {
+		return 0, 0
+	}
+	sort.Slice(fs, func(i, j int) bool { return fs[i] < fs[j] })
+	n := len(fs)
+	if n%2 == 1 {
+		return fs[n/2], n
+	}
+	return (fs[n/2-1] + fs[n/2]) / 2, n
+}
+
+// walkLadder buys up to maxQty units cheapest first, paying at most maxUnit
+// each and spending at most budget in all (0: no limit). It returns the
+// units, their cost and the highest unit price paid.
+func walkLadder(ladder []Level, maxQty int, maxUnit, budget int64) (qty int, cost, limit int64) {
+	for _, l := range ladder {
+		if qty >= maxQty || l.Price > maxUnit {
+			break
+		}
+		take := min(int64(maxQty-qty), l.Qty)
+		if budget > 0 {
+			take = min(take, (budget-cost)/l.Price)
+		}
+		if take <= 0 {
+			break
+		}
+		qty += int(take)
+		cost += take * l.Price
+		limit = l.Price
+	}
+	return qty, cost, limit
+}
+
+// breakEven is the share of listings that must sell to cover the deposits
+// lost on the rest.
+func breakEven(deposit, net int64) float64 {
+	if deposit <= 0 {
+		return 0
+	}
+	if net <= 0 {
+		return 1
+	}
+	return float64(deposit) / float64(deposit+net)
+}
+
+// depositFor is the deposit per unit on a house at a listing length; the
+// game charges at least 1c.
+func depositFor(vendorSell int64, house, intervalH int) int64 {
+	d := int64(math.Round(float64(vendorSell) * depositRate(house, intervalH)))
+	return max(d, 1)
+}
+
+// perInterval converts real buys in the window's hours to buys per listing
+// interval: windowPairs snapshot pairs started in those hours, so
+// windowPairs ÷ len(hours) is the days observed.
+func perInterval(windowBuys int64, windowPairs, hours int) (float64, float64) {
+	if windowPairs == 0 || hours == 0 {
+		return 0, 0
+	}
+	days := float64(windowPairs) / float64(hours)
+	return float64(windowBuys) / days, days
+}
+
+// sizeCap is the user's rule: at most DemandShare of the real buys over the
+// listing interval, minus what is already listed there.
+func sizeCap(buysPerInterval float64, listed int) (cap int, size int) {
+	cap = int(math.Floor(DemandShare * buysPerInterval))
+	return cap, cap - listed
+}
+
+// pSellMarket estimates the chance a unit sells within one listing: the
+// interval's buys against the units ahead of ours plus ours.
+func pSellMarket(buysPerInterval float64, ahead int64, qty int) float64 {
+	if qty <= 0 {
+		return 0
+	}
+	p := buysPerInterval / float64(ahead+int64(qty))
+	return math.Min(p, MaxPSell)
+}
+
+// evalCarry applies the rules to one row. own may be nil.
+func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick, *Dropped) {
+	drop := func(reason string) (*Pick, *Dropped) {
+		return nil, &Dropped{ItemID: r.ItemID, Name: r.Name, Reason: reason, WindowBuys: r.WindowBuys}
+	}
+	c := cut(p.Dst)
+	flags := []string{}
+
+	if why, _ := vendorVerdict(r.Vendors, p.Dst); why != "" {
+		return drop(why)
+	}
+	_, elsewhere := vendorVerdict(r.Vendors, p.Dst)
+	if len(elsewhere) > 0 {
+		flags = append(flags, "vendor elsewhere")
+	}
+	if len(r.SrcLadder) == 0 || r.SettledMin <= 0 {
+		return drop("no listings")
+	}
+	spread := float64(r.SettledMax) / float64(r.SettledMin)
+	if spread > HighMaxSpread {
+		return drop(fmt.Sprintf("floor unsettled: %s to %s in the last %s", money(r.SettledMin), money(r.SettledMax), dur(SettleWindow)))
+	}
+	if spread > MaxFloorSpread {
+		flags = append(flags, "floor moved")
+	}
+
+	list := r.SettledMin
+	prior, priorDays := priorFloor(r.Days, p.SettleStart)
+	jumped := false
+	if priorDays > 0 && float64(list) > float64(prior)*JumpRatio {
+		jumped = true
+		list = prior
+		flags = append(flags, "jumped: listed at the earlier daily floor")
+	}
+	if priorDays == 0 {
+		flags = append(flags, "no history before the settle window")
+	}
+	maxUnit := int64(math.Floor(float64(list)*(1-c))) - MinNetUnit
+	if r.SrcLadder[0].Price > maxUnit {
+		if jumped {
+			return drop(fmt.Sprintf("pays only at the jumped price (%s now, %s before)", money(r.SettledMin), money(prior)))
+		}
+		return drop("net under the minimum")
+	}
+
+	dep := depositFor(r.VendorSell, p.Dst, p.IntervalH)
+	if be := breakEven(dep, int64(float64(list)*(1-c))-r.SrcLadder[0].Price); be > MaxBreakEven {
+		return drop(fmt.Sprintf("break-even %.0f%% at %dh (deposit %s)", be*100, p.IntervalH, money(dep)))
+	}
+
+	st, resolved := own.SellThrough(p.Dst)
+	var stPtr *float64
+	if resolved > 0 {
+		stPtr = &st
+	}
+	if resolved >= OwnMinUnits && st < OwnPoor {
+		return drop(fmt.Sprintf("own sell-through %d of %d units", int(math.Round(st*float64(resolved))), resolved))
+	}
+
+	if r.Fills < HighMinFills || r.FillHours < HighMinFillHours {
+		return drop(fmt.Sprintf("too few real buys (%d fills in %d hours)", r.Fills, r.FillHours))
+	}
+	if r.Fills < MinFills || r.FillHours < MinFillHours {
+		flags = append(flags, "thin demand")
+	}
+
+	bpi, days := perInterval(r.WindowBuys, r.WindowPairs, len(p.Hours))
+	listed := max(own.ListedAt(p.Dst), heldListed)
+	capN, size := sizeCap(bpi, listed)
+	if size < 1 {
+		if listed > 0 {
+			return drop(fmt.Sprintf("cap %d already listed (%d)", capN, listed))
+		}
+		return drop(fmt.Sprintf("too few buys in the listing window (%.1f per %dh)", bpi, p.IntervalH))
+	}
+	qty, cost, limit := walkLadder(r.SrcLadder, size, maxUnit, 0)
+	if qty == 0 {
+		return drop("nothing on the source under the buy limit")
+	}
+	net := int64(float64(list)*(1-c)) - cost/int64(qty)
+	be := breakEven(dep, net)
+	if roi := float64(net*int64(qty)) / float64(cost); roi < MinROI {
+		return drop(fmt.Sprintf("ROI %.0f%% under %.0f%%", roi*100, MinROI*100))
+	}
+
+	var ahead, avail int64
+	for _, l := range r.DstLadder {
+		if l.Price < list {
+			ahead += l.Qty
+		}
+	}
+	for _, l := range r.SrcLadder {
+		if l.Price <= maxUnit {
+			avail += l.Qty
+		}
+	}
+
+	pick := &Pick{
+		Method: "carry", ItemID: r.ItemID, Key: strconv.Itoa(r.ItemID), Name: r.Name,
+		BuyHouse: p.Src, SellHouse: p.Dst, BuyLimit: limit, Qty: qty, Cost: cost,
+		ListPrice: list, NetUnit: net, TotalNet: net * int64(qty), ROI: round3(float64(net*int64(qty)) / float64(cost)),
+		DepositUnit: dep, BreakEven: round3(be), Flags: flags, ladder: r.SrcLadder, cut: c,
+		Evidence: Evidence{
+			BuysPerInterval: round1(bpi), Buys: r.Buys, Fills: r.Fills, FillHours: r.FillHours, WindowFills: r.WindowFills,
+			Days: round1(days), FloorMin: r.SettledMin, FloorMax: r.SettledMax, FloorNow: r.NowFloor, FloorHours: r.SettledHours,
+			PriorFloor: prior, Ahead: ahead, SrcAvail: avail, OwnResolved: resolved, OwnSellThrough: stPtr,
+			Cap: capN, Listed: listed, Vendors: elsewhere,
+		},
+	}
+	if own != nil {
+		pick.Evidence.OwnSold = int(math.Round(st * float64(resolved)))
+	}
+	if resolved >= 3 {
+		pick.PSell, pick.PSellSource = st, "own"
+	} else {
+		pick.PSell, pick.PSellSource = pSellMarket(bpi, ahead, qty), "market"
+	}
+	pick.PSell = round2(pick.PSell)
+	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
+	pick.Tier = carryTier(pick, r, spread, jumped)
+	return pick, nil
+}
+
+// carryTier is the safest table a pick fits.
+func carryTier(p *Pick, r CarryRow, spread float64, jumped bool) string {
+	ev := p.Evidence
+	if r.Fills < MinFills || r.FillHours < MinFillHours || spread > MaxFloorSpread {
+		return "high"
+	}
+	cons := r.FillHours >= ConsMinFillHours &&
+		float64(r.WindowFills) >= math.Max(2, ConsWindowFillsPerDay*ev.Days) &&
+		spread <= ConsMaxSpread &&
+		!jumped &&
+		p.BreakEven <= ConsMaxBreakEven &&
+		len(ev.Vendors) == 0 &&
+		p.Cost/int64(p.Qty) <= ConsMaxUnitBuy &&
+		r.SettledHours*10 >= int(SettleWindow.Hours())*8 &&
+		(ev.OwnSellThrough == nil || ev.OwnResolved < 3 || *ev.OwnSellThrough >= 0.5)
+	if cons {
+		return "conservative"
+	}
+	return "balanced"
+}
+
+func round1(f float64) float64 { return math.Round(f*10) / 10 }
+func round2(f float64) float64 { return math.Round(f*100) / 100 }
+func round3(f float64) float64 { return math.Round(f*1000) / 1000 }
+
+// TierPlan is one table: a complete plan for the budget on its own.
+type TierPlan struct {
+	Tier       string    `json:"tier"`
+	Rows       []PlanRow `json:"rows"`
+	Investment int64     `json:"investment"` // buys plus deposits
+	TotalNet   int64     `json:"total_net"`
+	ROI        float64   `json:"roi"`
+	Budget     int64     `json:"budget"` // 0: none given
+}
+
+// PlanRow is a pick sized to fit its table's budget.
+type PlanRow struct {
+	ItemID   int     `json:"item_id"`
+	Key      string  `json:"key"`
+	Name     string  `json:"name"`
+	Qty      int     `json:"qty"`
+	BuyLimit int64   `json:"buy_limit"`
+	Cost     int64   `json:"cost"`
+	TotalNet int64   `json:"total_net"`
+	ROI      float64 `json:"roi"`
+	pick     *Pick
+}
+
+// planTier fills a table from the picks that fit it, best first, each held
+// to a share of the budget and the whole to the budget (buys plus deposits).
+func planTier(picks []*Pick, tier string, budget int64) TierPlan {
+	var elig []*Pick
+	for _, p := range picks {
+		if tierRank[p.Tier] >= tierRank[tier] {
+			elig = append(elig, p)
+		}
+	}
+	switch tier {
+	case "high":
+		sort.SliceStable(elig, func(i, j int) bool { return elig[i].TotalNet > elig[j].TotalNet })
+	default:
+		sort.SliceStable(elig, func(i, j int) bool {
+			if elig[i].ROI != elig[j].ROI {
+				return elig[i].ROI > elig[j].ROI
+			}
+			return elig[i].TotalNet > elig[j].TotalNet
+		})
+	}
+	share := 1.0
+	switch tier {
+	case "conservative":
+		share = ConsMaxShare
+	case "balanced":
+		share = BalMaxShare
+	}
+	plan := TierPlan{Tier: tier, Budget: budget}
+	left := budget
+	for _, p := range elig {
+		qty, cost, limit := p.Qty, p.Cost, p.BuyLimit
+		if budget > 0 {
+			itemBudget := min(left, int64(float64(budget)*share))
+			// Deposits come out of the same gold: spend on units at most
+			// itemBudget less their deposits.
+			for qty > 0 && cost+int64(qty)*p.DepositUnit > itemBudget {
+				qty, cost, limit = walkLadder(p.ladder, qty-1, p.BuyLimit, 0)
+			}
+			if qty == 0 {
+				continue
+			}
+		}
+		net := int64(float64(p.ListPrice)*(1-p.cut)) - cost/int64(qty)
+		row := PlanRow{ItemID: p.ItemID, Key: p.Key, Name: p.Name, Qty: qty, BuyLimit: limit, Cost: cost,
+			TotalNet: net * int64(qty), ROI: round2(float64(net*int64(qty)) / float64(cost)), pick: p}
+		plan.Rows = append(plan.Rows, row)
+		spend := cost + int64(qty)*p.DepositUnit
+		plan.Investment += spend
+		plan.TotalNet += row.TotalNet
+		left -= spend
+		if budget > 0 && left <= 0 {
+			break
+		}
+	}
+	if plan.Investment > 0 {
+		plan.ROI = round2(float64(plan.TotalNet) / float64(plan.Investment))
+	}
+	return plan
+}
