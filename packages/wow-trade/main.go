@@ -33,7 +33,8 @@ Commands:
   carry   the commodity carry screen, both directions (110→116, 116→110)
             --interval 2h|8h|24h  listing length = check interval (default 8h)
             --budget GOLD         gold to plan with (default: the bank alt's
-                                  gold less the 10% buffer, if holdings exist)
+                                  deployable gold: free gold less a buffer of
+                                  10% of the bankroll, if holdings exist)
             --direction both|110-116|116-110
             --md                  markdown tables instead of JSON
   recipes recipes, pets and bags: buy one on 110, sell on 116 (the doc's rule)
@@ -274,9 +275,21 @@ func runCarry(now time.Time, intervalH int, dir string, budget int64) (*CarryRep
 	switch {
 	case budget > 0:
 		r.BudgetNote = "given"
+	case budget < 0:
+		r.Budget, r.BudgetNote = 0, "sized by wow-trade plan"
 	case bankGold >= 0:
-		r.Budget = int64(float64(bankGold) * (1 - CashBuffer))
-		r.BudgetNote = fmt.Sprintf("%s's %s less the %.0f%% buffer", BankAlt, money(bankGold), CashBuffer*100)
+		// The same deployable gold as `wow-trade status` and plan: free gold
+		// less a buffer of CashBuffer of the whole bankroll.
+		bankroll := bankGold
+		if p, _, _, _, err := gatherPortfolio(now, intervalH, nil); err == nil {
+			bankroll = p.Bankroll
+		} else {
+			r.Notes = append(r.Notes, "bankroll unknown ("+err.Error()+"): buffer taken on the gold alone")
+		}
+		buf, d := deployable(bankGold, bankroll)
+		r.Budget = *d
+		r.BudgetNote = fmt.Sprintf("%s's %s less the %s buffer (%.0f%% of the %s bankroll)",
+			BankAlt, money(bankGold), money(buf), CashBuffer*100, money(bankroll))
 	default:
 		r.BudgetNote = "no holdings snapshot and no --budget"
 	}

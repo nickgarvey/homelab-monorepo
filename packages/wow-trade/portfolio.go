@@ -36,15 +36,21 @@ type ScreenCtx struct {
 }
 
 // methods is the registry, in report order. A new method is one line here.
-var methods = []Method{
-	{ID: "carry", Enabled: true, Screen: carryScreen},
-	{ID: "gear", Enabled: true, Screen: gearScreen},
-	{ID: "recipes", Enabled: true, Screen: recipesScreen},
-	{ID: "crafts"}, // needs professions
+// Set in init: the screens reach back to the registry (carry sizes its
+// budget from the portfolio), which a package-level initializer can't.
+var methods []Method
+
+func init() {
+	methods = []Method{
+		{ID: "carry", Enabled: true, Screen: carryScreen},
+		{ID: "gear", Enabled: true, Screen: gearScreen},
+		{ID: "recipes", Enabled: true, Screen: recipesScreen},
+		{ID: "crafts"}, // needs professions
+	}
 }
 
 func carryScreen(c ScreenCtx) ([]*Pick, []string, error) {
-	r, err := runCarry(c.Now, c.IntervalH, "both", 0)
+	r, err := runCarry(c.Now, c.IntervalH, "both", -1) // plan does the sizing
 	if err != nil {
 		return nil, nil, err
 	}

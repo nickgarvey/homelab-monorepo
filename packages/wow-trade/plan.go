@@ -129,12 +129,22 @@ func applyOwnPSell(p *Pick, l *Ledger) {
 	}
 }
 
-// allocatePlan spends budget (−1: no limit) on the picks. Methods with a
-// positive gap go most underweight first, each offered at most its gap;
-// within a method picks go by expected profit per gold, each at most its
-// size cap and cut down to fit. An item is bought for one method only.
-// Pure, for the tests.
+// allocatePlan spends budget (−1: no limit) on the picks, spreading it over
+// the methods with a positive gap so one method's mistake can't take the
+// whole run. Each such method is offered a share of the gold proportional to
+// its gap (never more than the gap); gold a method can't absorb goes to the
+// others in a further pass, again by their remaining gaps; what nobody
+// absorbs stays cash. Within a method picks go by expected profit per gold,
+// each at most its size cap and cut down to fit. An item is bought for one
+// method only. Pure, for the tests.
 func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64) ([]*MethodPlan, int64) {
+	type mstate struct {
+		s     *MethodStat
+		mp    *MethodPlan
+		cands []PlanItem
+		picks map[string]*Pick
+		alloc int64
+	}
 	var order []*MethodStat
 	for _, s := range stats {
 		if s.Enabled {
@@ -142,83 +152,138 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64) (
 		}
 	}
 	sort.SliceStable(order, func(i, j int) bool { return order[i].Gap > order[j].Gap })
-	left := budget
-	taken := map[int]bool{}
+	owner := map[int]string{} // item id → the method that bought it
 	var out []*MethodPlan
+	var live []*mstate
 	for _, s := range order {
 		mp := &MethodPlan{Method: s.Method, State: s.State, Target: s.Target, Current: s.Current, Gap: s.Gap,
 			Picks: len(picks[s.Method]), Items: []PlanItem{}}
 		out = append(out, mp)
-		mb := int64(-1)
-		if budget >= 0 {
-			mb = max(0, min(s.Gap, left))
-		}
-		mp.Budget = mb
-		switch {
-		case len(picks[s.Method]) == 0:
-			mp.Note = "no picks"
-			continue
-		case s.Gap <= 0:
-			mp.Note = "at or over its target"
-			continue
-		case mb == 0:
-			mp.Note = "no gold left"
-			continue
-		}
-		cands := make([]PlanItem, 0, len(picks[s.Method]))
-		byKey := map[string]*Pick{}
+		st := &mstate{s: s, mp: mp, picks: map[string]*Pick{}}
 		for _, p := range picks[s.Method] {
 			if p.ExpectedUnit <= 0 || p.Qty <= 0 {
 				continue
 			}
-			it := planItemFromPick(p, p.Qty)
-			cands = append(cands, it)
-			byKey[fmt.Sprintf("%d/%d", p.ItemID, p.BuyHouse)] = p
+			st.cands = append(st.cands, planItemFromPick(p, p.Qty))
+			st.picks[fmt.Sprintf("%d/%d", p.ItemID, p.BuyHouse)] = p
 		}
-		sort.SliceStable(cands, func(i, j int) bool {
-			if cands[i].PerGold != cands[j].PerGold {
-				return cands[i].PerGold > cands[j].PerGold
+		sort.SliceStable(st.cands, func(i, j int) bool {
+			if st.cands[i].PerGold != st.cands[j].PerGold {
+				return st.cands[i].PerGold > st.cands[j].PerGold
 			}
-			return cands[i].Expected > cands[j].Expected
+			return st.cands[i].Expected > st.cands[j].Expected
 		})
-		for _, c := range cands {
-			if taken[c.ItemID] {
+		switch {
+		case len(picks[s.Method]) == 0:
+			mp.Note = "no picks"
+		case s.Gap <= 0 && budget >= 0:
+			mp.Note = "at or over its target"
+		case len(st.cands) == 0:
+			mp.Note = "no pick expects a profit"
+		default:
+			live = append(live, st)
+		}
+		if budget >= 0 {
+			mp.Budget = 0
+		} else {
+			mp.Budget = -1
+		}
+	}
+
+	// fill rebuilds a method's buys for a budget (−1: none), best picks
+	// first, skipping items another method bought.
+	fill := func(st *mstate, mb int64) {
+		for _, it := range st.mp.Items {
+			delete(owner, it.ItemID)
+		}
+		st.mp.Items, st.mp.Spent, st.mp.Expected = []PlanItem{}, 0, 0
+		for _, c := range st.cands {
+			if _, ok := owner[c.ItemID]; ok {
 				continue
 			}
-			room := int64(-1)
+			it := c
 			if mb >= 0 {
-				room = mb - mp.Spent
+				room := mb - st.mp.Spent
 				if room <= 0 {
 					break
 				}
-			}
-			it := c
-			if room >= 0 && it.spend() > room {
-				p := byKey[fmt.Sprintf("%d/%d", c.ItemID, c.BuyHouse)]
-				it = PlanItem{}
-				for q := c.Qty - 1; q > 0; q-- {
-					if cand := planItemFromPick(p, q); cand.spend() <= room {
-						it = cand
-						break
+				if it.spend() > room {
+					p := st.picks[fmt.Sprintf("%d/%d", c.ItemID, c.BuyHouse)]
+					it = PlanItem{}
+					for q := c.Qty - 1; q > 0; q-- {
+						if cand := planItemFromPick(p, q); cand.spend() <= room {
+							it = cand
+							break
+						}
+					}
+					if it.Qty == 0 || it.Expected <= 0 {
+						continue
 					}
 				}
-				if it.Qty == 0 || it.Expected <= 0 {
-					continue
-				}
 			}
-			taken[it.ItemID] = true
-			mp.Items = append(mp.Items, it)
-			mp.Spent += it.spend()
-			mp.Expected += it.Expected
-		}
-		if mb >= 0 {
-			left -= mp.Spent
-			if mp.Spent < mb {
-				mp.Note = fmt.Sprintf("absorbed %s of the %s offered; the rest stays cash", money(mp.Spent), money(mb))
-			}
+			owner[it.ItemID] = st.s.Method
+			st.mp.Items = append(st.mp.Items, it)
+			st.mp.Spent += it.spend()
+			st.mp.Expected += it.Expected
 		}
 	}
-	return out, left
+	// capacity is what a method could spend with no limit: its picks at full
+	// size, less those another method bought.
+	capacity := func(st *mstate) int64 {
+		var n int64
+		for _, c := range st.cands {
+			if o, ok := owner[c.ItemID]; !ok || o == st.s.Method {
+				n += c.spend()
+			}
+		}
+		return n
+	}
+	spent := func() int64 {
+		var n int64
+		for _, st := range live {
+			n += st.mp.Spent
+		}
+		return n
+	}
+
+	if budget < 0 {
+		for _, st := range live {
+			fill(st, -1)
+		}
+		return out, -1
+	}
+	for pass := 0; pass < 50; pass++ {
+		before := spent()
+		pool := budget - before
+		var want []*mstate
+		var wsum int64
+		for _, st := range live {
+			if r := st.s.Gap - st.mp.Spent; r > 0 && capacity(st) > st.mp.Spent {
+				want = append(want, st)
+				wsum += r
+			}
+		}
+		if pool <= 0 || wsum == 0 {
+			break
+		}
+		for _, st := range want {
+			r := st.s.Gap - st.mp.Spent
+			share := min(r, int64(float64(pool)*float64(r)/float64(wsum)))
+			st.alloc = st.mp.Spent + share
+			fill(st, st.alloc)
+			st.mp.Budget = max(st.mp.Budget, st.alloc)
+		}
+		if spent() <= before {
+			break
+		}
+	}
+	for _, st := range live {
+		if st.mp.Spent < st.mp.Budget {
+			st.mp.Note = fmt.Sprintf("absorbed %s of up to %s offered; the rest went to the other methods or stays cash",
+				money(st.mp.Spent), money(st.mp.Budget))
+		}
+	}
+	return out, budget - spent()
 }
 
 // planName is the buy list's name: "Plan: Dec 3, 10:45pm" in Pacific time.

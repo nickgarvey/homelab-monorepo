@@ -36,20 +36,58 @@ func TestAllocatePlanOrderAndBudget(t *testing.T) {
 		t.Fatalf("order: %+v", plans)
 	}
 	gear, crafts, carry := plans[0], plans[1], plans[2]
-	if gear.Budget != 8000 || gear.Spent != 6100 || len(gear.Items) != 1 {
+	// gear and carry share the 10000 by gap, 8000 : 3000 (crafts has no
+	// picks): 7272 and 2727. Neither can use more, so the second pass hands
+	// out nothing new and 1900 stays cash.
+	if gear.Budget != 7272 || gear.Spent != 6100 || len(gear.Items) != 1 {
 		t.Errorf("gear: %+v", gear)
 	}
-	if crafts.Note != "no picks" || crafts.Budget != 3900 {
+	if crafts.Note != "no picks" || crafts.Budget != 0 {
 		t.Errorf("crafts: %+v", crafts)
 	}
-	// carry is offered min(gap 3000, left 3900) and takes the better pick
-	// first, then fills the rest from the other.
-	if carry.Budget != 3000 || len(carry.Items) != 2 || carry.Items[0].ItemID != 2 || carry.Items[0].Qty != 10 ||
+	// carry takes the better pick first, then the other.
+	if carry.Budget != 2727 || len(carry.Items) != 2 || carry.Items[0].ItemID != 2 || carry.Items[0].Qty != 10 ||
 		carry.Items[1].ItemID != 1 || carry.Items[1].Qty != 10 {
 		t.Errorf("carry: %+v", carry)
 	}
 	if left != 10000-6100-2000 {
 		t.Errorf("left %d", left)
+	}
+}
+
+func TestAllocatePlanEqualGapsSmallCap(t *testing.T) {
+	// A small cap with equal gaps is split evenly, not all to the first method.
+	stats := []*MethodStat{
+		{Method: "carry", Enabled: true, Gap: 100000},
+		{Method: "gear", Enabled: true, Gap: 100000},
+		{Method: "recipes", Enabled: true, Gap: 100000},
+	}
+	picks := map[string][]*Pick{
+		"carry":   {pick("carry", 1, 100, 100, 300, 0, 1)},
+		"gear":    {pick("gear", 2, 100, 100, 300, 0, 1)},
+		"recipes": {pick("recipes", 3, 100, 100, 300, 0, 1)},
+	}
+	plans, left := allocatePlan(stats, picks, 3000)
+	for _, mp := range plans {
+		if mp.Spent != 1000 || len(mp.Items) != 1 || mp.Items[0].Qty != 10 {
+			t.Errorf("%s: %+v", mp.Method, mp)
+		}
+	}
+	if left != 0 {
+		t.Errorf("left %d", left)
+	}
+
+	// What one method can't absorb goes to the others by their gaps: gear
+	// has a single 2-unit pick (200), so its unused share is spread over
+	// carry and recipes.
+	picks["gear"] = []*Pick{pick("gear", 2, 2, 100, 300, 0, 1)}
+	plans, left = allocatePlan(stats, picks, 3000)
+	got := map[string]int64{}
+	for _, mp := range plans {
+		got[mp.Method] = mp.Spent
+	}
+	if got["gear"] != 200 || got["carry"] != 1400 || got["recipes"] != 1400 || left != 0 {
+		t.Errorf("second pass: %v left %d", got, left)
 	}
 }
 
