@@ -100,12 +100,16 @@ The commands apply the rules; you look for what the rules can't see.
   range, the floor `before` the settle window, own sell-through, the source
   of p (own or market), and flags such as `floor moved` and `vendor
   elsewhere`. Question a pick listed above its `before` floor (it may pay
-  only at a reset price that passed the 35% jump rule), one whose demand is
-  a few fills, or one priced at a single seller's wall.
-- **Faction-only demand.** Carry doesn't know who buys an item. An item
-  whose demand is Alliance-only (Tough Condor Meat, Redridge Goulash) sells
-  poorly on 116 whatever its fills say; check with `item_demand` and
-  `game_item`.
+  only at a reset price that passed the 35% jump rule; within 10% of that
+  limit carry already sets the buy limit at the earlier floor and flags
+  `near the jump limit`), one whose demand is a few fills, or one priced at
+  a single seller's wall.
+- **Faction-only demand.** Carry drops an item whose every known use
+  (quests needing it, recipes taking it) serves only Alliance when carrying
+  to 116 (Tough Condor Meat), or only Horde when carrying to 110. It knows
+  only those uses: an item eaten or worn, with no quest or recipe (Redridge
+  Goulash itself), is not judged, so check such picks with `item_demand`
+  and `game_item`.
 - **Resets and sweeps.** A floor that jumped 4-8x in an hour is a reset
   (doc: "Markets get reset"). A market cleared on 116 may have been carried
   to 113, not bought (doc: "How sales were counted"). Check other houses

@@ -1,6 +1,6 @@
 -- Carry screen: per commodity, what wow-trade carry needs to judge buying on
 -- the source house and selling on the destination (the doc's "Arbitrage
--- method", steps 2-5). The Go side does the rules, sizing and tiers.
+-- method", steps 2-5 and 7). The Go side does the rules, sizing and tiers.
 --
 -- Set by wow-trade before this file: wowah_root, wowgd_root, src, dst, cut,
 -- min_net (copper), lookback (TIMESTAMPTZ), settle_h, hours (UTC hours of the
@@ -95,6 +95,67 @@ CREATE TEMP TABLE vend AS
   WHERE v.item_id IN (SELECT item_id FROM cand)
   GROUP BY 1;
 
+-- Who uses each candidate: quests that need it and recipes that take it,
+-- with the factions each serves, from forever-db's nfac (an NPC's
+-- reaction: "A", "H" or "AH"). Sides are bit sets: 1 Alliance, 2 Horde,
+-- 3 both or unknown. A quest serves its givers' factions (an object giver,
+-- or none recorded: both); a recipe serves the factions that can get it: its
+-- recipe items' vendors and the quests rewarding them (a drop serves both;
+-- with a chance above 0 serves both; no recipe item means a trainer: both).
+CREATE TEMP TABLE nside AS
+  SELECT TRY_CAST(key AS INTEGER) AS npc_id,
+         CASE trim(value, '"') WHEN 'A' THEN 1 WHEN 'H' THEN 2 ELSE 3 END AS side
+  FROM gd('nfac');
+CREATE TEMP TABLE qside AS
+  SELECT q.quest_id, bit_or(coalesce(n.side, 3)) AS side
+  FROM gd('quest') q LEFT JOIN gd('qg') g USING (quest_id)
+  LEFT JOIN nside n ON g.kind = 'c' AND n.npc_id = g.id
+  GROUP BY 1;
+CREATE TEMP TABLE quses AS
+  SELECT o.item_id, 'quest' AS kind, q.name, s.side
+  FROM (SELECT quest_id, unnest(item_objectives) AS item_id FROM gd('qx')) o
+  JOIN gd('quest') q USING (quest_id) JOIN qside s USING (quest_id)
+  WHERE o.item_id IN (SELECT item_id FROM cand);
+CREATE TEMP TABLE ruse AS
+  SELECT DISTINCT recipe_id, name, profession_id, crafted_item_id, re.item_id AS item_id
+  FROM (SELECT recipe_id, name, profession_id, crafted_item_id, unnest(reagents) AS re
+        FROM read_parquet(getvariable('wowah_root') || '/recipes/*/*.parquet', hive_partitioning = true)
+        QUALIFY row_number() OVER (PARTITION BY recipe_id ORDER BY last_modified DESC, fetched_at DESC) = 1)
+  WHERE re.item_id IN (SELECT item_id FROM cand);
+CREATE TEMP MACRO normname(s) AS regexp_replace(lower(s), '[^a-z0-9]+', '', 'g');
+CREATE TEMP TABLE teach AS
+  SELECT DISTINCT u.recipe_id, t.ritem_id
+  FROM ruse u LEFT JOIN gd('item') ci ON ci.item_id = u.crafted_item_id
+  JOIN (SELECT e.item_id AS ritem_id, s.skill_line, normname(regexp_replace(i.name, '^[^:]+:\s*', '')) AS n
+        FROM gd('ieff') e JOIN gd('item') i USING (item_id) JOIN gd('sla') s USING (spell_id)
+        WHERE e.trigger = 6) t
+    ON t.skill_line = u.profession_id AND (t.n = normname(u.name) OR t.n = normname(ci.name));
+CREATE TEMP TABLE rsrc AS
+  SELECT v.item_id AS ritem_id, coalesce(n.side, 3) AS side
+  FROM gd('vend') v LEFT JOIN nside n USING (npc_id)
+  WHERE v.item_id IN (SELECT ritem_id FROM teach)
+  UNION ALL
+  SELECT x.ritem_id, s.side
+  FROM (SELECT quest_id, unnest(list_concat(coalesce(fixed_items, []), coalesce(choice_items, []))) AS ritem_id FROM gd('qrw')) x
+  JOIN qside s USING (quest_id)
+  WHERE x.ritem_id IN (SELECT ritem_id FROM teach)
+  UNION ALL
+  SELECT item_id, 3 FROM gd('drop') WHERE chance > 0 AND item_id IN (SELECT ritem_id FROM teach)
+  UNION ALL
+  SELECT item_id, 3 FROM gd('odrop') WHERE chance > 0 AND item_id IN (SELECT ritem_id FROM teach)
+  UNION ALL
+  SELECT item_id, 3 FROM gd('idrop') WHERE chance > 0 AND item_id IN (SELECT ritem_id FROM teach);
+CREATE TEMP TABLE ruses AS
+  SELECT u.item_id, 'recipe' AS kind, u.name, bit_or(coalesce(ri.side, 3)) AS side
+  FROM ruse u LEFT JOIN teach t USING (recipe_id)
+  LEFT JOIN (SELECT ritem_id, bit_or(side) AS side FROM rsrc GROUP BY 1) ri ON ri.ritem_id = t.ritem_id
+  GROUP BY u.item_id, u.recipe_id, u.name;
+CREATE TEMP TABLE demand AS
+  SELECT item_id, bit_or(side) AS side, count(*) AS n,
+         list({'kind': kind, 'name': name, 'side': side} ORDER BY kind, name)[1:5] AS uses
+  FROM (SELECT * FROM quses UNION ALL SELECT * FROM ruses)
+  GROUP BY 1;
+
 SELECT x.item_id, coalesce(i.name, '') AS name, coalesce(i.sell_price, 0) AS vendor_sell,
        coalesce(i.item_class, '') AS item_class, coalesce(i.item_subclass, '') AS item_subclass,
        x.settled_min, x.settled_max, x.now_floor, x.settled_hours,
@@ -105,6 +166,7 @@ SELECT x.item_id, coalesce(i.name, '') AS name, coalesce(i.sell_price, 0) AS ven
        coalesce(ls.ladder, []) AS src_ladder,
        coalesce(ld.ladder, []) AS dst_ladder,
        coalesce(v.vendors, []) AS vendors,
+       dm.side AS demand_side, coalesce(dm.n, 0) AS uses_n, coalesce(dm.uses, []) AS uses,
        strftime((SELECT t FROM lastsnap WHERE house = getvariable('src')), '%Y-%m-%dT%H:%M:%SZ') AS src_snapshot,
        strftime((SELECT t FROM lastsnap WHERE house = getvariable('dst')), '%Y-%m-%dT%H:%M:%SZ') AS dst_snapshot,
        strftime((SELECT min(snapshot_time) FROM c WHERE house = getvariable('dst')), '%Y-%m-%dT%H:%M:%SZ') AS dst_first
@@ -116,4 +178,5 @@ LEFT JOIN ladders ls ON ls.item_id = x.item_id AND ls.house = getvariable('src')
 LEFT JOIN ladders ld ON ld.item_id = x.item_id AND ld.house = getvariable('dst')
 LEFT JOIN it i ON i.item_id = x.item_id
 LEFT JOIN vend v ON v.item_id = x.item_id
+LEFT JOIN demand dm ON dm.item_id = x.item_id
 ORDER BY x.item_id;

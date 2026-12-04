@@ -214,3 +214,44 @@ func TestMoney(t *testing.T) {
 		}
 	}
 }
+
+func TestEvalCarryFactionAndNearJump(t *testing.T) {
+	// Tough Condor Meat: needed by Chef Breanna's Alliance quest and the
+	// Redridge Goulash recipe, which only an Alliance vendor and that quest
+	// give. Alliance buyers have 110, so it sells poorly on 116.
+	r := row(1080, "Tough Condor Meat", 1599, 1084, 0)
+	r.DemandSide, r.UsesN = ref(1), 2
+	r.Uses = []Use{{"quest", "Redridge Goulash", 1}, {"recipe", "Redridge Goulash", 1}}
+	if _, d := evalCarry(r, params, nil, 0); d == nil || d.Reason != "demand is Alliance-only (quest Redridge Goulash, recipe Redridge Goulash)" {
+		t.Errorf("faction-only: %+v", d)
+	}
+	// Lesser Bloodstone Ore: Favor for Krazek is given by a Booty Bay goblin
+	// both factions can talk to.
+	r = row(4278, "Lesser Bloodstone Ore", 2000, 800, 0)
+	r.DemandSide, r.UsesN, r.Uses = ref(3), 1, []Use{{"quest", "Favor for Krazek", 3}}
+	if _, d := evalCarry(r, params, nil, 0); d != nil {
+		t.Errorf("neutral demand dropped: %s", d.Reason)
+	}
+
+	// Waylaid Crate: Journeyman Ingots: settled at 65s against 49s 50c
+	// before, 1.31x, under the 1.35x jump limit but within 10% of it. The
+	// buy limit comes from the earlier floor: 49s 50c x 0.85 - 1s 50c.
+	r = row(248706, "Waylaid Crate: Journeyman Ingots", 6500, 2600, 0)
+	r.Days = []DayFloor{{"2026-11-30", 4950}, {"2026-12-01", 4950}, {"2026-12-02", 4950}, {"2026-12-03", 6500}}
+	r.SrcLadder = []Level{{2600, 6}, {4200, 50}}
+	p, d := evalCarry(r, params, nil, 0)
+	if d != nil || p.BuyLimit != 2600 || p.Qty != 6 || p.ListPrice != 6500 || !strings.Contains(strings.Join(p.Flags, ","), "near the jump limit (1.31x)") {
+		t.Fatalf("near jump: %+v %+v", p, d)
+	}
+	// Units at 42s pay at 65s but not at 49s 50c: dropped.
+	r.SrcLadder = []Level{{4200, 50}}
+	if _, d := evalCarry(r, params, nil, 0); d == nil || !strings.Contains(d.Reason, "pays only above its earlier floor") {
+		t.Errorf("near jump, paying only now: %+v", d)
+	}
+	// Further from the limit (1.2x) the earlier floor is not asked.
+	r.Days[3].Floor = 5940
+	r.SettledMin, r.SettledMax, r.NowFloor = 5940, 5940, 5940
+	if p, d := evalCarry(r, params, nil, 0); d != nil || p.BuyLimit != 4200 {
+		t.Errorf("1.2x: %+v %+v", p, d)
+	}
+}

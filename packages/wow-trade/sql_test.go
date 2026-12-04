@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,8 +33,12 @@ func TestCarrySQL(t *testing.T) {
 		return p
 	}
 	mustMkdir(filepath.Join(ah, "items", "date="+day))
+	mustMkdir(filepath.Join(ah, "recipes", "date="+day))
 	v := "version=2026-12-03T21:16:02Z"
-	for _, tb := range []string{"vend", "npc", "spz"} {
+	gdTable := func(table, rows, cols string) string {
+		return "COPY (SELECT * FROM (VALUES " + rows + ") t(" + cols + ")) TO '" + filepath.Join(gd, "tables", table, v, "data.parquet") + "' (FORMAT parquet);"
+	}
+	for _, tb := range []string{"vend", "npc", "spz", "nfac", "quest", "qg", "qx", "qrw", "ieff", "item", "sla", "drop", "odrop", "idrop"} {
 		mustMkdir(filepath.Join(gd, "tables", tb, v))
 	}
 	if err := os.WriteFile(filepath.Join(gd, "current.json"), []byte(`{"version":"2026-12-03T21:16:02Z"}`), 0o644); err != nil {
@@ -54,9 +59,26 @@ func TestCarrySQL(t *testing.T) {
 		"COPY (SELECT * FROM (VALUES (9061, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Goblin Rocket Fuel', 0::BIGINT, 'Trade Goods', 'Explosives')," +
 		" (6533, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Aquadynamic Fish Attractor', 0::BIGINT, 'Consumable', 'Other'))" +
 		" t(item_id, fetched_at, last_modified, name, sell_price, item_class, item_subclass)) TO '" + filepath.Join(ah, "items", "date="+day, "a.parquet") + "' (FORMAT parquet);" +
-		"COPY (SELECT 6533 AS item_id, 2626 AS npc_id) TO '" + filepath.Join(gd, "tables", "vend", v, "data.parquet") + "' (FORMAT parquet);" +
 		"COPY (SELECT 2626 AS npc_id, 'Old Man Heming' AS name, 'Fisherman' AS subname) TO '" + filepath.Join(gd, "tables", "npc", v, "data.parquet") + "' (FORMAT parquet);" +
-		"COPY (SELECT 'c' AS kind, 2626 AS id, 1434 AS map, 274.0 AS x, 772.0 AS y) TO '" + filepath.Join(gd, "tables", "spz", v, "data.parquet") + "' (FORMAT parquet);"
+		"COPY (SELECT 'c' AS kind, 2626 AS id, 1434 AS map, 274.0 AS x, 772.0 AS y) TO '" + filepath.Join(gd, "tables", "spz", v, "data.parquet") + "' (FORMAT parquet);" +
+		// Who uses them: 6533 is an objective of an Alliance quest (giver 500,
+		// "A"); 9061 is a reagent of a recipe whose schematic (900) only a
+		// Horde vendor (501) sells; its 0% "drop" from that vendor is ignored.
+		gdTable("nfac", "('500', '\"A\"'), ('501', '\"H\"')", "key, value") +
+		gdTable("quest", "(1, 'Alliance Fish')", "quest_id, name") +
+		gdTable("qg", "(1, 'c', 500)", "quest_id, kind, id") +
+		gdTable("qx", "(1, [6533])", "quest_id, item_objectives") +
+		gdTable("qrw", "(1, [1]::INTEGER[], []::INTEGER[])", "quest_id, fixed_items, choice_items") +
+		gdTable("ieff", "(900, 5000, 6)", "item_id, spell_id, trigger") +
+		gdTable("item", "(900, 'Schematic: Rocket Thing')", "item_id, name") +
+		gdTable("sla", "(5000, 202)", "spell_id, skill_line") +
+		gdTable("drop", "(900, 501, 0)", "item_id, source_id, chance") +
+		gdTable("odrop", "(1, 1, 0)", "item_id, source_id, chance") +
+		gdTable("idrop", "(1, 1, 0)", "item_id, source_id, chance") +
+		gdTable("vend", "(6533, 2626), (900, 501)", "item_id, npc_id") +
+		"COPY (SELECT 77 AS recipe_id, TIMESTAMPTZ '2026-12-01 00:00:00+00' AS fetched_at, TIMESTAMPTZ '2026-12-01 00:00:00+00' AS last_modified," +
+		" 'Rocket Thing' AS name, 202 AS profession_id, NULL::INTEGER AS crafted_item_id, [{'item_id': 9061, 'quantity': 2}] AS reagents) TO '" +
+		filepath.Join(ah, "recipes", "date="+day, "r.parquet") + "' (FORMAT parquet);"
 	cmd := exec.Command(envOr("DUCKDB", "duckdb"), "-bail", ":memory:", "-c", script)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fixtures: %v: %s", err, out)
@@ -85,6 +107,18 @@ func TestCarrySQL(t *testing.T) {
 	}
 	if why, _ := vendorVerdict(a.Vendors, HouseBlackwater); why == "" {
 		t.Error("Booty Bay vendor not caught from the SQL row")
+	}
+	if a.DemandSide == nil || *a.DemandSide != 1 || a.UsesN != 1 || a.Uses[0] != (Use{"quest", "Alliance Fish", 1}) {
+		t.Errorf("6533 demand: %v %+v", a.DemandSide, a.Uses)
+	}
+	if why := factionVerdict(a, HouseBlackwater); !strings.Contains(why, "Alliance-only (quest Alliance Fish)") {
+		t.Errorf("faction verdict: %q", why)
+	}
+	if g.DemandSide == nil || *g.DemandSide != 2 || g.Uses[0] != (Use{"recipe", "Rocket Thing", 2}) {
+		t.Errorf("9061 demand: %v %+v", g.DemandSide, g.Uses)
+	}
+	if factionVerdict(g, HouseBlackwater) != "" || !strings.Contains(factionVerdict(g, HouseAlliance), "Horde-only") {
+		t.Error("Horde-only demand: kept for 116, dropped for 110")
 	}
 }
 

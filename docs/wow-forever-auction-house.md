@@ -857,10 +857,12 @@ one check interval. `plan` runs the gate and stops (exit 1) when it fails.
 directions (110 → 116 and 116 → 110), and prints the picks as three tier
 tables (`--md`). The steps below are its reasoning. It takes the settled
 floor over the last 24h, drops an item whose settled floor is more than 35%
-above its earlier daily floors (it pays only at a jumped price), and drops
-picks with ROI under 10% and items sold by a vendor in a destination town
-(Booty Bay, Gadgetzan, Everlook for 116) or by generic reagent, fishing and
-trade-goods vendors.
+above its earlier daily floors (it pays only at a jumped price), and, for
+one within 10% of that limit, requires the margin at the earlier floor too
+(the buy limit is set there). It drops picks with ROI under 10%, items sold
+by a vendor in a destination town (Booty Bay, Gadgetzan, Everlook for 116)
+or by generic reagent, fishing and trade-goods vendors, and items whose
+demand is faction-only (step 7).
 
 This method chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit for
 110 → 116 on 2026-11-29. The user bought them on 110, listed them at the
@@ -916,6 +918,17 @@ The difference is in steps 2–4.
 7. **Find who buys it.** Run `item_demand` and `game_item` on the survivors.
    Demand that only Horde has (Horde quests, Horde-only recipes) is a reason
    an item stays dear on 116; demand that only Alliance has keeps it on 110.
+   `wow-trade carry` checks the uses forever-db knows: a quest serves the
+   factions of its givers (`nfac`, each NPC's reaction: A, H or AH; an
+   object giver counts as both), a recipe the factions that can get it (its
+   recipe item's vendors and the quests rewarding it; a drop, or no recipe
+   item, means both). When every use serves only Alliance it drops a
+   110 → 116 carry (Tough Condor Meat: Chef Breanna's quest and the
+   Redridge Goulash recipe, sold only by Kendor Kabonka); when every use is
+   Horde-only it drops a 116 → 110 one (Baked Salmon's two "The Horde
+   Needs" quests). Favor for Krazek, given by a Booty Bay goblin, serves
+   both. Food and gear with no quest or recipe use have no known demand
+   side and are not judged.
 8. **Check the deposit, and choose the listing length.** Deposit = the vendor
    sell price × the destination's rate, and it is lost on every expiry and
    every cancel. The listing length is the time until the user next checks

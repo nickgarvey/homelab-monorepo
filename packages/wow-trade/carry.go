@@ -29,6 +29,14 @@ type Vendor struct {
 	Spawns  []Spawn `json:"spawns"`
 }
 
+// Use is one quest or recipe that uses an item, and the factions it serves
+// (1 Alliance, 2 Horde, 3 both).
+type Use struct {
+	Kind string `json:"kind"` // quest or recipe
+	Name string `json:"name"`
+	Side int    `json:"side"`
+}
+
 type DayFloor struct {
 	Day   string `json:"day"`
 	Floor int64  `json:"floor"`
@@ -56,9 +64,14 @@ type CarryRow struct {
 	SrcLadder    []Level    `json:"src_ladder"`
 	DstLadder    []Level    `json:"dst_ladder"`
 	Vendors      []Vendor   `json:"vendors"`
-	SrcSnapshot  string     `json:"src_snapshot"`
-	DstSnapshot  string     `json:"dst_snapshot"`
-	DstFirst     string     `json:"dst_first"`
+	// DemandSide is who uses the item (quests needing it, recipes taking
+	// it): 1 Alliance only, 2 Horde only, 3 both; nil: no known use.
+	DemandSide  *int   `json:"demand_side"`
+	UsesN       int    `json:"uses_n"`
+	Uses        []Use  `json:"uses"` // the first five
+	SrcSnapshot string `json:"src_snapshot"`
+	DstSnapshot string `json:"dst_snapshot"`
+	DstFirst    string `json:"dst_first"`
 }
 
 // Evidence is what a pick rests on; every method fills what applies.
@@ -295,6 +308,9 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	if why, _ := vendorVerdict(r.Vendors, p.Dst); why != "" {
 		return drop(why)
 	}
+	if why := factionVerdict(r, p.Dst); why != "" {
+		return drop(why)
+	}
 	_, elsewhere := vendorVerdict(r.Vendors, p.Dst)
 	if len(elsewhere) > 0 {
 		flags = append(flags, "vendor elsewhere")
@@ -327,6 +343,17 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 			return drop(fmt.Sprintf("pays only at the jumped price (%s now, %s before)", money(r.SettledMin), money(prior)))
 		}
 		return drop("net under the minimum")
+	}
+	// Near the jump limit the floor may still be a reset: the margin must
+	// hold at the earlier floor too.
+	if ratio := float64(list) / float64(prior); !jumped && priorDays > 0 && ratio >= JumpRatio*(1-NearJump) {
+		priorMax := int64(math.Floor(float64(prior)*(1-c))) - MinNetUnit
+		if r.SrcLadder[0].Price > priorMax {
+			return drop(fmt.Sprintf("pays only above its earlier floor: %s now is %.2fx the %s before, within %.0f%% of the %.2fx jump limit",
+				money(list), ratio, money(prior), NearJump*100, JumpRatio))
+		}
+		maxUnit = min(maxUnit, priorMax)
+		flags = append(flags, fmt.Sprintf("near the jump limit (%.2fx): buy limit at the earlier floor", ratio))
 	}
 
 	dep := depositFor(r.VendorSell, p.Dst, p.IntervalH)
@@ -502,4 +529,30 @@ func planTier(picks []*Pick, tier string, budget int64) TierPlan {
 		plan.ROI = round2(float64(plan.TotalNet) / float64(plan.Investment))
 	}
 	return plan
+}
+
+// factionVerdict drops an item whose every known use (quests needing it,
+// recipes taking it) serves only the faction that doesn't buy on the
+// destination: Alliance-only demand stays on 110, so it sells poorly on 116;
+// Horde can't reach 110 at all.
+func factionVerdict(r CarryRow, dst int) string {
+	if r.DemandSide == nil {
+		return ""
+	}
+	only, who := 1, "Alliance"
+	if dst == HouseAlliance {
+		only, who = 2, "Horde"
+	}
+	if *r.DemandSide != only {
+		return ""
+	}
+	var names []string
+	for _, u := range r.Uses {
+		names = append(names, u.Kind+" "+u.Name)
+	}
+	more := ""
+	if r.UsesN > len(r.Uses) {
+		more = fmt.Sprintf(" and %d more", r.UsesN-len(r.Uses))
+	}
+	return fmt.Sprintf("demand is %s-only (%s%s)", who, strings.Join(names, ", "), more)
 }

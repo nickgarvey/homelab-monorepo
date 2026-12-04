@@ -68,6 +68,7 @@ const (
 	Lookback       = 7 * 24 * time.Hour // demand, daily floors, own history
 	MaxFloorSpread = 1.35               // settled max floor ÷ min floor
 	JumpRatio      = 1.35               // settled floor ÷ earlier daily floors that counts as a jump
+	NearJump       = 0.10               // within this share under JumpRatio, the margin must hold at the earlier floor
 	MinNetUnit     = 150                // net per unit after the cut, copper
 	MinROI         = 0.10               // total net ÷ cost: below this the gold is better left free
 	MaxBreakEven   = 0.35               // deposit ÷ (deposit + net)
