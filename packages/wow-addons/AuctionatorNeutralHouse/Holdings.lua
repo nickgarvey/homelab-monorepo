@@ -126,7 +126,7 @@ local function Store()
   return store
 end
 
--- The realm, or nil while the client doesn't know it yet: early in loading
+-- The realm, or nil when the client gives none: early in loading
 -- GetNormalizedRealmName returns "" rather than nil.
 local function Realm()
   local realm = GetNormalizedRealmName and GetNormalizedRealmName()
@@ -139,20 +139,37 @@ local function Realm()
   return realm
 end
 
+-- "Name-Realm", or nil while neither is known. WoW Forever has region-wide
+-- unique names and no realm: GetUnitName("player") (what Journalator records)
+-- is "Bankalt Gur", which becomes "Bankalt-Gur" as in the WTF folder.
+local function FullName()
+  local full = GetUnitName and GetUnitName("player")
+  if type(full) == "string" and full:find("[%s%-]") then
+    return (full:gsub("%s+", "-"))
+  end
+  local name, realm = UnitName("player")
+  if realm == nil or realm == "" then
+    realm = Realm()
+  end
+  if name and realm then
+    return name .. "-" .. realm
+  end
+end
+
 local characterKey
 local function Character()
   local store = Store()
   if characterKey == nil then
-    local name = UnitName("player") or "?"
-    local realm = Realm()
-    if realm then
-      characterKey = name .. "-" .. realm
-      -- A snapshot saved before the realm was known sits under "Name-".
-      local early = store[name .. "-"]
-      if type(early) == "table" and store[characterKey] == nil then
-        store[characterKey] = early
+    characterKey = FullName()
+    if characterKey then
+      -- A snapshot saved before the full name was known sits under "Name-".
+      local early = (UnitName("player") or "?") .. "-"
+      if early ~= characterKey then
+        if type(store[early]) == "table" and store[characterKey] == nil then
+          store[characterKey] = store[early]
+        end
+        store[early] = nil
       end
-      store[name .. "-"] = nil
     end
   end
   local key = characterKey or ((UnitName("player") or "?") .. "-")

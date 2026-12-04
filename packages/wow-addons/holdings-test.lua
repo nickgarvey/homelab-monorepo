@@ -283,6 +283,18 @@ dofile(path)
 fire("PLAYER_LOGIN")
 check(AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Late-GurRealm"], "GetRealmName fallback")
 
+-- WoW Forever: no realm, a region-wide unique name from GetUnitName. An
+-- earlier "Name-" snapshot moves to it.
+UnitName = function() return "Uniq" end
+GetNormalizedRealmName = function() return "" end
+GetRealmName = function() return "" end
+AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Uniq-"] = {gold = {copper = 7}}
+GetUnitName = function() return "Uniq Gur" end
+dofile(path)
+fire("PLAYER_LOGIN")
+check(AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Uniq-"] == nil and AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Uniq-Gur"]
+  and AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS["Uniq-Gur"].gold.copper == 99, "unique name")
+
 if failures > 0 then
   print(failures .. " failed")
   os.exit(1)
