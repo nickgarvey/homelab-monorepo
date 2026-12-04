@@ -63,23 +63,27 @@ interval without asking.
    first. `--no-gear` skips the gear model (about a minute; its output is
    reused for an hour). Its markdown ends with carry's three tier tables
    sized to the same budget (see "Report"). Present both, with your checks.
-6. **Write it** once the user agrees: the same `plan` command without
-   `--dry-run`. It writes the plan record (`~/.local/share/wow-trade/plans/`,
-   which the ledger uses to tag buys by method) and loads the buy list named
+6. **Write it** once the user agrees: have them scan at the source
+   auctioneer and `/reload`, then run the same `plan` command without
+   `--dry-run`. With a scan on disk `plan` runs the buy check itself
+   (`fresh --buy`): a scan over 30 minutes old stops a written plan (a dry
+   run only notes it). carry and recipes take the source house's buy prices
+   from the scan when it is newer than the collector and drop picks the
+   scan prices past their buy limit or no longer shows; gear checks each
+   exact suffix against it. Say which picks the scan dropped. It writes the
+   plan record (`~/.local/share/wow-trade/plans/`, which the ledger uses
+   to tag buys by method) and loads the buy list named
    `Plan: <Mon D>, <h:mmam/pm>` in Pacific time (e.g. `Plan: Dec 3,
    10:59pm`). Tell the user to `/reload`; the next auctioneer they open turns
    it into an Auctionator shopping list, capped at each buy limit. The cap
    checks only the cheapest listing, so they should check the price per unit
    in the buy dialog.
-7. **Before they buy**: have them scan at the source auctioneer and
-   `/reload`, then run `wow-trade fresh --interval <i> --buy` and the
-   `plan` from step 6 again, so the list is rebuilt on current data. The
-   gear screen checks each pick's exact suffix against the scan; carry and
-   recipes price from the collector, so check their buy limits against the
-   scan yourself (`journalator auctionator prices --items <ids>`) and say
-   which picks moved past their limit. A rewritten list replaces the old
-   one; the earlier plan record does no harm (the ledger takes the first
-   plan whose item and price match a buy).
+7. **If time passes before they buy** (over 30 minutes), have them scan
+   and `/reload` again and rerun the `plan` from step 6, so the list is
+   rebuilt on current data. A rewritten list replaces the old one; the
+   earlier plan record does no harm (the ledger takes the first plan whose
+   item and price match a buy). The scan holds only the cheapest unit per
+   item, so a commodity's deeper listings still come from the collector.
 8. **Listing rules** to remind them of: match the floor on commodities,
    undercut slightly on auctions, list for the agreed interval, and never
    relist more often than it.

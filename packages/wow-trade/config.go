@@ -148,4 +148,5 @@ const (
 	GearMinGenuine116 = 3                   // genuine sales a 110→116 pick needs (the model's own minimum)
 	GearMinGenuine110 = 5                   // ...and a 110→110 resale
 	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110
+	ScanRealmNeutral  = "PvP Neutral"       // ...and for 116 (our AuctionatorNeutralHouse addon)
 )

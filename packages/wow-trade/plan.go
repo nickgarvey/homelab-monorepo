@@ -292,14 +292,26 @@ func planName(now time.Time) string {
 func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear bool, tier string) (*PlanReport, int, error) {
 	r := &PlanReport{Generated: now.UTC(), Name: planName(now), IntervalH: intervalH, DryRun: dry, Forced: force,
 		Cap: capGold, Tier: tier, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
-	in, err := gatherFresh(now, intervalH, false)
+	// With an Auctionator scan on disk, plan runs the buy check (fresh --buy)
+	// itself: a written plan is about to be bought, so the scan must be
+	// fresh; a dry run only says so.
+	buy := !savedVarTime("Auctionator.lua").IsZero()
+	in, err := gatherFresh(now, intervalH, buy)
 	if err != nil {
 		return nil, 2, err
 	}
 	for _, c := range freshChecks(in) {
-		if !c.OK {
+		switch {
+		case c.Name == "auctionator scan" && c.OK:
+			r.Notes = append(r.Notes, fmt.Sprintf("buy check (fresh --buy): the Auctionator scan is fresh (%s old)", c.Age))
+		case c.Name == "auctionator scan" && dry:
+			r.Notes = append(r.Notes, fmt.Sprintf("buy check (fresh --buy): the Auctionator scan is %s old; before writing this plan, scan at the source auctioneer and /reload (a written plan needs it under %s)", c.Age, dur(FreshScan)))
+		case !c.OK:
 			r.GateProblems = append(r.GateProblems, c.Name+": "+c.Detail)
 		}
+	}
+	if !buy {
+		r.Notes = append(r.Notes, "no Auctionator scan on disk: buy prices from the collector only, unchecked")
 	}
 	if len(r.GateProblems) > 0 && !force {
 		r.Notes = append(r.Notes, "the freshness gate failed: refresh what it lists (or pass --force to plan on stale data)")

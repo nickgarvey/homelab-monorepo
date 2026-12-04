@@ -856,6 +856,9 @@ The fix is nearly always: on Bankalt Gur, open the mailbox, open the
 auctioneer, then `/reload`. The other house's auctions are its last snapshot
 plus Journalator's events since; ask for a visit when they are older than
 one check interval. `plan` runs the gate and stops (exit 1) when it fails.
+With an Auctionator scan on disk `plan` adds the buy check (`--buy`): a
+written plan needs the scan under 30 minutes old; a dry run only notes its
+age.
 
 ## Arbitrage method
 
@@ -964,8 +967,15 @@ The difference is in steps 2–4.
    user scan the source house, `/reload`, and read the scan
    (`journalator auctionator prices --items …`). Drop anything whose buy
    price has risen past the limit, or whose cheap listings are gone (Orange
-   Dye went from 5.5s back to 10s within an hour on 2026-11-29). The
-   destination still comes from the collector, unless the user scans there.
+   Dye went from 5.5s back to 10s within an hour on 2026-11-29). `wow-trade
+   carry` and `recipes` do this when the source house's scan (table `PvP
+   Alliance` for 110, `PvP Neutral` for 116) is from today and was saved
+   after the collector's snapshot: the collector's listings under the
+   scan's cheapest unit count as gone, a pick whose scan price is over its
+   buy limit is dropped, and so is one the scan does not show. Scan days
+   carry no time, so the user should scan the source house just before
+   planning. The destination still comes from the collector, unless the
+   user scans there.
 
 The listing rules that go with it are in "Which listing sells first": match
 the floor on commodities, and undercut slightly on auctions.

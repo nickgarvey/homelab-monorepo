@@ -67,8 +67,11 @@ or has listed, with the deposits each loses per day. JSON unless --md.`,
 	"plan": `Spends the deployable gold on the methods' picks, most underweight method
 first, and writes the plan record ($WOW_TRADE_PLANS, default
 ~/.local/share/wow-trade/plans/<UTC>.json) and the buy list ("Plan: <Mon D>,
-<h:mmam>" Pacific). Stops (exit 1) when the freshness gate fails. JSON
-unless --md.`,
+<h:mmam>" Pacific). Stops (exit 1) when the freshness gate fails. With an
+Auctionator scan on disk the gate includes the buy check (fresh --buy): a
+stale scan stops a written plan, and a dry run only says so. carry and
+recipes take the source house's buy prices from the scan when it is newer
+than the collector. JSON unless --md.`,
 }
 
 func main() {
@@ -409,6 +412,24 @@ func runCarry(now time.Time, intervalH int, dir string, budget int64) (*CarryRep
 			names[strings.ToLower(row.Name)] = row.ItemID
 		}
 		own := ownHistory(entries, names, now)
+		if len(rows) > 0 {
+			ids := make([]int, len(rows))
+			for i, row := range rows {
+				ids[i] = row.ItemID
+			}
+			snap, _ := time.Parse(time.RFC3339, d.SrcSnapshot)
+			scan, note := sourceScan(src, ids, snap, now)
+			r.Notes = append(r.Notes, note)
+			if scan != nil {
+				for i := range rows {
+					if sp, ok := scan.price(strconv.Itoa(rows[i].ItemID)); ok {
+						rows[i].Scan = &RowScan{Min: *sp.LastMin, Available: sp.Available}
+					} else {
+						rows[i].Scan = &RowScan{Missing: true}
+					}
+				}
+			}
+		}
 		for _, row := range rows {
 			settle := now.Add(-SettleWindow)
 			if t, err := time.Parse(time.RFC3339, row.DstSnapshot); err == nil {

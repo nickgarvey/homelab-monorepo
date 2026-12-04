@@ -6,7 +6,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
@@ -17,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,14 +32,6 @@ type GearInput struct {
 	File string `json:"file"`
 	How  string `json:"how"` // regenerated, exported, kept (an earlier copy), copied (never regenerated)
 	Note string `json:"note,omitempty"`
-}
-
-// ScanInfo is the Auctionator scan the buy prices were checked against.
-type ScanInfo struct {
-	Realm      string    `json:"realm"`
-	Saved      time.Time `json:"saved"` // Auctionator.lua's modification time
-	NewestDay  int64     `json:"newest_day"`
-	NewestDate string    `json:"newest_date"`
 }
 
 // GearCand is one row of the model's candidates_all.csv.
@@ -72,18 +62,6 @@ type GearSale struct {
 }
 
 func (s GearSale) genuine() bool { return !s.CheaperNow && !s.CheaperAfter && !s.SameSeller }
-
-// ScanPrice is one line of `journalator auctionator prices`.
-type ScanPrice struct {
-	Realm        string `json:"realm"`
-	Key          string `json:"key"`
-	ItemID       int    `json:"item_id"`
-	Suffix       string `json:"suffix"`
-	SuffixIndex  int    `json:"suffix_index"`
-	LastMin      *int64 `json:"last_min"`
-	LastSeenDay  int64  `json:"last_seen_day"`
-	LastSeenDate string `json:"last_seen_date"`
-}
 
 // GearDetail is what a gear pick rests on beyond the shared Evidence.
 type GearDetail struct {
@@ -181,7 +159,7 @@ func runGear(now time.Time, o GearOptions) (*MethodReport, error) {
 	}, &sales); err != nil {
 		return nil, err
 	}
-	scan, info, serr := readScan(ids)
+	scan, info, serr := readScan(ScanRealmAlliance, ids)
 	if serr != nil {
 		r.Notes = append(r.Notes, "Auctionator scan unreadable ("+serr.Error()+"); buy prices unchecked")
 	} else {
@@ -648,57 +626,6 @@ func parseCandidates(r io.Reader) ([]GearCand, error) {
 		})
 	}
 	return out, nil
-}
-
-var scanInfoLine = regexp.MustCompile(`^(PvP [A-Za-z]+)\s+\d+\s+(\d+) \((\d{4}-\d\d-\d\d)\)`)
-
-// readScan reads the 110 table of the Auctionator scan for some items, and
-// the table's newest scan day.
-func readScan(ids []int) ([]ScanPrice, *ScanInfo, error) {
-	jn := envOr("JOURNALATOR", "journalator")
-	info := &ScanInfo{Realm: ScanRealmAlliance, Saved: savedVarTime("Auctionator.lua").UTC()}
-	var buf, errb bytes.Buffer
-	cmd := exec.Command(jn, "auctionator", "scan-info")
-	cmd.Stdout, cmd.Stderr = &buf, &errb
-	if err := cmd.Run(); err != nil {
-		return nil, nil, fmt.Errorf("journalator auctionator scan-info: %v: %s", err, strings.TrimSpace(errb.String()))
-	}
-	sc := bufio.NewScanner(&buf)
-	for sc.Scan() {
-		if m := scanInfoLine.FindStringSubmatch(strings.TrimSpace(sc.Text())); m != nil && m[1] == ScanRealmAlliance {
-			info.NewestDay, _ = strconv.ParseInt(m[2], 10, 64)
-			info.NewestDate = m[3]
-		}
-	}
-	if info.NewestDay == 0 {
-		return nil, nil, fmt.Errorf("no %q table in the scan", ScanRealmAlliance)
-	}
-	parts := make([]string, len(ids))
-	for i, id := range ids {
-		parts[i] = strconv.Itoa(id)
-	}
-	buf.Reset()
-	errb.Reset()
-	cmd = exec.Command(jn, "auctionator", "prices", "--realm", ScanRealmAlliance, "--items", strings.Join(parts, ","))
-	cmd.Stdout, cmd.Stderr = &buf, &errb
-	if err := cmd.Run(); err != nil {
-		return nil, nil, fmt.Errorf("journalator auctionator prices: %v: %s", err, strings.TrimSpace(errb.String()))
-	}
-	var out []ScanPrice
-	sc = bufio.NewScanner(&buf)
-	sc.Buffer(make([]byte, 1<<20), 1<<24)
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		var p ScanPrice
-		if err := json.Unmarshal(line, &p); err != nil {
-			return nil, nil, fmt.Errorf("journalator auctionator prices: %v", err)
-		}
-		out = append(out, p)
-	}
-	return out, info, sc.Err()
 }
 
 // runSQLOnDB is runSQL with a database file attached read-only as w.

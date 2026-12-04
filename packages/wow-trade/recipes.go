@@ -34,6 +34,8 @@ type RecipeRow struct {
 	SrcSnapshot string   `json:"src_snapshot"`
 	DstSnapshot string   `json:"dst_snapshot"`
 	DstFirst    string   `json:"dst_first"`
+
+	Scan *RowScan `json:"-"` // the source house's scan, when newer than the collector
 }
 
 // RecipeDetail is what a recipe pick rests on beyond the shared Evidence.
@@ -96,6 +98,26 @@ func runRecipes(now time.Time, intervalH int) (*MethodReport, error) {
 	if t0, err1 := time.Parse(time.RFC3339, r.DataFrom); err1 == nil {
 		if t1, err2 := time.Parse(time.RFC3339, r.DstSnapshot); err2 == nil && t1.Sub(t0).Hours() > 0 {
 			windowH = t1.Sub(t0).Hours()
+		}
+	}
+
+	if len(rows) > 0 {
+		ids := make([]int, len(rows))
+		for i, row := range rows {
+			ids[i] = row.ItemID
+		}
+		snap, _ := time.Parse(time.RFC3339, r.SrcSnapshot)
+		scan, note := sourceScan(src, ids, snap, now)
+		r.Notes = append(r.Notes, note)
+		if scan != nil {
+			r.Scan = scan.Info
+			for i := range rows {
+				if sp, ok := scan.price(strconv.Itoa(rows[i].ItemID)); ok {
+					rows[i].Scan = &RowScan{Min: *sp.LastMin, Available: sp.Available}
+				} else {
+					rows[i].Scan = &RowScan{Missing: true}
+				}
+			}
 		}
 	}
 
@@ -170,6 +192,21 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, 
 	if r.Days < RecipeMinDays {
 		return drop(fmt.Sprintf("sales on %d day only", r.Days))
 	}
+	scanned, collectorBuy := false, int64(-1)
+	if len(r.SrcPrices) > 0 {
+		collectorBuy = r.SrcPrices[0]
+	}
+	switch {
+	case r.Scan != nil && r.Scan.Missing && r.Kind != "pet":
+		return drop(fmt.Sprintf("not in the latest Auctionator scan of %d", p.Src))
+	case r.Scan != nil && !r.Scan.Missing:
+		// The scan is newer than the collector: its cheapest copy is the buy.
+		r.SrcPrices = scanPrices(r.SrcPrices, r.Scan.Min)
+		scanned = true
+		flags = append(flags, "buy price from the Auctionator scan")
+	case r.Scan != nil:
+		flags = append(flags, "buy price unchecked (pets are keyed by species in the scan)")
+	}
 	if len(r.SrcPrices) == 0 {
 		return drop(fmt.Sprintf("none on %d", p.Src))
 	}
@@ -182,6 +219,14 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, 
 	}
 	list := r.SaleMed
 	listNet := int64(math.Floor(float64(list) * (1 - c)))
+	if scanned && r.VendorSell != nil {
+		dep := depositFor(*r.VendorSell, p.Dst, p.IntervalH)
+		// Said only when the collector's price would have passed; otherwise
+		// the rules below say why it does not pay.
+		if limit := recipeLimit(listNet, dep); buy > limit && collectorBuy >= 0 && collectorBuy <= limit {
+			return drop(fmt.Sprintf("scan price %s over the buy limit %s", money(buy), money(limit)))
+		}
+	}
 	net := listNet - buy
 	if net < MinNetSale {
 		return drop(fmt.Sprintf("net %s under %s (buy %s, list %s)", money(net), money(MinNetSale), money(buy), money(list)))
@@ -224,7 +269,7 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, 
 	}
 
 	// The most to pay that still meets every rule.
-	limit := min(RecipeMaxBuy, listNet-MinNetSale, listNet-int64(math.Ceil(float64(dep)/RecipeMaxDeposit)))
+	limit := recipeLimit(listNet, dep)
 	var ahead int64
 	for _, x := range r.DstPrices {
 		if x < list {
@@ -355,4 +400,23 @@ func writeDropped(w io.Writer, dropped []Dropped, what string) {
 		fmt.Fprintf(w, "- %s (%d): %s\n", d.Name, d.ItemID, d.Reason)
 	}
 	fmt.Fprintln(w)
+}
+
+// recipeLimit is the most to pay for one copy that still meets every rule:
+// at most RecipeMaxBuy, net at least MinNetSale, deposit at most
+// RecipeMaxDeposit of net.
+func recipeLimit(listNet, dep int64) int64 {
+	return min(RecipeMaxBuy, listNet-MinNetSale, listNet-int64(math.Ceil(float64(dep)/RecipeMaxDeposit)))
+}
+
+// scanPrices is the source's copies as the scan leaves them: those under
+// the scan's cheapest are gone, and the scan's cheapest is first.
+func scanPrices(prices []int64, scanMin int64) []int64 {
+	out := []int64{scanMin}
+	for _, x := range prices {
+		if x > scanMin {
+			out = append(out, x)
+		}
+	}
+	return out
 }

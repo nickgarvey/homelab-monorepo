@@ -72,6 +72,35 @@ type CarryRow struct {
 	SrcSnapshot string `json:"src_snapshot"`
 	DstSnapshot string `json:"dst_snapshot"`
 	DstFirst    string `json:"dst_first"`
+
+	// Scan is the source house's Auctionator scan of the item, when it is
+	// newer than the collector; nil: buy from the collector's listings.
+	Scan *RowScan `json:"-"`
+}
+
+// RowScan is one item in the source house's scan.
+type RowScan struct {
+	Missing   bool  // not seen in the latest scan: nothing listed
+	Min       int64 // cheapest unit
+	Available int64 // units listed at any price
+}
+
+// scanLadder is the source's listings as the scan leaves them: the
+// collector's levels under the scan's cheapest unit have sold or gone.
+// When none is left, the scan's available units are taken at its cheapest
+// price. A scan cheaper than the collector adds nothing: how many units
+// are at that price is unknown, so the collector's dearer levels stand.
+func scanLadder(ladder []Level, scanMin, available int64) []Level {
+	var out []Level
+	for _, l := range ladder {
+		if l.Price >= scanMin {
+			out = append(out, l)
+		}
+	}
+	if len(out) == 0 {
+		return []Level{{Price: scanMin, Qty: max(1, available)}}
+	}
+	return out
 }
 
 // Evidence is what a pick rests on; every method fills what applies.
@@ -315,6 +344,17 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	if len(elsewhere) > 0 {
 		flags = append(flags, "vendor elsewhere")
 	}
+	if r.Scan != nil && r.Scan.Missing {
+		return drop(fmt.Sprintf("not in the latest Auctionator scan of %d", p.Src))
+	}
+	collectorBuy := int64(-1)
+	if len(r.SrcLadder) > 0 {
+		collectorBuy = r.SrcLadder[0].Price
+	}
+	if r.Scan != nil {
+		r.SrcLadder = scanLadder(r.SrcLadder, r.Scan.Min, r.Scan.Available)
+		flags = append(flags, "buy price from the Auctionator scan")
+	}
 	if len(r.SrcLadder) == 0 || r.SettledMin <= 0 {
 		return drop("no listings")
 	}
@@ -341,6 +381,9 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	if r.SrcLadder[0].Price > maxUnit {
 		if jumped {
 			return drop(fmt.Sprintf("pays only at the jumped price (%s now, %s before)", money(r.SettledMin), money(prior)))
+		}
+		if r.Scan != nil && collectorBuy >= 0 && collectorBuy <= maxUnit {
+			return drop(fmt.Sprintf("scan price %s over the buy limit %s", money(r.SrcLadder[0].Price), money(maxUnit)))
 		}
 		return drop("net under the minimum")
 	}
