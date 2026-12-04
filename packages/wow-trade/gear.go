@@ -222,8 +222,12 @@ func runGear(now time.Time, o GearOptions) (*MethodReport, error) {
 				mine = append(mine, s)
 			}
 		}
-		listed := max(own[c.ItemID].ListedAt(sellHouse), held[[2]int{c.ItemID, sellHouse}])
-		pick, detail, drop := evalGear(c, gearParams{buyHouse, sellHouse, o.IntervalH}, mine, scan, info, own[c.ItemID], listed)
+		listed := max(listedItem(own, c.ItemID, sellHouse), held[[2]int{c.ItemID, sellHouse}])
+		key := strconv.Itoa(c.ItemID)
+		if c.Bonus != 0 {
+			key += ":" + strconv.Itoa(c.Bonus)
+		}
+		pick, detail, drop := evalGear(c, gearParams{buyHouse, sellHouse, o.IntervalH}, mine, scan, info, own[key].SellThrough(sellHouse), listed)
 		if pick == nil {
 			r.Dropped = append(r.Dropped, *drop)
 			continue
@@ -257,7 +261,7 @@ type gearParams struct {
 
 // evalGear applies the rules to one model candidate. sales are the model's
 // strict sales behind its history; scan is nil when there was none.
-func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info *ScanInfo, own *OwnStats, listed int) (*Pick, *GearDetail, *Dropped) {
+func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info *ScanInfo, ost OwnSellThrough, listed int) (*Pick, *GearDetail, *Dropped) {
 	name := c.Name
 	if c.Bonus != 0 {
 		name += " " + c.Suffix
@@ -378,11 +382,6 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		flags = append(flags, "buy price unchecked")
 	}
 
-	st, resolved := own.SellThrough(p.Sell)
-	var stPtr *float64
-	if resolved > 0 {
-		stPtr = &st
-	}
 	key := strconv.Itoa(c.ItemID)
 	if c.Bonus != 0 {
 		key += ":" + strconv.Itoa(c.Bonus)
@@ -395,22 +394,15 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		ladder: []Level{{Price: cost, Qty: 1}}, cut: ct,
 		Evidence: Evidence{
 			Buys: int64(d.Genuine), Fills: c.StrictSales, FloorMin: d.SaleMin, FloorMax: d.SaleMax,
-			OwnResolved: resolved, OwnSellThrough: stPtr, Cap: 1, Listed: listed,
+			Cap: 1, Listed: listed,
 		},
 	}
-	if own != nil {
-		pick.Evidence.OwnSold = int(math.Round(st * float64(resolved)))
-	}
-	if resolved >= 3 {
-		pick.PSell, pick.PSellSource = st, "own"
-	} else {
-		pick.PSell, pick.PSellSource = c.PSell, "model"
-	}
-	pick.PSell = round2(pick.PSell)
+	pick.PSell, pick.PSellSource = round2(c.PSell), "model"
+	ownEvidence(pick, ost)
 	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
 	switch {
 	case c.HistSource == "variant" && d.Genuine >= 5 && be <= 0.10 && d.SameSeller == 0 && info != nil &&
-		(stPtr == nil || resolved < 3 || st >= 0.25) && !c.DepositEst:
+		(!ost.Enough() || ost.Rate() >= 0.25) && !c.DepositEst:
 		pick.Tier = "balanced"
 	default:
 		pick.Tier = "high"

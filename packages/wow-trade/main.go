@@ -411,7 +411,7 @@ func runCarry(now time.Time, intervalH int, dir string, budget int64) (*CarryRep
 				settle = t.Add(-SettleWindow)
 			}
 			p := CarryParams{Src: src, Dst: dst, IntervalH: intervalH, SettleStart: settle, Hours: hours}
-			pick, drop := evalCarry(row, p, own[row.ItemID], held[[2]int{row.ItemID, dst}])
+			pick, drop := evalCarry(row, p, own[strconv.Itoa(row.ItemID)], held[[2]int{row.ItemID, dst}])
 			if pick != nil {
 				r.Picks = append(r.Picks, pick)
 				d.Picks++

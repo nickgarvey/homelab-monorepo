@@ -88,6 +88,7 @@ func normName(s string) string {
 type Entry struct {
 	Section     string `json:"section"`
 	ItemID      *int   `json:"item_id"`
+	Key         string `json:"key"`
 	ItemName    string `json:"itemName"`
 	Count       int    `json:"count"`
 	Time        int64  `json:"time"`

@@ -144,22 +144,6 @@ func TestAllocatePlanNoLimit(t *testing.T) {
 	}
 }
 
-func TestApplyOwnPSell(t *testing.T) {
-	l := &Ledger{Items: []ItemHouse{
-		{ItemID: ref(1), Key: ref("1"), House: ref(116), Listings: 3, SellThrough: ref(0.25)},
-		{ItemID: ref(2), Key: ref("2"), House: ref(116), Listings: 2, SellThrough: ref(0.0)},
-	}}
-	a, b := pick("carry", 1, 1, 100, 300, 20, 0.9), pick("carry", 2, 1, 100, 300, 20, 0.9)
-	applyOwnPSell(a, l)
-	applyOwnPSell(b, l)
-	if a.PSell != 0.25 || a.PSellSource != "own" || a.ExpectedUnit != 24 {
-		t.Errorf("own: %+v", a)
-	}
-	if b.PSell != 0.9 || b.PSellSource != "market" {
-		t.Errorf("under 3 listings keeps the market p: %+v", b)
-	}
-}
-
 func TestPlanName(t *testing.T) {
 	now := time.Date(2026, 12, 4, 6, 45, 0, 0, time.UTC) // 10:45pm PST on Dec 3
 	if got := planName(now); got != "Plan: Dec 3, 10:45pm" {

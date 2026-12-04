@@ -115,10 +115,19 @@ func runRecipes(now time.Time, intervalH int) (*MethodReport, error) {
 		names[strings.ToLower(row.Name)] = row.ItemID
 	}
 	own := ownHistory(entries, names, now)
+	// Sell-through over the lookback every command uses.
+	var recent []Entry
+	for _, e := range entries {
+		if e.Time >= now.Add(-Lookback).Unix() {
+			recent = append(recent, e)
+		}
+	}
+	own7 := ownHistory(recent, names, now)
 
 	p := RecipeParams{Src: src, Dst: dst, IntervalH: intervalH, WindowH: windowH}
 	for _, row := range rows {
-		pick, detail, drop := evalRecipe(row, p, own[row.ItemID], held[[2]int{row.ItemID, dst}])
+		k := strconv.Itoa(row.ItemID)
+		pick, detail, drop := evalRecipe(row, p, own[k], own7[k].SellThrough(dst), held[[2]int{row.ItemID, dst}])
 		if pick == nil {
 			r.Dropped = append(r.Dropped, *drop)
 			continue
@@ -149,8 +158,10 @@ func heldListings() (map[[2]int]int, string, error) {
 }
 
 // evalRecipe applies the rule to one row: one unit, bought at the source's
-// cheapest copy and listed at the median sale. own may be nil.
-func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, heldListed int) (*Pick, *RecipeDetail, *Dropped) {
+// cheapest copy and listed at the median sale. own (the recipe lookback, for
+// what is listed and posts that never sold) may be nil; ost is the own
+// sell-through on the destination over the shared lookback.
+func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, heldListed int) (*Pick, *RecipeDetail, *Dropped) {
 	drop := func(reason string) (*Pick, *RecipeDetail, *Dropped) {
 		return nil, nil, &Dropped{ItemID: r.ItemID, Name: r.Name, Reason: reason, WindowBuys: int64(r.Sales)}
 	}
@@ -197,8 +208,10 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, heldListed int) (*Pi
 		for _, n := range own.Sold {
 			sold += n
 		}
-		for _, n := range own.Failed {
-			failed += n
+		for _, m := range []map[int]int{own.Expired, own.Cancelled} {
+			for _, n := range m {
+				failed += n
+			}
 		}
 		if sold == 0 && failed > 0 {
 			return drop(fmt.Sprintf("own posts never sold (0 of %d)", failed))
@@ -228,11 +241,6 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, heldListed int) (*Pi
 		flags = append(flags, fmt.Sprintf("%d listed under the list price", ahead))
 	}
 	bpi := float64(r.Sales) * float64(p.IntervalH) / p.WindowH
-	st, resolved := own.SellThrough(p.Dst)
-	var stPtr *float64
-	if resolved > 0 {
-		stPtr = &st
-	}
 	pick := &Pick{
 		Method: "recipes", ItemID: r.ItemID, Key: strconv.Itoa(r.ItemID), Name: r.Name,
 		BuyHouse: p.Src, SellHouse: p.Dst, BuyLimit: limit, Qty: 1, Cost: buy,
@@ -242,21 +250,14 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, heldListed int) (*Pi
 		Evidence: Evidence{
 			BuysPerInterval: round1(bpi), Buys: int64(r.Sales), Fills: r.Copies, FillHours: r.Sales,
 			Days: float64(r.Days), FloorMin: r.SaleMin, FloorMax: r.SaleMax, Ahead: ahead, SrcAvail: avail,
-			OwnResolved: resolved, OwnSellThrough: stPtr, Cap: 1, Listed: listed,
+			Cap: 1, Listed: listed,
 		},
 	}
 	if r.DstMin != nil {
 		pick.Evidence.FloorNow = *r.DstMin
 	}
-	if own != nil {
-		pick.Evidence.OwnSold = int(math.Round(st * float64(resolved)))
-	}
-	if resolved >= 3 {
-		pick.PSell, pick.PSellSource = st, "own"
-	} else {
-		pick.PSell, pick.PSellSource = pSellMarket(bpi, ahead, 1), "market"
-	}
-	pick.PSell = round2(pick.PSell)
+	pick.PSell, pick.PSellSource = round2(pSellMarket(bpi, ahead, 1)), "market"
+	ownEvidence(pick, ost)
 	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
 	pick.Tier = recipeTier(r, pick)
 	return pick, &RecipeDetail{Kind: r.Kind, Sales: r.Sales, Copies: r.Copies, Days: r.Days, RepostLike: r.RepostLike,

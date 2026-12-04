@@ -74,7 +74,9 @@ const (
 	DemandShare    = 0.30               // buy at most this share of real buys over the listing interval
 	MinFills       = 3                  // partial fills on the destination over the lookback
 	MinFillHours   = 4                  // ...in at least this many hours
-	OwnMinUnits    = 10                 // own sold+expired units before own sell-through counts
+	OwnMinListings = 2                  // own listings of an item at a house before own sell-through counts...
+	OwnMinResolved = 3                  // ...and units sold, expired or cancelled there
+	OwnMinUnits    = 10                 // ...and resolved units before a poor one drops a carry
 	OwnPoor        = 0.35               // own sell-through below this drops the item
 	MaxPSell       = 0.95               // market-estimated chance a unit sells in the interval
 	PostMaxAge     = 24 * time.Hour     // a post older than this has ended

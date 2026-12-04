@@ -799,8 +799,8 @@ ledger --help`.
 `wow-trade flags` judges every item the bank alt holds or has listed. For
 each house, the expected profit per listing = P × net − (1 − P) × deposit at
 the check interval, with net after the cut and the unit cost. P is the
-user's own sell-through for the item key on that house when there are at
-least 3 listings, else the market's: for commodities from real buys, capped
+user's [own sell-through](#own-sell-through) for the item key on that house
+when it counts, else the market's: for commodities from real buys, capped
 at 95%; for auctions from the key's sales by the rule in "How sales were
 counted", min(60%, sales per interval ÷ (copies at or below the price + 1)),
 and unknown with fewer than 3 sales.
@@ -812,6 +812,19 @@ and unknown with fewer than 3 sales.
 
 Each flag shows the gold per day it costs (deposits actually lost per day
 on the item at its house over 7 days) and, for a move, the gain per listing.
+
+### Own sell-through
+
+Every command (carry, recipes, gear, plan, flags) uses one definition of
+the user's own sell-through of an item key on a house: units sold ÷ (sold +
+expired + cancelled), from Journalator over the last 7 days, every
+character. A cancel counts like an expiry: its deposit is lost and the
+listing did not sell. It counts, as the chance to sell in place of the
+market's, once it rests on at least 2 listings and 3 resolved units at
+that house; carry drops an item whose own sell-through there is under 35% over
+at least 10 units. Lobster Stew on 116 on 2026-12-04: 5 listings, 3 sold,
+0 expired, 5 cancelled to reprice, so 3 ÷ 8 = 38%. `journalator ledger`'s
+`item_house` lines use the same formula for the bank alt over all time.
 
 ### Freshness gate
 
@@ -885,8 +898,9 @@ The difference is in steps 2–4.
    - **What they already have listed.** Posted units minus units sold and
      expired come off the cap. Some of the units "at the floor" may be the
      user's own.
-   - **Their own sell-through.** If they sold few of the item at the floor
-     price, drop it, whatever the real buys say. On 2026-12-02, partial
+   - **Their own sell-through** ([Own sell-through](#own-sell-through)). If
+     they sold few of the item at the floor price, drop it, whatever the
+     real buys say. On 2026-12-02, partial
      fills on 116 showed about 100 Elixir of Ogre Strength and 40 Mightfish
      Steak bought a day, yet the user had sold 0 of 96 and 10 of 70 at the
      floor. Items they sold out (Flank au Poivre 80 of 80, Troll's Blood

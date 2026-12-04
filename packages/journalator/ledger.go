@@ -53,8 +53,8 @@ Lot lines ("type": "lot"), copper unless named otherwise:
 Item and house lines ("type": "item_house"), per item (key, or name when
 the key is unknown) and house (110, 116 or null when unknown):
   item, item_id, key, house, listings (posts), listed_units, sold (units),
-  expired, cancelled, sell_through (sold / (sold + expired), null with
-  neither), net (sales after the cut), deposits_lost.
+  expired, cancelled, sell_through (sold / (sold + expired + cancelled),
+  as wow-trade counts it; null with none of them), net (sales after the cut), deposits_lost.
 `
 
 // Plan is a plan record that wow-trade plan writes.
@@ -508,8 +508,8 @@ func ledger(w io.Writer, entries []Entry, data *ItemData, plans []Plan, opts opt
 	for _, k := range summaryOrder {
 		s := summary[k]
 		var through any
-		if s.sold+s.expired > 0 {
-			through = round2(float64(s.sold) / float64(s.sold+s.expired))
+		if n := s.sold + s.expired + s.cancelled; n > 0 {
+			through = round2(float64(s.sold) / float64(n))
 		}
 		if err := writeJSONLine(w, struct {
 			Type         string `json:"type"`

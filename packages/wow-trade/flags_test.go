@@ -21,7 +21,8 @@ func TestFlagRule(t *testing.T) {
 	it.Drain, it.DrainDays = 600, 2
 	it.Market[116] = MarketRow{Kind: "commodity", Floor: 1500, Ladder: ladder(1500, 12), Units: 40, Buys: 30, Hours: 120}
 	it.Market[110] = MarketRow{Kind: "commodity", Floor: 1400, Ladder: ladder(1400, 5), Units: 50, Buys: 360, Hours: 120}
-	it.Own[116] = ItemHouse{House: ref(116), Listings: 4, SellThrough: ref(0.25), Net: 1275}
+	it.Own[116] = ItemHouse{House: ref(116), Listings: 4, Net: 1275}
+	it.OwnST = map[int]OwnSellThrough{116: {Listings: 4, Sold: 1, Expired: 2, Cancelled: 1}}
 	f := flagItem(it, 8)
 	if f == nil || strings.Join(f.Flags, ",") != "move" {
 		t.Fatalf("move: %+v", f)
@@ -80,7 +81,8 @@ func TestFlagRuleAuctions(t *testing.T) {
 	gear := func() FlagItem {
 		return FlagItem{Key: "10331", ItemID: 10331, Name: "Scarlet Gauntlets", Units: 1, Listed: 1, UnitCost: 30000,
 			Here: 116, ListPrice: 87900, VendorSell: 2000, Market: map[int]MarketRow{},
-			Own: map[int]ItemHouse{116: {House: ref(116), Listings: 3, SellThrough: ref(0.0)}}}
+			Own:   map[int]ItemHouse{116: {House: ref(116), Listings: 3}},
+			OwnST: map[int]OwnSellThrough{116: {Listings: 3, Expired: 1, Cancelled: 2}}}
 	}
 	// 110: two sales of the key only: not enough evidence, no move.
 	it := gear()

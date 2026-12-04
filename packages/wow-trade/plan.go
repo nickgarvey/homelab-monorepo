@@ -119,16 +119,6 @@ func planItemFromPick(p *Pick, qty int) PlanItem {
 	return it
 }
 
-// applyOwnPSell puts the user's own sell-through on a pick when the ledger
-// has at least 3 listings of it on the sell house, and recomputes its
-// expected profit per unit.
-func applyOwnPSell(p *Pick, l *Ledger) {
-	if st, ok := l.ownSellThrough(p.Key, p.SellHouse); ok {
-		p.PSell, p.PSellSource = round2(st), "own"
-		p.ExpectedUnit = int64(math.Round(p.PSell*float64(p.NetUnit) - (1-p.PSell)*float64(p.DepositUnit)))
-	}
-}
-
 // allocatePlan spends budget (−1: no limit) on the picks, spreading it over
 // the methods with a positive gap so one method's mistake can't take the
 // whole run. Each such method is offered a share of the gold proportional to
@@ -320,7 +310,7 @@ func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear boo
 	if capGold > 0 {
 		assume = &capGold
 	}
-	port, ledger, _, _, err := gatherPortfolio(now, intervalH, assume)
+	port, _, _, _, err := gatherPortfolio(now, intervalH, assume)
 	if err != nil {
 		return nil, 2, err
 	}
@@ -350,9 +340,6 @@ func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear boo
 		}
 		for _, n := range notes {
 			r.Notes = append(r.Notes, m.ID+": "+n)
-		}
-		for _, p := range ps {
-			applyOwnPSell(p, ledger)
 		}
 		picks[m.ID] = ps
 	}

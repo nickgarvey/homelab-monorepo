@@ -229,23 +229,6 @@ func parseLedger(r io.Reader) (*Ledger, error) {
 	return out, sc.Err()
 }
 
-// ownSellThrough is the user's sell-through of an item on a house from the
-// ledger, when it rests on at least 3 listings there.
-func (l *Ledger) ownSellThrough(key string, house int) (float64, bool) {
-	if l == nil {
-		return 0, false
-	}
-	for _, ih := range l.Items {
-		if ih.House == nil || *ih.House != house || ih.SellThrough == nil || ih.Listings < 3 {
-			continue
-		}
-		if (ih.Key != nil && normKey(*ih.Key) == key) || (ih.Key == nil && ih.ItemID != nil && strconv.Itoa(*ih.ItemID) == key) {
-			return *ih.SellThrough, true
-		}
-	}
-	return 0, false
-}
-
 // MarketRow is one row of sql/market.sql: one item key on one house.
 type MarketRow struct {
 	House      int     `json:"house"`

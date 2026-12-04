@@ -72,15 +72,16 @@ type Evidence struct {
 	FloorMin        int64    `json:"floor_min"`
 	FloorMax        int64    `json:"floor_max"`
 	FloorNow        int64    `json:"floor_now"`
-	FloorHours      int      `json:"floor_hours"` // hours of the settle window with a listing
-	PriorFloor      int64    `json:"prior_floor"` // median daily floor before the settle window
-	Ahead           int64    `json:"ahead"`       // units on the destination priced below the list price
-	SrcAvail        int64    `json:"src_avail"`   // units on the source at or under the buy limit
+	FloorHours      int      `json:"floor_hours"`  // hours of the settle window with a listing
+	PriorFloor      int64    `json:"prior_floor"`  // median daily floor before the settle window
+	Ahead           int64    `json:"ahead"`        // units on the destination priced below the list price
+	SrcAvail        int64    `json:"src_avail"`    // units on the source at or under the buy limit
+	OwnListings     int      `json:"own_listings"` // the user's listings at the sell house over the lookback
 	OwnSold         int      `json:"own_sold"`
-	OwnResolved     int      `json:"own_resolved"`
-	OwnSellThrough  *float64 `json:"own_sell_through"`
-	Cap             int      `json:"cap"`    // 30% of buys per interval, before what is listed
-	Listed          int      `json:"listed"` // the user's units already listed on the destination
+	OwnResolved     int      `json:"own_resolved"`     // units sold, expired or cancelled
+	OwnSellThrough  *float64 `json:"own_sell_through"` // sold ÷ resolved; the chance to sell when it rests on 3+ listings
+	Cap             int      `json:"cap"`              // 30% of buys per interval, before what is listed
+	Listed          int      `json:"listed"`           // the user's units already listed on the destination
 	Vendors         []string `json:"vendors,omitempty"`
 }
 
@@ -333,13 +334,9 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 		return drop(fmt.Sprintf("break-even %.0f%% at %dh (deposit %s)", be*100, p.IntervalH, money(dep)))
 	}
 
-	st, resolved := own.SellThrough(p.Dst)
-	var stPtr *float64
-	if resolved > 0 {
-		stPtr = &st
-	}
-	if resolved >= OwnMinUnits && st < OwnPoor {
-		return drop(fmt.Sprintf("own sell-through %d of %d units", int(math.Round(st*float64(resolved))), resolved))
+	ost := own.SellThrough(p.Dst)
+	if ost.Poor() {
+		return drop(fmt.Sprintf("own sell-through %d of %d units (%d expired, %d cancelled)", ost.Sold, ost.Resolved(), ost.Expired, ost.Cancelled))
 	}
 
 	if r.Fills < HighMinFills || r.FillHours < HighMinFillHours {
@@ -388,26 +385,19 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 		Evidence: Evidence{
 			BuysPerInterval: round1(bpi), Buys: r.Buys, Fills: r.Fills, FillHours: r.FillHours, WindowFills: r.WindowFills,
 			Days: round1(days), FloorMin: r.SettledMin, FloorMax: r.SettledMax, FloorNow: r.NowFloor, FloorHours: r.SettledHours,
-			PriorFloor: prior, Ahead: ahead, SrcAvail: avail, OwnResolved: resolved, OwnSellThrough: stPtr,
+			PriorFloor: prior, Ahead: ahead, SrcAvail: avail,
 			Cap: capN, Listed: listed, Vendors: elsewhere,
 		},
 	}
-	if own != nil {
-		pick.Evidence.OwnSold = int(math.Round(st * float64(resolved)))
-	}
-	if resolved >= 3 {
-		pick.PSell, pick.PSellSource = st, "own"
-	} else {
-		pick.PSell, pick.PSellSource = pSellMarket(bpi, ahead, qty), "market"
-	}
-	pick.PSell = round2(pick.PSell)
+	pick.PSell, pick.PSellSource = round2(pSellMarket(bpi, ahead, qty)), "market"
+	ownEvidence(pick, ost)
 	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
-	pick.Tier = carryTier(pick, r, spread, jumped)
+	pick.Tier = carryTier(pick, r, spread, jumped, ost)
 	return pick, nil
 }
 
 // carryTier is the safest table a pick fits.
-func carryTier(p *Pick, r CarryRow, spread float64, jumped bool) string {
+func carryTier(p *Pick, r CarryRow, spread float64, jumped bool, own OwnSellThrough) string {
 	ev := p.Evidence
 	if r.Fills < MinFills || r.FillHours < MinFillHours || spread > MaxFloorSpread {
 		return "high"
@@ -420,7 +410,7 @@ func carryTier(p *Pick, r CarryRow, spread float64, jumped bool) string {
 		len(ev.Vendors) == 0 &&
 		p.Cost/int64(p.Qty) <= ConsMaxUnitBuy &&
 		r.SettledHours*10 >= int(SettleWindow.Hours())*8 &&
-		(ev.OwnSellThrough == nil || ev.OwnResolved < 3 || *ev.OwnSellThrough >= 0.5)
+		(!own.Enough() || own.Rate() >= 0.5)
 	if cons {
 		return "conservative"
 	}

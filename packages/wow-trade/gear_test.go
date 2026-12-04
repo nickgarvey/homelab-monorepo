@@ -84,7 +84,7 @@ func TestEvalGear(t *testing.T) {
 		return out
 	}
 
-	pick, d, drop := evalGear(lynx, to116, real(46950, 79447, 95598, 120000), scan, info, nil, 0)
+	pick, d, drop := evalGear(lynx, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0)
 	if pick == nil {
 		t.Fatalf("dropped: %+v", drop)
 	}
@@ -103,33 +103,33 @@ func TestEvalGear(t *testing.T) {
 		fake[i].SameSeller = true
 	}
 	fake[2].CheaperNow = true
-	if p, _, drop := evalGear(lynx, to116, fake, scan, info, nil, 0); p != nil || !strings.Contains(drop.Reason, "0 of 3 sales look real") {
+	if p, _, drop := evalGear(lynx, to116, fake, scan, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "0 of 3 sales look real") {
 		t.Errorf("reposts: %v %+v", p, drop)
 	}
 	// Under 50s at the 25th percentile, so list at the median.
 	cheap := lynx
 	cheap.List, cheap.PSell = 60000, 0.3
-	if p, _, _ := evalGear(cheap, to116, real(46950, 60000, 95598, 120000), scan, info, nil, 0); p == nil || p.ListPrice != 77799 ||
+	if p, _, _ := evalGear(cheap, to116, real(46950, 60000, 95598, 120000), scan, info, OwnSellThrough{}, 0); p == nil || p.ListPrice != 77799 ||
 		!strings.Contains(strings.Join(p.Flags, ","), "median") {
 		t.Errorf("median listing: %+v", p)
 	}
 	// The scan's price rose past the limit, or the scan didn't see it today.
 	high := []ScanPrice{{Key: "1121", ItemID: 1121, LastMin: i64(70000), LastSeenDay: 2528}}
-	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), high, info, nil, 0); p != nil || !strings.Contains(drop.Reason, "over the buy limit") {
+	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), high, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "over the buy limit") {
 		t.Errorf("scan price: %v %+v", p, drop)
 	}
 	old := []ScanPrice{{Key: "1121", ItemID: 1121, LastMin: i64(40000), LastSeenDay: 2526, LastSeenDate: "2026-12-01"}}
-	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), old, info, nil, 0); p != nil || !strings.Contains(drop.Reason, "not seen in the latest scan") {
+	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), old, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "not seen in the latest scan") {
 		t.Errorf("old scan: %v %+v", p, drop)
 	}
-	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), nil, info, nil, 0); p != nil || !strings.Contains(drop.Reason, "not in the Auctionator scan") {
+	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), nil, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "not in the Auctionator scan") {
 		t.Errorf("no scan line: %v %+v", p, drop)
 	}
-	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), scan, info, nil, 1); p != nil || !strings.Contains(drop.Reason, "already listed") {
+	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), scan, info, OwnSellThrough{}, 1); p != nil || !strings.Contains(drop.Reason, "already listed") {
 		t.Errorf("listed: %v %+v", p, drop)
 	}
 	// No scan at all: kept, flagged unchecked.
-	if p, _, _ := evalGear(lynx, to116, real(46950, 79447, 95598), nil, nil, nil, 0); p == nil || p.Cost != 49800 ||
+	if p, _, _ := evalGear(lynx, to116, real(46950, 79447, 95598), nil, nil, OwnSellThrough{}, 0); p == nil || p.Cost != 49800 ||
 		!strings.Contains(strings.Join(p.Flags, ","), "unchecked") {
 		t.Errorf("unchecked: %+v", p)
 	}
@@ -141,7 +141,7 @@ func TestEvalGear(t *testing.T) {
 	for _, p := range []int64{9899, 15000, 16940, 20000, 27655} {
 		sales = append(sales, GearSale{House: 110, ItemID: 6543, Bonus: 12761, UnitPrice: p})
 	}
-	p, _, drop := evalGear(bracers, to110, sales, bscan, info, nil, 0)
+	p, _, drop := evalGear(bracers, to110, sales, bscan, info, OwnSellThrough{}, 0)
 	if p == nil {
 		t.Fatalf("resale dropped: %+v", drop)
 	}
@@ -149,7 +149,7 @@ func TestEvalGear(t *testing.T) {
 		p.Name != "Willow Bracers of Shadow Wrath" || p.Tier != "high" { // deposit estimated
 		t.Errorf("resale: %+v", p)
 	}
-	if p, _, drop := evalGear(bracers, to110, sales[:4], bscan, info, nil, 0); p != nil || !strings.Contains(drop.Reason, "4 of 4") {
+	if p, _, drop := evalGear(bracers, to110, sales[:4], bscan, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "4 of 4") {
 		t.Errorf("too few resale sales: %v %+v", p, drop)
 	}
 }

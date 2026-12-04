@@ -154,7 +154,8 @@ func TestEvalCarryTonight(t *testing.T) {
 	}
 
 	// Swiftstrike Steak: the user sold 18 of 61.
-	own := &OwnStats{Sold: map[int]int{HouseBlackwater: 18}, Failed: map[int]int{0: 43}, Listed: map[int]int{}}
+	own := &OwnStats{HouseKnown: true, Posts: map[int]int{HouseBlackwater: 9}, Sold: map[int]int{HouseBlackwater: 18},
+		Expired: map[int]int{HouseBlackwater: 30}, Cancelled: map[int]int{HouseBlackwater: 13}, Listed: map[int]int{}}
 	if _, d := evalCarry(row(250072, "Swiftstrike Steak", 2000, 800, 10), params, own, 0); d == nil || !strings.Contains(d.Reason, "18 of 61") {
 		t.Errorf("own sell-through: %+v", d)
 	}

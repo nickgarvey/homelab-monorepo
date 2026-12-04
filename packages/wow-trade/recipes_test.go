@@ -19,7 +19,7 @@ func recipeRow() RecipeRow {
 
 func TestEvalRecipe(t *testing.T) {
 	p := RecipeParams{Src: HouseAlliance, Dst: HouseBlackwater, IntervalH: 8, WindowH: 60}
-	pick, d, drop := evalRecipe(recipeRow(), p, nil, 0)
+	pick, d, drop := evalRecipe(recipeRow(), p, nil, OwnSellThrough{}, 0)
 	if pick == nil {
 		t.Fatalf("dropped: %+v", drop)
 	}
@@ -57,12 +57,12 @@ func TestEvalRecipe(t *testing.T) {
 		{"all reposts", func(r *RecipeRow) { r.RepostLike = 10; r.SaleMed = 0 }, nil, 0, "every sale"},
 		{"listed", func(r *RecipeRow) {}, nil, 1, "already listed"},
 		{"own never sold", func(r *RecipeRow) {},
-			&OwnStats{Sold: map[int]int{}, Failed: map[int]int{116: 4}, Listed: map[int]int{}}, 0, "never sold"},
+			&OwnStats{Sold: map[int]int{}, Expired: map[int]int{116: 3}, Cancelled: map[int]int{116: 1}, Listed: map[int]int{}}, 0, "never sold"},
 	}
 	for _, c := range cases {
 		r := recipeRow()
 		c.mod(&r)
-		pick, _, drop := evalRecipe(r, p, c.own, c.held)
+		pick, _, drop := evalRecipe(r, p, c.own, OwnSellThrough{}, c.held)
 		if pick != nil || !strings.Contains(drop.Reason, c.want) {
 			t.Errorf("%s: pick %v, drop %+v", c.name, pick, drop)
 		}

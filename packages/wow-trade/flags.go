@@ -39,9 +39,12 @@ type FlagItem struct {
 	// and DrainDays the days of that window it has been posted there.
 	Drain     int64
 	DrainDays float64
-	// The item on each house: its market and the user's history there.
+	// The item on each house: its market, the user's ledger there (bank
+	// alt: net and deposits lost) and the own sell-through every command
+	// shares (all characters, over the lookback).
 	Market map[int]MarketRow
 	Own    map[int]ItemHouse
+	OwnST  map[int]OwnSellThrough
 }
 
 // HouseOutlook is one house's expected result for the item.
@@ -122,8 +125,8 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 		}
 	}
 	auction := ok && m.Kind == "auction"
-	ih, okOwn := it.Own[house]
-	own := okOwn && ih.Listings >= 3 && ih.SellThrough != nil
+	ost := it.OwnST[house]
+	own := ost.Enough()
 	if auction && !own {
 		if m.Sales < AuctionMinSales {
 			o.Note = fmt.Sprintf("not enough evidence on %d (%d sales of this key)", house, m.Sales)
@@ -149,7 +152,7 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 	}
 	switch {
 	case own:
-		o.PSell, o.PSource = *ih.SellThrough, "own"
+		o.PSell, o.PSource = ost.Rate(), "own"
 	case auction:
 		copies := max(0, m.unitsAtOrBelow(price)-ours)
 		o.PSell, o.PSource = math.Min(AuctionMaxP, spi/float64(copies+1)), "market"
@@ -339,14 +342,14 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 
 // flagItems builds the items from the ledger's open lots and the holdings
 // snapshot (items no lot accounts for), keyed by item key.
-func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postInfo, now time.Time) ([]FlagItem, []string) {
+func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postInfo, own map[string]*OwnStats, now time.Time) ([]FlagItem, []string) {
 	items := map[string]*FlagItem{}
 	costs := map[string][2]int64{} // cost sum, units with a cost
 	var order []string
 	get := func(k, name string) *FlagItem {
 		it := items[k]
 		if it == nil {
-			it = &FlagItem{Key: k, ItemID: keyItemID(k), Name: name, Market: map[int]MarketRow{}, Own: map[int]ItemHouse{}}
+			it = &FlagItem{Key: k, ItemID: keyItemID(k), Name: name, Market: map[int]MarketRow{}, Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{}}
 			items[k] = it
 			order = append(order, k)
 		}
@@ -422,6 +425,9 @@ func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postI
 		if c := costs[k]; c[1] > 0 {
 			it.UnitCost = c[0] / c[1]
 		}
+		for _, h := range []int{HouseAlliance, HouseBlackwater} {
+			it.OwnST[h] = own[k].SellThrough(h)
+		}
 		for h, r := range mkt[k] {
 			it.Market[h] = r
 			if it.VendorSell == 0 {
@@ -467,7 +473,11 @@ func runFlags(now time.Time, intervalH int) (*FlagReport, error) {
 		r.Notes = append(r.Notes, err.Error()+"; vendor prices of gear unknown, deposits counted at 1c")
 		posts = map[string]*postInfo{}
 	}
-	items, unknown := flagItems(ledger, hs, mkt, posts, now)
+	own, err := readOwn(now, map[string]int{})
+	if err != nil {
+		r.Notes = append(r.Notes, err.Error()+"; own sell-through unknown, p from the market")
+	}
+	items, unknown := flagItems(ledger, hs, mkt, posts, own, now)
 	r.Evaluated, r.Unknown = len(items), unknown
 	if unknown == nil {
 		r.Unknown = []string{}
