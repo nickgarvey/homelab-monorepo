@@ -1,0 +1,3 @@
+{"name": "Gear: test", "created": 1799999970, "interval_h": 8, "items": [
+  {"item_id": 100, "key": "100", "name": "Alpha", "method": "gear", "buy_house": 110, "sell_house": 116, "qty": 10, "max_unit": 100, "list_unit": 200}
+]}
