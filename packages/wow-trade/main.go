@@ -61,6 +61,8 @@ Commands:
             --cap GOLD            spend at most this
             --dry-run             write nothing
             --force               plan even when the gate fails
+            --no-gear             leave gear out (the model takes ~1 min;
+                                  its output is reused when under 1h old)
             --md                  markdown instead of JSON
 
 Environment: WOWAH_ROOT, WOWGD_ROOT (local copies; default ~/wow-ah,
@@ -176,6 +178,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		capGold := fs.Float64("cap", 0, "")
 		dry := fs.Bool("dry-run", false, "")
 		force := fs.Bool("force", false, "")
+		noGear := fs.Bool("no-gear", false, "")
 		md := fs.Bool("md", false, "")
 		if err := fs.Parse(args); err != nil {
 			return 2, err
@@ -189,7 +192,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if err != nil {
 			return 2, err
 		}
-		r, code, err := runPlan(now, h, int64(math.Round(*capGold*10000)), *dry, *force)
+		r, code, err := runPlan(now, h, int64(math.Round(*capGold*10000)), *dry, *force, *noGear)
 		if err != nil {
 			return 2, err
 		}

@@ -230,7 +230,7 @@ func planName(now time.Time) string {
 // runPlan gathers everything, allocates and (unless dry) writes the record
 // and the buy list. The second value is the exit code: 1 when the
 // freshness gate stops the plan.
-func runPlan(now time.Time, intervalH int, capGold int64, dry, force bool) (*PlanReport, int, error) {
+func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear bool) (*PlanReport, int, error) {
 	r := &PlanReport{Generated: now.UTC(), Name: planName(now), IntervalH: intervalH, DryRun: dry, Forced: force,
 		Cap: capGold, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
 	in, err := gatherFresh(now, intervalH, false)
@@ -277,9 +277,11 @@ func runPlan(now time.Time, intervalH int, capGold int64, dry, force bool) (*Pla
 		if !m.Enabled || m.Screen == nil {
 			continue
 		}
-		ps, notes, err := m.Screen(ScreenCtx{Now: now, IntervalH: intervalH})
+		ps, notes, err := m.Screen(ScreenCtx{Now: now, IntervalH: intervalH, NoGear: noGear})
 		if err != nil {
-			return nil, 2, fmt.Errorf("%s screen: %w", m.ID, err)
+			// One method failing leaves it without picks; the others still plan.
+			r.Notes = append(r.Notes, fmt.Sprintf("%s: screen failed, no picks: %v", m.ID, err))
+			continue
 		}
 		for _, n := range notes {
 			r.Notes = append(r.Notes, m.ID+": "+n)

@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,18 +32,46 @@ type Method struct {
 type ScreenCtx struct {
 	Now       time.Time
 	IntervalH int
+	NoGear    bool // plan --no-gear: skip the gear model
 }
 
 // methods is the registry, in report order. A new method is one line here.
 var methods = []Method{
 	{ID: "carry", Enabled: true, Screen: carryScreen},
-	{ID: "gear"},    // Screen: gearScreen once gear.go lands
-	{ID: "recipes"}, // Screen: recipesScreen once recipes.go lands
-	{ID: "crafts"},  // needs professions
+	{ID: "gear", Enabled: true, Screen: gearScreen},
+	{ID: "recipes", Enabled: true, Screen: recipesScreen},
+	{ID: "crafts"}, // needs professions
 }
 
 func carryScreen(c ScreenCtx) ([]*Pick, []string, error) {
 	r, err := runCarry(c.Now, c.IntervalH, "both", 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	return r.Picks, r.Notes, nil
+}
+
+// GearReuseAge: plan reuses the gear model's last output when it is younger
+// than this, instead of running the model again (~1 min).
+const GearReuseAge = time.Hour
+
+func gearScreen(c ScreenCtx) ([]*Pick, []string, error) {
+	if c.NoGear {
+		return nil, []string{"skipped (--no-gear)"}, nil
+	}
+	reuse := false
+	if st, err := os.Stat(filepath.Join(gearDir(), "out", "candidates_all.csv")); err == nil && c.Now.Sub(st.ModTime()) < GearReuseAge {
+		reuse = true
+	}
+	r, err := runGear(c.Now, GearOptions{IntervalH: c.IntervalH, Reuse: reuse})
+	if err != nil {
+		return nil, nil, err
+	}
+	return r.Picks, r.Notes, nil
+}
+
+func recipesScreen(c ScreenCtx) ([]*Pick, []string, error) {
+	r, err := runRecipes(c.Now, c.IntervalH)
 	if err != nil {
 		return nil, nil, err
 	}
