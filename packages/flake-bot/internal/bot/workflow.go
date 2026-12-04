@@ -11,7 +11,6 @@ import (
 	"time"
 
 	enumspb "go.temporal.io/api/enums/v1"
-	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
@@ -331,9 +330,6 @@ func failedSummary(b BuildResult) string {
 // minutes. Existing ones are left as they are. Each one's Note says what it
 // does, for the Temporal UI. The worker calls it at start.
 func EnsureSchedules(ctx context.Context, c client.ScheduleClient) error {
-	if err := deleteRenamedSchedules(ctx, c); err != nil {
-		return err
-	}
 	for _, s := range []client.ScheduleOptions{
 		{
 			ID:   WowAddonScheduleID,
@@ -366,20 +362,6 @@ func EnsureSchedules(ctx context.Context, c client.ScheduleClient) error {
 		s.Overlap = enumspb.SCHEDULE_OVERLAP_POLICY_SKIP
 		if _, err := c.Create(ctx, s); err != nil && !errors.Is(err, temporal.ErrScheduleAlreadyRunning) {
 			return fmt.Errorf("schedule %s: %w", s.ID, err)
-		}
-	}
-	return nil
-}
-
-// deleteRenamedSchedules deletes the Schedules under their old names
-// (flake-bot-updaters, flake-bot-update, flake-bot-dev), which would otherwise
-// keep starting the old workflow types beside the renamed ones.
-func deleteRenamedSchedules(ctx context.Context, c client.ScheduleClient) error {
-	for _, id := range []string{"flake-bot-updaters", "flake-bot-update", "flake-bot-dev"} {
-		err := c.GetHandle(ctx, id).Delete(ctx)
-		var nf *serviceerror.NotFound
-		if err != nil && !errors.As(err, &nf) {
-			return fmt.Errorf("delete schedule %s: %w", id, err)
 		}
 	}
 	return nil
