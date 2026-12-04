@@ -405,6 +405,26 @@
         "type": "sourcehut"
       }
     },
+    "luciole": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796393438,
+        "narHash": "sha256-FMj2asLRYZrfiwIvfs8rzbzq3gYwVNJGXQOADwxMkMk=",
+        "owner": "noctalia-dev",
+        "repo": "luciole",
+        "rev": "be890a1fcc136f55942b5d1858969f525a1ad00d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "noctalia-dev",
+        "repo": "luciole",
+        "type": "github"
+      }
+    },
     "microvm": {
       "inputs": {
         "nixpkgs": [
@@ -627,6 +647,7 @@
         "disko": "disko",
         "helium-browser": "helium-browser",
         "home-manager": "home-manager",
+        "luciole": "luciole",
         "microvm": "microvm",
         "nixos-hardware": "nixos-hardware",
         "nixos-raspberrypi": "nixos-raspberrypi",

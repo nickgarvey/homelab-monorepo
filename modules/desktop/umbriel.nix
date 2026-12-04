@@ -1,6 +1,6 @@
-# The Umbriel Wayland compositor session, with the noctalia shell (bar, launcher, notifications, clipboard history).
+# The Umbriel Wayland compositor session, with the noctalia shell (bar, launcher, notifications, clipboard history) and the Luciole file manager.
 
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, inputs, ... }:
 
 let
   # Puts kanata on the layer without home-row mods once a game window (a
@@ -83,6 +83,8 @@ in
     '';
   };
 
+  imports = [ inputs.luciole.nixosModules.default ];
+
   config = {
     # Umbriel brings its session units (start-umbriel -> umbriel.service ->
     # umbriel-session.target -> graphical-session.target), its portal, and
@@ -109,6 +111,14 @@ in
         RestartSec = 2;
       };
     };
+
+    # Luciole, noctalia's file manager. Its package registers
+    # org.freedesktop.FileManager1, which noctalia's "Show in folder" calls,
+    # and its desktop entry handles folders. GVfs gives it Trash and network
+    # locations.
+    programs.luciole.enable = true;
+    services.gvfs.enable = true;
+    xdg.mime.defaultApplications."inode/directory" = "dev.noctalia.luciole.desktop";
 
     # Battery and charging state for noctalia's battery widget.
     services.upower.enable = true;
