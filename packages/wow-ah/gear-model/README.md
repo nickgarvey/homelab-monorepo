@@ -23,7 +23,7 @@ Everything runs on talos from the repo root. `$G` is a directory for the inputs,
 
 The `gear-model` flake output carries the Python environment and the tools
 (`gear-model`, `gear-model-inputs`, `gear-model-cheapupgrades`,
-`gear-model-gearquest`). `nix run .#wow-trade -- gear` runs steps 2-6 itself
+`gear-model-gearquest`). `wow-trade plan`'s gear screen runs steps 2-6 itself
 with `$G` = `~/.cache/wow-trade/gear`: it regenerates the addon tables, the item
 inputs and the item-data export on every run (keeping the earlier file, with
 a note, when a refresh fails), and needs `suffix_stats.parquet` copied there

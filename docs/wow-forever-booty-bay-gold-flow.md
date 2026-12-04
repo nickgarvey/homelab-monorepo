@@ -91,8 +91,8 @@ sales by gold:
 
 | Kind | g/day on 116 | Method |
 |---|---|---|
-| Gear (with the gear ids Battle.net has no record of) | ~10.5k | gear (`wow-trade gear`) |
-| Commodities whose 116 median floor × 0.85 beats 110's by 1.5s+, with fills in 4+ hours | ~13.9k | carry (`wow-trade carry`) |
+| Gear (with the gear ids Battle.net has no record of) | ~10.5k | gear |
+| Commodities whose 116 median floor × 0.85 beats 110's by 1.5s+, with fills in 4+ hours | ~13.9k | carry |
 | Commodities without that gap, raw (herbs, cloth, leather, cooking meat) | ~9.3k | none |
 | Commodities without that gap, crafted (bars, cured hide, bolts, transmutes) | ~6.8k | none (no crafting professions) |
-| Recipes, pets, bags | ~3.5k (110: ~20k) | recipes (`wow-trade recipes`) |
+| Recipes, pets, bags | ~3.5k (110: ~20k) | recipes |

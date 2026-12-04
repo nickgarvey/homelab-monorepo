@@ -1,6 +1,6 @@
 ---
 name: wow-trading
-description: Run the user's World of Warcraft: Forever trading system, a portfolio of trading methods (cross-house commodity carries, gear, recipes, crafts later) built mostly around arbitrage between the Alliance house (110) and Blackwater (116). The `wow-trade` CLI does the routine work from the Journalator logs, the holdings snapshot, Auctionator scans and our auction data; this skill adds the judgment. Use when asked how their auctions are doing, to check their listings, what they made or lost, what to buy, carry, flip or craft, to plan their trades, whether something is on the wrong house, about their portfolio or allocation across methods, or to read their Journalator logs or Auctionator scans.
+description: Run the user's World of Warcraft: Forever trading system, a portfolio of trading methods (commodity carries, gear, recipes) built around buying on the Alliance house (110) and mostly selling on Blackwater (116). The `wow-trade` CLI does the routine work from the Journalator logs, the holdings snapshot, Auctionator scans and our auction data; this skill adds the judgment. Use when asked how their auctions are doing, to check their listings, what they made or lost, what to buy, carry or flip, to plan their trades, whether something is on the wrong house, about their portfolio or allocation across methods, or to read their Journalator logs or Auctionator scans.
 ---
 
 # The user's WoW Forever trading system
@@ -60,14 +60,15 @@ interval without asking.
 5. **Plan**: `wow-trade plan --interval <i> --dry-run --md [--cap GOLD]`.
    Spends the deployable gold on the methods' picks, most underweight method
    first. `--no-gear` skips the gear model (about a minute; its output is
-   reused for an hour). Its markdown ends with carry's three tier tables
-   sized to the same budget (see "Report"). Present both, with your checks.
-6. **Write it** once the user agrees: have them scan at the source
-   auctioneer and `/reload`, then run the same `plan` without `--dry-run`.
-   `plan --help` covers the buy check it runs first, `--source 110|116`
-   (one auctioneer only) and `--no-scan` (only when the user asks to buy
-   on the collector's prices). Say which picks the scan dropped. Then tell the user to
-   `/reload`: the next auctioneer turns the buy list into an Auctionator
+   reused for an hour). Its markdown ends with each screen's evidence and
+   drops, and carry's three tier tables sized to the same budget (see
+   "Report"). Present them with your checks.
+6. **Write it** once the user agrees: have them scan at the Alliance
+   auctioneer (110, where every pick is bought) and `/reload`, then run the
+   same `plan` without `--dry-run`. `plan --help` covers the buy check it
+   runs first and `--no-scan` (only when the user asks to buy on the
+   collector's prices). Say which picks the scan dropped. Then tell the
+   user to `/reload`: the next auctioneer turns the buy list into an Auctionator
    shopping list capped at each buy limit, and since the cap checks only
    the cheapest listing, they check the price per unit in the buy dialog.
 7. **If over 30 minutes pass before they buy**, have them scan and `/reload`
@@ -97,11 +98,10 @@ The commands apply the rules; you look for what the rules can't see.
   `near the jump limit`), one whose demand is a few fills, or one priced at
   a single seller's wall.
 - **Faction-only demand.** Carry drops an item whose every known use
-  (quests needing it, recipes taking it) serves only Alliance when carrying
-  to 116 (Tough Condor Meat), or only Horde when carrying to 110. It knows
-  only those uses: an item eaten or worn, with no quest or recipe (Redridge
-  Goulash itself), is not judged, so check such picks with `item_demand`
-  and `game_item`.
+  (quests needing it, recipes taking it) serves only Alliance (Tough Condor
+  Meat). It knows only those uses: an item eaten or worn, with no quest or
+  recipe (Redridge Goulash itself), is not judged, so check such picks with
+  `item_demand` and `game_item`.
 - **Resets and sweeps.** A floor that jumped 4-8x in an hour is a reset
   (doc: "Markets get reset"). A market cleared on 116 may have been carried
   to 113, not bought (doc: "How sales were counted"). Check other houses
@@ -174,7 +174,8 @@ nix run .#journalator -- auctionator history 10560
 ```
 
 With our AuctionatorNeutralHouse addon (`nix run .#wow-addons -- companion
-status`), `PvP Neutral` is 116 and `PvP Alliance` is 110. Forever suffix keys
+status`), `PvP Alliance` is 110 (the table `plan` checks) and `PvP Neutral`
+is 116 (for reading by hand). Forever suffix keys
 are `gr:<item>:<index into Auctionator.Utilities.SuffixLabels>`
 (`Data_Forever/Suffixes.lua` in Auctionator, which also maps bonus ids to
 indices: of the Eagle 5, of the Tiger 12, of the Monkey 51); `auctionator
@@ -193,7 +194,7 @@ item are usually other suffixes, so check the exact one.
    interval and the expected ROI, (p × net − (1 − p) × deposit) ÷ buy.
    Explain the picks and anything you doubted or dropped.
 4. **Three tiers** for carries, from the end of `plan --md` (the same
-   tables as `carry --md` at the plan's budget): high risk, balanced,
+   tables sized to the plan's budget): high risk, balanced,
    conservative, each a complete alternative (not added together), with
    buy limit, quantity, cost, list price, net per unit, total net, ROI,
    deposit and break-even at the interval, evidence, and a totals row. If a

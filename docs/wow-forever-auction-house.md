@@ -114,9 +114,7 @@ reads it:
 - `prices [--items 10560,9061] [--day latest|today|N|DATE]`: per item, the
   minimum unit price at the last scan that saw it, and the chosen day's units
   available and low and high minimum;
-- `history ITEM`: the same, per day, for one item;
-- `posts` and `vendor`: the user's posting history and Auctionator's vendor
-  price cache.
+- `history ITEM`: the same, per day, for one item.
 
 What a scan is:
 
@@ -424,9 +422,9 @@ check interval.
 
 ### How gear picks are made
 
-`wow-trade gear` runs the model on refreshed inputs and applies these
-rules; `--reuse` re-checks its last output after a new scan. The rules,
-and why:
+`wow-trade plan`'s gear screen runs the model on refreshed inputs (reusing
+its output while under an hour old) and applies these rules. The rules, and
+why:
 
 - **The click-worth minimum per sale and the gear return**
   ([Allocation](#allocation)): expected profit per listing ÷ (buy +
@@ -452,10 +450,11 @@ and why:
 
 ### Experiment log
 
-Gear trades listed by hand, with the model's prediction per 8h listing on
-the destination and the 8h deposit the game charged on 116. Plan records tag
-every gear buy a plan makes; read those outcomes with `journalator ledger`
-(its `--plans` defaults to the plan records) rather than adding rows here.
+The first gear trades, with the model's prediction per 8h listing on the
+destination and the 8h deposit the game charged on 116. Plan records tag
+every gear buy a plan makes; read the outcome of those (the last row
+included) with `journalator ledger`, whose `--plans` defaults to the plan
+records, rather than adding rows here.
 
 | Listed (UTC) | Item | Route | Bought at | Listed at | 8h deposit | Predicted sell / 8h | Break-even | Net if sold | Outcome |
 |---|---|---|---|---|---|---|---|---|---|
@@ -464,6 +463,7 @@ every gear buy a plan makes; read those outcomes with `journalator ledger`
 | 2026-12-03 07:02 | Lei of Lilies | 110→116 | 6g70s | 11g10s | 1g30s | 56% (own history 25%) | 32% | 2g74s | expired unsold after 8h (mail collected 2026-12-04 00:58; lost 1g30s); held |
 | 2026-12-03 07:03 | Blue Suede Shoes | 110→116 | 96s79c | 2g45s | 96s65c | 14% | 46% | 1g11s | sold 14:23 (7h20m); net 1g11s46c, as predicted, despite the 14% forecast |
 | 2026-12-03 07:04 | Minor Recombobulator | 110→116 | 69s98c | 1g50s | 6s | about 25% | 9% | 58s | expired unsold after 8h (mail collected 2026-12-04 00:58; lost 6s); 4 listed under it at 1g43s by then |
+| 2026-12-04 17:40 | Selenium Chain of the Boar | 110→116 | 99s | 3g29s (plan said 2g79s08c, the 25th percentile; the user took about the median, 3g27s) | 52s82c | 41% at 2g79s (model; sales pooled over 8 suffixes, none listed on 116) | 23% at 3g29s | 1g81s | pending |
 
 ## Recipes, pets and bags
 
@@ -475,7 +475,7 @@ Mender's Leather Shoes was posted at 1.9–4.9g where 116's 3 sales went at a
 median 1g; Prairie Wolf Pup Carrier at 4.2–5.7g against a 2g median;
 Recipe: Redridge Goulash (an Alliance recipe) at 44s against 30s.
 
-`wow-trade recipes` applies this rule. It counts a sale as the cheapest copy
+`wow-trade plan`'s recipes screen applies this rule. It counts a sale as the cheapest copy
 vanishing at LONG or VERY_LONG time left with no cheaper copy within 6h, at
 most one per item per hour, and leaves out repost-like sales (another copy
 at a price outside ±15% with the same price ending within 6h).
@@ -498,7 +498,7 @@ unit of the same recipe waits for the next buyer.
 
 ## Crafting
 
-Not implemented: the user has no crafting professions.
+There is no crafts method: the user has no crafting professions.
 
 ## Methods and allocation
 
@@ -525,12 +525,11 @@ buy limit, quantity, list price, net, deposit, p of selling within the
 interval and its source, tier, evidence). The registry is the `methods` list
 in `packages/wow-trade/portfolio.go`.
 
-| Method | Command | Rule | Status |
-|---|---|---|---|
-| carry | `wow-trade carry` | Commodities bought on one house and sold on the other, both directions: the [Arbitrage method](#arbitrage-method) | enabled; experimental until it graduates |
-| gear | `wow-trade gear` | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
-| recipes | `wow-trade recipes` | Recipes, pets and bags: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
-| crafts | none | [Crafting](#crafting) | registered without a screen |
+| Method | Rule | Status |
+|---|---|---|
+| carry | Commodities bought on 110 and sold on 116: the [Arbitrage method](#arbitrage-method) | enabled; experimental until it graduates |
+| gear | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
+| recipes | Recipes, pets and bags: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
 
 `wow-trade status` shows each method's live state. A new method is a new
@@ -622,7 +621,7 @@ fewer than 3 sales. Only sales at or above the price count: a buyer who
 paid 75s would not have paid our 3g. Counting every sale put p at the 60%
 cap for nearly every recipe on 116 (Formula: Enchant Gloves - Mining
 listed at 3.15g with 25 sales at 75s-2.99g in a week: 60%, now 0%).
-`wow-trade recipes` takes its p the same way, from the sales at or above
+The recipes screen takes its p the same way, from the sales at or above
 its list price.
 
 - **move:** the other house expects more per listing.
@@ -635,7 +634,7 @@ on the item at its house over 7 days) and, for a move, the gain per listing.
 
 ### Own sell-through
 
-Every command (carry, recipes, gear, plan, flags) uses one definition of
+Every screen (carry, recipes, gear) and `flags` use one definition of
 the user's own sell-through of an item key on a house: units sold ÷ (sold +
 expired + cancelled), from Journalator over the last 7 days, every
 character. A cancel counts like an expiry: its deposit is lost and the
@@ -656,23 +655,23 @@ No analysis runs on stale data (the user's rule). `wow-trade fresh
 - the auctions at the house last visited are older than the check interval;
 - Journalator's save is older than the holdings (2 minutes' slack);
 - the local collector copy is over 2 hours old (`wow-trade sync`);
-- with `--buy`, the Auctionator table of a house bought from (`--source`,
-  default both) is not from today, or the file is over 30 minutes old. The
-  file's age alone proves nothing: every `/reload` saves it, with the
+- with `--buy`, the Auctionator table of 110 (`PvP Alliance`), where every
+  pick is bought, is not from today, or the file is over 30 minutes old.
+  The file's age alone proves nothing: every `/reload` saves it, with the
   other house's old table inside.
 
 The fix is nearly always: on Bankalt Gur, open the mailbox, open the
 auctioneer, then `/reload`. The other house's auctions are its last snapshot
 plus Journalator's events since; ask for a visit when they are older than
-one check interval. `plan` runs the gate, and the buy check on each house
-its picks are bought from (`plan --help`).
+one check interval. `plan` runs the gate, and the buy check before it
+writes (`plan --help`).
 
 ## Arbitrage method
 
-`wow-trade carry` screens every commodity for carries between the houses
-and prints three tier tables; `wow-trade plan` takes its picks. Its
-thresholds are in [Allocation](#allocation) and `config.go`. The user
-carries 110 → 116. What the screen checks, and why:
+`wow-trade plan`'s carry screen checks every commodity for carries from 110
+to 116; `plan --md` ends with its three tier tables and what it dropped. Its
+thresholds are in [Allocation](#allocation) and `config.go`. What the screen
+checks, and why:
 
 - **Sale price: the destination's lowest hourly floor over the last 24h,
   not the current ask.** A floor more than 35% above the item's earlier
@@ -686,9 +685,8 @@ carries 110 → 116. What the screen checks, and why:
   (same auction id, smaller quantity) is a sale; one that vanishes whole may
   be a cancel, an expiry or a repricing. A pick needs 3 partial fills in 4
   different hours over 7 days (2 in 2 for the high-risk table).
-- **Buy price:** the source's listings walked for the quantity wanted. When
-  the source house's Auctionator scan is from today and newer than the
-  collector, the buy prices come from it, and a pick it prices over its buy
+- **Buy price:** 110's listings walked for the quantity wanted. When 110's
+  Auctionator scan is from today and newer than the collector, the buy prices come from it, and a pick it prices over its buy
   limit, or doesn't show, is dropped (Orange Dye went from 5.5s back to 10s
   within an hour on 2026-11-29).
 - **Vendors and faction:** an item a vendor sells in a destination town, or
