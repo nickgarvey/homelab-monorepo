@@ -273,6 +273,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		tier := fs.String("tier", "", "`conservative|balanced|high`: carry picks only from that carry table (the tier and safer ones); other methods are unaffected")
 		source := fs.Int("source", 0, "`110|116`: only picks bought on that house (the auctioneer the user is going to)")
 		noScan := fs.Bool("no-scan", false, "write the plan without a fresh Auctionator scan of the houses bought from, when the user asks to: buy prices from the collector")
+		minNet := fs.Float64("min-net", 0.5, "`GOLD` each line must net if it all sells: per unit for gear and recipes, per stack for carries (the user's click-worth rule); 0 to measure what the rule costs")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {
 			return exitFor(err), err
@@ -289,6 +290,11 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if _, ok := tierRank[*tier]; *tier != "" && !ok {
 			return 2, fmt.Errorf("--tier must be conservative, balanced or high, not %q", *tier)
 		}
+		if *minNet < 0 {
+			return 2, errors.New("--min-net must be 0 or more")
+		}
+		MinNetSale = int64(math.Round(*minNet * 10000))
+		MinLineNet = MinNetSale
 		if _, err := sourceHouses(*source); err != nil {
 			return 2, err
 		}

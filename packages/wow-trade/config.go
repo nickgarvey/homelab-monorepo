@@ -131,8 +131,6 @@ var ignoredVendorPrefixes = []string{"Mister Graphed", "[UNUSED]"}
 // Recipe and gear methods (`wow-trade recipes`, `wow-trade gear`): the doc's
 // "Recipes, pets and bags" and "How gear picks are made".
 const (
-	MinNetSale = 5000 // 50s: the user's minimum net per sale for recipes and gear
-
 	RecipeWindow      = 60 * time.Hour      // sales counted over this
 	RecipeMinSales    = 8                   // hours with a cheapest-copy sale on the destination
 	RecipeMinDays     = 2                   // ...on at least this many days
@@ -150,4 +148,13 @@ const (
 	GearMinExpected   = 0.10                // expected profit per listing ÷ (buy + deposit): below it the gold is better left free
 	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110
 	ScanRealmNeutral  = "PvP Neutral"       // ...and for 116 (our AuctionatorNeutralHouse addon)
+)
+
+// The user's click-worth rule (2026-12-04): every line of a plan must flow
+// at least 50s if it all sells. An item that doesn't stack (gear, recipes)
+// must net that per unit; a stacking one (a carry) over its whole stack.
+// Vars so `plan --min-net` can set both, to measure what the rule costs.
+var (
+	MinNetSale int64 = 5000 // per sale of a non-stacking item
+	MinLineNet int64 = 5000 // per line of a stacking item, all units sold
 )

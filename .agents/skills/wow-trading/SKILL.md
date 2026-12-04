@@ -218,8 +218,10 @@ item are usually other suffixes, so check the exact one.
 
 The user's rules, which the commands apply and you must not override:
 size to at most 30% of the destination's real buys over the listing window,
-minus what is already listed or held; gear and recipe picks net at least 50s per
-sale, and every gear trade is a logged experiment; deposits are scored at
+minus what is already listed or held; every line of a plan flows at least
+50s if it all sells (per unit for gear and recipes, per stack for carries:
+the user's clicks are worth that; `plan --min-net` changes it only to
+measure what the rule costs), and every gear trade is a logged experiment; deposits are scored at
 the check interval; buy lists are named by type and Pacific time; 10% of
 the bankroll stays as cash. For a long result, publish a page (Artifact) and
 give the link.

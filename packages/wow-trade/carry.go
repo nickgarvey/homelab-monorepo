@@ -442,6 +442,9 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	if roi := float64(net*int64(qty)) / float64(cost); roi < MinROI {
 		return drop(fmt.Sprintf("ROI %.0f%% under %.0f%%", roi*100, MinROI*100))
 	}
+	if line := net * int64(qty); line < MinLineNet {
+		return drop(fmt.Sprintf("the line nets %s (%d × %s), under %s", money(line), qty, money(net), money(MinLineNet)))
+	}
 
 	var ahead, avail int64
 	for _, l := range r.DstLadder {
@@ -565,6 +568,9 @@ func planTier(picks []*Pick, tier string, budget int64) TierPlan {
 			}
 		}
 		net := int64(float64(p.ListPrice)*(1-p.cut)) - cost/int64(qty)
+		if net*int64(qty) < MinLineNet {
+			continue
+		}
 		row := PlanRow{ItemID: p.ItemID, Key: p.Key, Name: p.Name, Qty: qty, BuyLimit: p.BuyLimit, Cost: cost,
 			TotalNet: net * int64(qty), ROI: round2(float64(net*int64(qty)) / float64(cost)), pick: p}
 		plan.Rows = append(plan.Rows, row)

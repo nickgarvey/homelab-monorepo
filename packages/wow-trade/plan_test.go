@@ -18,6 +18,7 @@ func pick(method string, id, qty int, unit, list, dep int64, p float64) *Pick {
 }
 
 func TestAllocatePlanOrderAndBudget(t *testing.T) {
+	noLineMin(t)
 	stats := []*MethodStat{
 		{Method: "carry", Enabled: true, Gap: 3000},
 		{Method: "gear", Enabled: true, Gap: 8000}, // most underweight: first
@@ -57,6 +58,7 @@ func TestAllocatePlanOrderAndBudget(t *testing.T) {
 }
 
 func TestAllocatePlanEqualGapsSmallCap(t *testing.T) {
+	noLineMin(t)
 	// A small cap with equal gaps is split evenly, not all to the first method.
 	stats := []*MethodStat{
 		{Method: "carry", Enabled: true, Gap: 100000},
@@ -93,6 +95,7 @@ func TestAllocatePlanEqualGapsSmallCap(t *testing.T) {
 }
 
 func TestAllocatePlanCutsToFit(t *testing.T) {
+	noLineMin(t)
 	stats := []*MethodStat{{Method: "carry", Enabled: true, Gap: 1_000_000}}
 	p := pick("carry", 1, 10, 100, 300, 10, 0.9)
 	p.ladder = []Level{{100, 4}, {120, 20}}
@@ -109,6 +112,7 @@ func TestAllocatePlanCutsToFit(t *testing.T) {
 }
 
 func TestAllocatePlanCapsAndGaps(t *testing.T) {
+	noLineMin(t)
 	// A method at or over its target gets nothing; an item goes to one method.
 	stats := []*MethodStat{
 		{Method: "carry", Enabled: true, Gap: 5000},
@@ -138,6 +142,7 @@ func TestAllocatePlanCapsAndGaps(t *testing.T) {
 }
 
 func TestAllocatePlanNoLimit(t *testing.T) {
+	noLineMin(t)
 	stats := []*MethodStat{{Method: "carry", Enabled: true, Gap: 1 << 50}}
 	plans, left := allocatePlan(stats, map[string][]*Pick{"carry": {pick("carry", 1, 10, 100, 300, 5, 1)}}, -1)
 	if plans[0].Budget != -1 || plans[0].Items[0].Qty != 10 || left != -1 {
@@ -211,5 +216,27 @@ func TestFromHouse(t *testing.T) {
 	got := fromHouse(ps, 110)
 	if len(got) != 2 || got[0].ItemID != 1 || got[1].ItemID != 3 {
 		t.Errorf("--source 110: %+v", got)
+	}
+}
+
+// noLineMin turns the 50s line rule off for tests on copper-sized fixtures.
+func noLineMin(t *testing.T) {
+	old := MinLineNet
+	MinLineNet = 0
+	t.Cleanup(func() { MinLineNet = old })
+}
+
+func TestAllocatePlanLineMin(t *testing.T) {
+	stats := []*MethodStat{{Method: "carry", Enabled: true, Gap: 1_000_000}}
+	small := pick("carry", 1, 2, 1000, 3000, 1, 1) // 2 × 15s 50c = 31s: dropped
+	big := pick("carry", 2, 25, 1000, 1500, 1, 1)  // 25 × 2s 75c = 68s 75c: kept
+	plans, _ := allocatePlan(stats, map[string][]*Pick{"carry": {small, big}}, 1_000_000)
+	if it := plans[0].Items; len(it) != 1 || it[0].ItemID != 2 {
+		t.Errorf("items: %+v", it)
+	}
+	// Cut down to fit a small budget, a line under 50s is skipped too.
+	plans, _ = allocatePlan(stats, map[string][]*Pick{"carry": {big}}, 10_000)
+	if it := plans[0].Items; len(it) != 0 {
+		t.Errorf("cut-down line kept: %+v", it)
 	}
 }

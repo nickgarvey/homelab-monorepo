@@ -160,7 +160,11 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64) (
 			if p.ExpectedUnit <= 0 || p.Qty <= 0 {
 				continue
 			}
-			st.cands = append(st.cands, planItemFromPick(p, p.Qty))
+			it := planItemFromPick(p, p.Qty)
+			if it.TotalNet < MinLineNet {
+				continue
+			}
+			st.cands = append(st.cands, it)
 			st.picks[fmt.Sprintf("%d/%d", p.ItemID, p.BuyHouse)] = p
 		}
 		sort.SliceStable(st.cands, func(i, j int) bool {
@@ -212,7 +216,7 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64) (
 							break
 						}
 					}
-					if it.Qty == 0 || it.Expected <= 0 {
+					if it.Qty == 0 || it.Expected <= 0 || it.TotalNet < MinLineNet {
 						continue
 					}
 				}

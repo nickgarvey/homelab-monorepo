@@ -793,6 +793,14 @@ describe its rule here. It starts in the experiment slice.
   window, minus what is already listed and what the bank alt holds
   unlisted in bags, bank or mail (the user's rule; held stock counts so a
   plan run after a buy doesn't buy the same units again).
+- **Click-worth (the user's rule, 2026-12-04):** every line must flow at
+  least 50s if it all sells: per unit for items that don't stack (gear,
+  recipes), per stack for carries. A cut-down line under 50s is skipped.
+  The user keeps it while it costs under 30% of the expected return. On
+  2026-12-04 (Alliance-only plan, 8h) it dropped 11 lines, 1g15s of
+  4g88s expected (23.5%): recipes, bags and gear at 1-25s each, Fish
+  Bowl ×6 (8s), Waylaid Crate ×2 (42s), Frost Oil (5s). `plan --min-net 0`
+  measures it again.
 - **Buy limit:** the most a unit may cost and still clear the minimum net
   (1s 50c), 10% ROI, the 35% break-even and the jump guard, not the price
   seen. On 2026-12-04 limits set at the snapshot price missed Enchanted

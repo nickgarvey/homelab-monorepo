@@ -131,8 +131,12 @@ func TestEvalCarryTonight(t *testing.T) {
 	// The buy limit is the most a unit may cost: 20s 39c net after the cut,
 	// 10% ROI → 18s 53c, not the 14s seen.
 	// Units held unlisted count against the cap like listed ones.
-	if p, _ := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 20); p == nil || p.Qty != 3 {
-		t.Errorf("20 held: %+v", p)
+	if p, _ := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 15); p == nil || p.Qty != 8 {
+		t.Errorf("15 held: %+v", p)
+	}
+	// With 20 held, 3 more net 19s 17c: under the 50s a line must flow.
+	if _, d := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 20); d == nil || !strings.Contains(d.Reason, "the line nets") {
+		t.Errorf("20 held: %+v", d)
 	}
 
 	// The same with 24 already listed: nothing more to buy.
