@@ -10,7 +10,7 @@ local function check(cond, what)
   if not cond then failures = failures + 1 end
 end
 
-local frames, messages, clock, build, wall, popups, replicateCalls, timers, replicateIDs
+local frames, messages, clock, build, wall, timers, replicateIDs
 local loaded, requested, neverLoads, replicate, answers, maxOut, out, rejects
 
 -- item id -> GetItemInfo values; class 4 = armor, 7 = trade goods.
@@ -28,8 +28,16 @@ local function LinkParts(link)
   return id, bonus
 end
 
+-- A replicate row's link: the item with at most one bonus id.
+local function Link(id, bonus)
+  if bonus then
+    return string.format("|cnIQ2:|Hitem:%d::::::::24:1490:::1:%d::::::|h[x]|h|r", id, bonus)
+  end
+  return string.format("|cnIQ1:|Hitem:%d::::::::1:1491:::::::::|h[x]|h|r", id)
+end
+
 local function Reset()
-  frames, messages, clock, build, wall, popups, replicateCalls = {}, {}, 100, "1.16.0.64000", 1800000000, {}, 0
+  frames, messages, clock, build, wall = {}, {}, 100, "1.16.0.64000", 1800000000
   loaded, requested, neverLoads, replicate, answers, maxOut, out, rejects = {}, {}, {[99999] = true}, {}, {}, 0, {}, {}
   function CreateFrame()
     local f = {events = {}, scripts = {}}
@@ -42,7 +50,6 @@ local function Reset()
   time = function() return wall + math.floor(clock) end
   date = os.date
   function GetBuildInfo() return build:match("^(%d+%.%d+%.%d+)%.(%d+)$") end
-  function UnitLevel() return 30 end
   C_Item = {
     GetItemInfo = function(x)
       local id, bonus = x, nil
@@ -81,7 +88,6 @@ local function Reset()
     GetNumReplicateItems = function() return #replicate end,
     GetReplicateItemLink = function(i) return replicate[i + 1] end,
     GetNumItemSearchResults = function() return 0 end,
-    ReplicateItems = function() replicateCalls = replicateCalls + 1 end,
     GetReplicateItemInfo = function(i)
       local t = {}
       t[17] = replicateIDs[i + 1]
@@ -90,9 +96,6 @@ local function Reset()
   }
   timers, replicateIDs = {}, {}
   C_Timer = {After = function(sec, fn) table.insert(timers, {clock + sec, fn}) end}
-  StaticPopupDialogs = {}
-  StaticPopup_Show = function(name) table.insert(popups, name) end
-  SlashCmdList = {}
   AUCTIONATOR_NEUTRAL_HOUSE_DATA = nil
   Auctionator = {Constants = {IsForever = true}, SavedState = {}, Utilities = {Message = function(m) table.insert(messages, m) end}}
 end
@@ -101,6 +104,12 @@ local function Fire(event, ...)
   for _, f in ipairs(frames) do
     if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
   end
+end
+
+-- A full scan run by another addon: its rows arrive, the event fires.
+local function Scan(rows)
+  replicate = rows
+  Fire("REPLICATE_ITEM_LIST_UPDATE")
 end
 
 -- Run every OnUpdate for n frames, advancing the clock by dt each.
@@ -145,17 +154,16 @@ local function Last(pattern)
     if messages[i]:find(pattern, 1, true) then return messages[i] end
   end
 end
-local function Slash(msg) SlashCmdList.AUCTIONATORNEUTRALHOUSE(msg) end
 
--- 1. A request list: gear with and without a suffix, a non-gear item, and an
--- item the server never answers.
+-- 1. A full scan: gear with and without a suffix, a non-gear item, an item
+-- the server never answers, and a duplicate row.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
-AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 1, items = {{9756, 12719}, {10331, 0}, {2589, 0}, {99999, 0}, {9756, 12719}}}
 dofile(path)
 loaded[10331] = true -- already in the client's cache
 Fire("PLAYER_LOGIN")
-check(Last("looking up 4 requested items") ~= nil, "login: 4 distinct requests queued")
+local rows1 = {Link(9756, 12719), Link(10331), Link(2589), Link(99999), Link(9756, 12719)}
+Scan(rows1)
 Frames(800, 0.05)
 local store = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
 check(Idle(), "the worker stops when the queue is empty")
@@ -173,32 +181,29 @@ check(store.items[9756] and store.items[9756].name == "Nomad Trousers", "plain i
 check(store.items[2589] and store.items[2589].sell == 13 and store.variants["2589:"] == nil, "non-gear: item only, no variant")
 check(store.failed["99999:"] == 30 and store.items[99999] == nil, "unanswered item given up after 30 s: " .. tostring(store.failed["99999:"]))
 check(requested[99999] >= 60 and requested[99999] <= 80, "re-asked every 0.4 s meanwhile: " .. tostring(requested[99999]))
-check(Last("request list done; 3 new items, 2 new gear variants, 1 failed") ~= nil, "done message: " .. tostring(messages[#messages]))
-local progress = 0
-for _, m in ipairs(messages) do if m:find("requested items done;", 1, true) then progress = progress + 1 end end
-check(progress >= 2 and progress <= 4, "a progress line every 10 s (" .. progress .. ")")
-check(Last("failed: 0 unknown id, 0 by the server, 0 timed out") ~= nil, "progress line carries failures by reason")
-local run = store.runs[#store.runs]
-check(run.requested == 4 and run.recorded == 3 and run.failed.timeout == 1 and run.answersOk == 2, "run counters")
-check(run.latency[1] == 2 and #run.timeline >= 3 and run.finished ~= nil, "answer histogram, timeline, end")
+check(Last("scanned 5 auctions; 3 new items, 2 new gear variants, 1 failed") ~= nil, "scan summary: " .. tostring(messages[#messages]))
+check(store.scannedBuild == "1.16.0.64000", "scan recorded for this build")
+check(Auctionator.SavedState.TimeOfLastReplicateScan == nil, "Auctionator's scan clock left alone")
 
 -- 2. After a /reload, known and failed items are not looked up again.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = store
 dofile(path)
 Fire("PLAYER_LOGIN")
-check(Last("looking up") == nil and Idle(), "nothing requested again after a reload")
+Scan(rows1)
+Frames(10)
+check(next(requested) == nil and Idle(), "nothing requested again after a reload")
 
 -- 3. An item the server says loaded but whose link never gets info is given
 -- up after 30 s, not asked for without end.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
 ITEMS[70001] = {name = "Ghost", quality = 2, ilvl = 20, req = 15, equip = "INVTYPE_CHEST", sell = 5, class = 4, subclass = 1, bind = 2}
-AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 5, items = {{70001, 0}}}
 dofile(path)
 local getInfo = C_Item.GetItemInfo
 C_Item.GetItemInfo = function(x) if x == 70001 then return nil end return getInfo(x) end
 Fire("PLAYER_LOGIN")
+Scan({"item:70001"})
 Frames(400, 0.1)
 check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.failed["70001:"] ~= nil and Idle(), "loaded-but-empty item given up, then idle")
 
@@ -207,32 +212,31 @@ Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
 ITEMS[70002] = {name = "Rejected", quality = 2, ilvl = 20, req = 15, equip = "INVTYPE_CHEST", sell = 5, class = 4, subclass = 1, bind = 2}
 rejects[70002] = true
-AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 6, items = {{209690, 0}, {70002, 0}}}
 dofile(path)
 Fire("PLAYER_LOGIN")
+Scan({Link(209690), Link(70002)})
 Frames(5)
 local d = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
 check(requested[209690] == nil and d.failed["209690:"] ~= nil, "unknown id: no request, failed")
 check(requested[70002] == 1 and d.failed["70002:"] ~= nil, "server-rejected id: one request, failed")
-check(d.runs[#d.runs].failed.unknown == 1 and d.runs[#d.runs].failed.server == 1, "run: failures by reason")
 
 -- 5. Server side: one request per id however many suffixes wait on it, at
 -- most 100 out, and cached items are not held up behind uncached ones.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
-local reqs = {}
+local rows = {}
 for b = 12718, 12722 do SUFFIX[b] = SUFFIX[b] or {name = "of S" .. b, stats = {ITEM_MOD_STAMINA_SHORT = b - 12717}} end
 for i = 1, 150 do
   ITEMS[60000 + i] = {name = "Gear " .. i, quality = 2, ilvl = 20, req = 15, equip = "INVTYPE_CHEST", sell = 100 + i, class = 4, subclass = 1, bind = 2}
   neverLoads[60000 + i] = i > 120 -- slow ones keep their slot a while
-  for b = 12718, 12722 do reqs[#reqs + 1] = {60000 + i, b} end
+  for b = 12718, 12722 do rows[#rows + 1] = Link(60000 + i, b) end
 end
-reqs[#reqs + 1] = {2589, 0}
-AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = {generated = 7, items = reqs}
+rows[#rows + 1] = Link(2589)
 dofile(path)
 loaded[2589] = true
 Fire("PLAYER_LOGIN")
-Frames(5)
+Scan(rows)
+Frames(6)
 check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[2589] ~= nil, "a cached item behind 750 uncached links is recorded early")
 Frames(1000, 0.05)
 local once = true
@@ -243,40 +247,19 @@ check(Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.variants) == 600, "all 600 answer
   .. Count(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.variants))
 check(Idle(), "idle when done")
 
--- 6. /nh itemscan: needs the auction house open, honours the 15-minute
--- window (ours and Auctionator's), records every listing, and reports.
+-- 6. The rows of a full scan are read once despite the game's repeated
+-- events, and the missing report follows the summary.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
-AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = nil
 dofile(path)
 Fire("PLAYER_LOGIN")
-check(popups[1] == "AUCTIONATOR_NEUTRAL_HOUSE_ITEMSCAN" and StaticPopupDialogs.AUCTIONATOR_NEUTRAL_HOUSE_ITEMSCAN ~= nil,
-  "login with no scan for this build: pop-up")
-Slash("itemscan")
-check(replicateCalls == 0 and Last("open an auctioneer first") ~= nil, "no scan away from the auction house")
-Fire("AUCTION_HOUSE_SHOW")
-Auctionator.SavedState.TimeOfLastReplicateScan = time() - 60
-Slash("itemscan")
-check(replicateCalls == 0 and Last("try again in 14:00") ~= nil, "Auctionator's recent scan blocks ours: " .. tostring(messages[#messages]))
-Auctionator.SavedState.TimeOfLastReplicateScan = time() - 16 * 60
 loaded[9756], loaded[10331], loaded[2589] = true, true, true
-Slash("itemscan")
-check(replicateCalls == 1 and Last("full scan started") ~= nil, "scan started")
-check(Auctionator.SavedState.TimeOfLastReplicateScan < time() - 60, "clocks not set before data arrives")
-replicate = {
-  "|cnIQ2:|Hitem:9756::::::::24:1490:::1:12719::::::|h[Nomad Trousers of the Whale]|h|r",
-  "|cnIQ2:|Hitem:9756::::::::24:1490:::1:12719::::::|h[Nomad Trousers of the Whale]|h|r",
-  "|cnIQ3:|Hitem:10331::::::::1:1491::1::1:28:5247:::::|h[Scarlet Gauntlets]|h|r",
-  "|cnIQ1:|Hitem:2589::::::::1:1491:::::::::|h[Linen Cloth]|h|r",
-}
 AUCTIONATOR_NEUTRAL_HOUSE_DATA = {houses = {[110] = {items = {[9756] = {1, 1}, [2589] = {1, 1}, [4242] = {1, 1}}},
   [116] = {items = {[10331] = {1, 1}}}}}
 local readCalls = 0
 local getLink = C_AuctionHouse.GetReplicateItemLink
 C_AuctionHouse.GetReplicateItemLink = function(i) readCalls = readCalls + 1 return getLink(i) end
-Fire("REPLICATE_ITEM_LIST_UPDATE")
-check(Auctionator.SavedState.TimeOfLastReplicateScan == time() and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.lastScan == time(),
-  "both clocks set when the data arrives")
+Scan({Link(9756, 12719), Link(9756, 12719), Link(10331), Link(2589)})
 for _ = 1, 50 do Fire("REPLICATE_ITEM_LIST_UPDATE") end
 Frames(10)
 for _ = 1, 50 do Fire("REPLICATE_ITEM_LIST_UPDATE") end
@@ -285,102 +268,46 @@ check(readCalls == 4, "rows read once despite 100 repeated events: " .. readCall
 local sd = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
 check(sd.variants["9756:12719"] ~= nil and sd.variants["10331:"] ~= nil and sd.items[2589] ~= nil, "scan rows recorded")
 check(Last("scanned 4 auctions; 3 new items, 2 new gear variants, 0 failed") ~= nil, "scan summary: " .. tostring(Last("scanned")))
-check(Last("1 of 4 items listed on Alliance and Booty Bay have no data yet") ~= nil, "missing report after the scan: "
-  .. tostring(Last("listed on")))
-check(sd.scannedBuild == "1.16.0.64000" and sd.runs[#sd.runs].scanned == 4, "scan recorded for this build")
-local sl = sd.scans and sd.scans[#sd.scans]
-check(sl and sl.ahOpen == true and sl.called == true and sl.rows == 4 and sl.dataAt ~= nil, "scan attempt logged with its data")
-local sawReplicate = false
-for _, e in ipairs(sl and sl.events or {}) do if e[2] == "REPLICATE_ITEM_LIST_UPDATE" then sawReplicate = true end end
-check(sawReplicate, "the replicate event is in the attempt's event log")
-check(sl.repeats == 100, "repeats counted: " .. tostring(sl.repeats))
-local collapsed = 0
-for _, e in ipairs(sl.events) do if e[2] == "REPLICATE_ITEM_LIST_UPDATE" then collapsed = collapsed + 1 end end
-check(collapsed == 1 and sl.events[1][4] == 101, "repeated events collapsed into one entry with a count: " .. tostring(sl.events[1][4]))
-check(sl.read and sl.read.rows == 4 and sl.read.new == 3 and sl.read.known == 1 and sl.read.seconds ~= nil,
-  "read stats: 4 rows, 3 new, 1 duplicate")
-check(sl.newItems == 3 and sl.newVariants == 2 and sl.failed == 0 and sl.finishedAt ~= nil, "scan result in its log")
-check(sd.missing and sd.missing.count == 1 and sd.missing.ids[1] == 4242 and sd.missing.total == 4, "missing list saved")
-Slash("itemscan")
-check(replicateCalls == 1 and (Last("try again in 15:00") ~= nil or Last("try again in 14:") ~= nil), "a second scan waits 15 minutes")
-local refused = sd.scans[#sd.scans]
-check(refused.refused == "15 minutes" and refused.wait ~= nil and refused.ourLast ~= nil, "refused attempt logged with reason and clocks")
-Slash("itemscan force")
-local forced = sd.scans[#sd.scans]
-check(replicateCalls == 2 and forced.forced == true and forced.sinceLast ~= nil and forced.sinceLast < 60
-  and Last("forcing a scan 0:") ~= nil, "itemscan force skips the 15-minute check and is logged: " .. tostring(forced.sinceLast))
+check(Last("1 of 4 items listed on Alliance and Booty Bay have no data yet") ~= nil
+  and Last("run Auctionator's Full Scan") ~= nil, "missing report after the scan: " .. tostring(Last("listed on")))
+check(sd.missing and sd.missing.count == 1 and sd.missing.total == 4 and sd.missing.ids == nil, "missing counts saved")
+check(sd.scannedBuild == "1.16.0.64000", "scan recorded for this build")
 
--- 7. Next login on the same build: no pop-up; the missing report is shown.
+-- 7. Next login on the same build: the missing report is shown.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = sd
-AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS = nil
 dofile(path)
 AUCTIONATOR_NEUTRAL_HOUSE_DATA = {houses = {[110] = {items = {[9756] = {1, 1}, [2589] = {1, 1}}}}}
 Fire("PLAYER_LOGIN")
-check(#popups == 0, "scanned build: no pop-up")
 check(Last("all 2 items listed on Alliance and Booty Bay have data") ~= nil, "missing report at login")
 
--- 8. A new game build starts over and shows the pop-up again.
+-- 8. A new game build starts over.
 Reset()
 build = "1.16.1.65000"
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = sd
 dofile(path)
+AUCTIONATOR_NEUTRAL_HOUSE_DATA = {houses = {[110] = {items = {[9756] = {1, 1}}}}}
 Fire("PLAYER_LOGIN")
-check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[9756] == nil and popups[1] == "AUCTIONATOR_NEUTRAL_HOUSE_ITEMSCAN",
-  "new build: data started over, pop-up shown")
+check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[9756] == nil and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.scannedBuild == nil
+  and Last("1 of 1 items listed") ~= nil, "new build: data started over")
 
--- 10. No data from the server: logged, and said after 60 s.
-Reset()
-AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
-dofile(path)
-Fire("PLAYER_LOGIN")
-Fire("AUCTION_HOUSE_SHOW")
-Slash("itemscan")
-Fire("UI_ERROR_MESSAGE", 51, "You can't do that yet")
-Frames(650, 0.1)
-local nl = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.scans[1]
-check(Last("no scan data from the server after 60 s") ~= nil, "no-data message: " .. tostring(messages[#messages]))
-check(nl.noData == true and nl.dataAt == nil and #nl.polls >= 12, "attempt logged as no data, with polls: " .. #nl.polls)
-check(nl.events[1] and nl.events[1][2] == "UI_ERROR_MESSAGE" and nl.events[1][3] == "51 | You can't do that yet",
-  "error events logged with their arguments")
-Frames(700, 0.1)
-check(nl.watched == 120 and Idle(), "watch ends after 120 s")
-Slash("itemscan")
-check(replicateCalls == 2 and Last("full scan started") ~= nil, "a scan that got no data does not block the next one")
-
--- 11. A replicate row with no link yet: its item is loaded by id, and the
+-- 9. A replicate row with no link yet: its item is loaded by id, and the
 -- row's link is read again later, so its suffix variant is recorded.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
 dofile(path)
 Fire("PLAYER_LOGIN")
-Fire("AUCTION_HOUSE_SHOW")
-Slash("itemscan")
-local lateLink = "|cnIQ2:|Hitem:9756::::::::24:1490:::1:12720::::::|h[Nomad Trousers of the Owl]|h|r"
-replicate = {nil, "|cnIQ1:|Hitem:2589::::::::1:1491:::::::::|h[Linen Cloth]|h|r"}
+local lateLink = Link(9756, 12720)
 replicateIDs = {9756, 2589}
 C_AuctionHouse.GetNumReplicateItems = function() return 2 end
 loaded[2589] = true
-Fire("REPLICATE_ITEM_LIST_UPDATE")
+Scan({nil, Link(2589)})
 Frames(5)
 local ll = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
 check(ll.items[9756] ~= nil and ll.variants["9756:12720"] == nil, "link-less row: item loaded by id first")
 replicate[1] = lateLink
 Frames(60, 0.1)
-check(ll.variants["9756:12720"] ~= nil and ll.scans[1].read.noLink == 1 and ll.scans[1].read.relinked == 1,
-  "its link read again later and the suffix variant recorded")
-
--- 9. The auction house closing before the scan arrives.
-Reset()
-AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = nil
-dofile(path)
-Fire("PLAYER_LOGIN")
-Fire("AUCTION_HOUSE_SHOW")
-Slash("itemscan")
-Fire("AUCTION_HOUSE_CLOSED")
-check(Last("closed before the scan arrived") ~= nil, "closed mid-scan: message")
-Slash("")
-check(Last("/nh itemscan:") ~= nil, "usage line")
+check(ll.variants["9756:12720"] ~= nil, "its link read again later and the suffix variant recorded")
 
 if failures > 0 then
   print(failures .. " failed")

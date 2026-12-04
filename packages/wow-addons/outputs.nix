@@ -105,51 +105,13 @@ in
     bl clear $TMPDIR/bl
     test ! -e $TMPDIR/bl
 
-    ir() { WOW_DIR=$TMPDIR/wow ${lib.getExe package} item-requests "$@"; }
-    printf '# id\tbonus\n9756\t12719\n9756\t12719\n10331\t0\n2589\n' > $TMPDIR/req.tsv
-    ir $TMPDIR/req.tsv --out $TMPDIR/ir | grep -q '(3 items)'
-    lua -e "
-      dofile('$TMPDIR/ir/ItemRequests.lua')
-      local r = AUCTIONATOR_NEUTRAL_HOUSE_ITEM_REQUESTS
-      assert(r.generated > 0 and #r.items == 3, 'three distinct items')
-      assert(r.items[1][1] == 9756 and r.items[1][2] == 12719 and r.items[3][1] == 2589 and r.items[3][2] == 0, 'fields')
-    "
-    test -f $TMPDIR/ir/AuctionatorNeutralHouse_ItemRequests.toc
-    ir status $TMPDIR/ir | grep -q '^3 items requested'
-    printf 'x\t1\n' > $TMPDIR/badreq.tsv
-    if ir $TMPDIR/badreq.tsv --out $TMPDIR/ir; then echo "bad item requests accepted"; exit 1; fi
-    test ! -e $TMPDIR/ir/ItemRequests.lua.new
-    ir clear $TMPDIR/ir
-    test ! -e $TMPDIR/ir
-
     cat > $TMPDIR/sv.lua <<'EOF'
     AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = {build = "1.60.1.1", items = {[1] = {}}, variants = {}, failed = {["2:"] = 0},
-      runs = {{started = 0, version = "1.7.6", maxLoading = 500, requested = 10, recorded = 9, requests = 4, rerequests = 1,
-        answersOk = 3, answersFailed = 0, answersOther = 2, peakWaiting = 3, scanned = 7,
-        failed = {unknown = 1}, latency = {3, 0, 0, 0, 0, 0, 0, 0, 0}, latencyBuckets = {0.1, 0.25, 0.5, 1, 2, 5, 10, 30},
-        timeline = {{10, 5, 3, 0, 2, 4, 3, 144}}, finished = 20, seconds = 20}},
-      scans = {{requested = 0, ahOpen = true, called = true, result = "nil", noData = true, rowsBefore = 0, watched = 120,
-        polls = {{5, 0}, {10, 0}}, events = {{1.5, "UI_ERROR_MESSAGE", "51 | You can't do that yet"},
-          {3.3, "REPLICATE_ITEM_LIST_UPDATE", "", 201, 6.5}}},
-        {requested = 0, refused = "15 minutes", wait = 300, ahOpen = true, ourLast = 0},
-        {requested = 0, ahOpen = true, called = true, result = "nil", dataAt = 3.3, rows = 41234, repeats = 200,
-          read = {rows = 41234, new = 6000, known = 35234, seconds = 1.2}, newItems = 4347, newVariants = 2904,
-          failed = 0, finishedAt = 12, polls = {}, events = {}}},
-      missing = {at = 0, total = 4812, count = 37, failed = 5, ids = {1, 2}}}
+      missing = {at = 0, total = 4812, count = 37, failed = 5}}
     EOF
     WOW_DIR=$TMPDIR/wow ${lib.getExe package} item-data status $TMPDIR/sv.lua > $TMPDIR/st.txt
     grep -q '1 items, 0 gear variants, 1 failed' $TMPDIR/st.txt
-    grep -q 'scanned 7 auctions, requested 10, recorded 9; failed: 1 unknown id' $TMPDIR/st.txt
-    grep -q 'item scan: not done for this build' $TMPDIR/st.txt
-    grep -q 'finished in 20 s' $TMPDIR/st.txt
-    grep -q '10 5 3 0 2 4 3 144' $TMPDIR/st.txt
-    grep -q 'data: none (no-data message shown)' $TMPDIR/st.txt
-    grep -q "UI_ERROR_MESSAGE  51 | You can't do that yet" $TMPDIR/st.txt
-    grep -q 'replicate rows polled: 5s:0 10s:0' $TMPDIR/st.txt
-    grep -q 'REPLICATE_ITEM_LIST_UPDATE    (x201, last at 6.5 s)' $TMPDIR/st.txt
-    grep -q 'refused (15 minutes, 300 s to wait)' $TMPDIR/st.txt
-    grep -q 'read: 41234 rows, 6000 new, 35234 already known or queued, in 1.2 s' $TMPDIR/st.txt
-    grep -q 'result: 4347 new items, 2904 new gear variants, 0 failed' $TMPDIR/st.txt
+    grep -q 'full scan: not read on this build yet' $TMPDIR/st.txt
     grep -q '37 of 4812 listed items without data (5 could not be loaded)' $TMPDIR/st.txt
 
     cat > $TMPDIR/sv2.lua <<'EOF'
