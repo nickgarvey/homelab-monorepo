@@ -79,8 +79,8 @@ func TestPortfolioNoneGraduated(t *testing.T) {
 	if !p.NoneGraduated {
 		t.Fatal("expected none graduated")
 	}
-	// The buffer is 10% of the bankroll (1,100,100c), not of the free gold.
-	if *p.Deployable != 1000000-110010 || p.Buffer != 110010 {
+	// The buffer is 30% of the bankroll (1,100,100c), not of the free gold.
+	if *p.Deployable != 1000000-330030 || p.Buffer != 330030 {
 		t.Errorf("buffer %d deployable %d", p.Buffer, *p.Deployable)
 	}
 	carry, gear, crafts := stat(p, "carry"), stat(p, "gear"), stat(p, "crafts")
@@ -215,16 +215,16 @@ func TestPortfolioNoHoldings(t *testing.T) {
 	}
 	// --cap stands in for the gold.
 	p = computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{}, Market: Market{}, AssumeDeployable: ref(int64(90000))})
-	if p.FreeGold == nil || *p.FreeGold != 100000 || *p.Deployable != 90000 || stat(p, "carry").Gap != 50000 {
+	if p.FreeGold == nil || *p.FreeGold != 128572 || *p.Deployable != 90000 || stat(p, "carry").Gap != 64286 {
 		t.Errorf("assumed gold: %+v", p)
 	}
 }
 
 func TestDeployable(t *testing.T) {
-	if b, d := deployable(1000, 20000); b != 2000 || *d != 0 {
+	if b, d := deployable(1000, 20000); b != 6000 || *d != 0 {
 		t.Errorf("floor at 0: buffer %d deployable %d", b, *d)
 	}
-	if b, d := deployable(50000, 100000); b != 10000 || *d != 40000 {
+	if b, d := deployable(50000, 100000); b != 30000 || *d != 20000 {
 		t.Errorf("buffer %d deployable %d", b, *d)
 	}
 }

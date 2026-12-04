@@ -186,7 +186,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		}
 		return 0, nil
 	case "carry":
-		budget := fs.Float64("budget", 0, "`GOLD` to plan the tier tables with (default: the bank alt's deployable gold, free gold less a buffer of 10% of the bankroll, when there is a holdings snapshot)")
+		budget := fs.Float64("budget", 0, "`GOLD` to plan the tier tables with (default: the bank alt's deployable gold, free gold less a buffer of 30% of the bankroll, when there is a holdings snapshot)")
 		dir := fs.String("direction", "both", "`both|110-116|116-110` which way to carry")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {

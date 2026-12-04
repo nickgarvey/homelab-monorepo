@@ -785,7 +785,8 @@ describe its rule here. It starts in the experiment slice.
   capped at 50%. Share over the caps stays cash.
 - **Demotion:** a proven method with a negative 7-day return goes back to
   the experiment slice.
-- **Cash buffer:** 10% of the bankroll stays as gold. Deployable = free gold
+- **Cash buffer:** 30% of the bankroll stays as gold (the user's rule; 10%
+  until 2026-12-04). Deployable = free gold
   on the bank alt − the buffer, never below 0.
 - **Rebalancing** happens through new buys only; nothing is sold to rebalance.
   `plan` offers each method with a positive gap (target − current) a share
