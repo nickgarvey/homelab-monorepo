@@ -44,7 +44,7 @@ func TestCarryWithScan(t *testing.T) {
 	r := row(9061, "Goblin Rocket Fuel", 2399, 1400, 0)
 	r.Scan = &RowScan{Min: 1500, Available: 80}
 	p, d := evalCarry(r, params, nil, 0)
-	if d != nil || p.BuyLimit != 1500 || p.Cost != 23*1500 || !strings.Contains(strings.Join(p.Flags, ","), "buy price from the Auctionator scan") {
+	if d != nil || p.BuyLimit != 1853 || p.Cost != 23*1500 || !strings.Contains(strings.Join(p.Flags, ","), "buy price from the Auctionator scan") {
 		t.Fatalf("trimmed: %+v %+v", p, d)
 	}
 	// Above the buy limit (24s x 0.85 - 1s 50c = 18s 89c): dropped.

@@ -163,20 +163,14 @@ func runRecipes(now time.Time, intervalH int) (*MethodReport, error) {
 	return r, nil
 }
 
-// heldListings is what the holdings snapshot shows listed, per (item, house).
+// heldListings is what the holdings snapshot shows listed or held, per
+// (item, house): heldStock.
 func heldListings() (map[[2]int]int, string, error) {
 	holdings, hnote, err := readHoldings()
 	if err != nil {
 		return nil, "", err
 	}
-	held := map[[2]int]int{}
-	for _, h := range holdings {
-		if h.Location == "auction" && h.House != nil && h.ItemID != nil && h.Count != nil &&
-			(h.Status == nil || *h.Status == "active") {
-			held[[2]int{*h.ItemID, *h.House}] += *h.Count
-		}
-	}
-	return held, hnote, nil
+	return heldStock(holdings), hnote, nil
 }
 
 // evalRecipe applies the rule to one row: one unit, bought at the source's

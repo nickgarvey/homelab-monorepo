@@ -102,7 +102,7 @@ func planItemFromPick(p *Pick, qty int) PlanItem {
 	if qty < p.Qty {
 		if p.ladder != nil {
 			var q int
-			q, cost, limit = walkLadder(p.ladder, qty, p.BuyLimit, 0)
+			q, cost, _ = walkLadder(p.ladder, qty, p.BuyLimit, 0)
 			qty = q
 		} else {
 			cost = p.Cost * int64(qty) / int64(p.Qty)

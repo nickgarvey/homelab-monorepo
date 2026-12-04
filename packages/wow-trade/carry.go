@@ -310,7 +310,7 @@ func perInterval(windowBuys int64, windowPairs, hours int) (float64, float64) {
 }
 
 // sizeCap is the user's rule: at most DemandShare of the real buys over the
-// listing interval, minus what is already listed there.
+// listing interval, minus what is already listed there or held unlisted.
 func sizeCap(buysPerInterval float64, listed int) (cap int, size int) {
 	cap = int(math.Floor(DemandShare * buysPerInterval))
 	return cap, cap - listed
@@ -421,11 +421,19 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	capN, size := sizeCap(bpi, listed)
 	if size < 1 {
 		if listed > 0 {
-			return drop(fmt.Sprintf("cap %d already listed (%d)", capN, listed))
+			return drop(fmt.Sprintf("cap %d already listed or held (%d)", capN, listed))
 		}
 		return drop(fmt.Sprintf("too few buys in the listing window (%.1f per %dh)", bpi, p.IntervalH))
 	}
-	qty, cost, limit := walkLadder(r.SrcLadder, size, maxUnit, 0)
+	// The buy limit is the most a unit may cost and still clear every rule:
+	// the minimum net, the jump guard (maxUnit), break-even and ROI. Prices
+	// move between the snapshot and the buy; a limit at the price seen would
+	// miss a buy over 1c.
+	listNet := int64(math.Floor(float64(list) * (1 - c)))
+	beMax := listNet - int64(math.Ceil(float64(dep)*(1-MaxBreakEven)/MaxBreakEven))
+	roiMax := int64(math.Floor(float64(listNet) / (1 + MinROI)))
+	maxUnit = min(maxUnit, beMax, roiMax)
+	qty, cost, _ := walkLadder(r.SrcLadder, size, maxUnit, 0)
 	if qty == 0 {
 		return drop("nothing on the source under the buy limit")
 	}
@@ -449,7 +457,7 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 
 	pick := &Pick{
 		Method: "carry", ItemID: r.ItemID, Key: strconv.Itoa(r.ItemID), Name: r.Name,
-		BuyHouse: p.Src, SellHouse: p.Dst, BuyLimit: limit, Qty: qty, Cost: cost,
+		BuyHouse: p.Src, SellHouse: p.Dst, BuyLimit: maxUnit, Qty: qty, Cost: cost,
 		ListPrice: list, NetUnit: net, TotalNet: net * int64(qty), ROI: round3(float64(net*int64(qty)) / float64(cost)),
 		DepositUnit: dep, BreakEven: round3(be), Flags: flags, ladder: r.SrcLadder, cut: c,
 		Evidence: Evidence{
@@ -544,20 +552,20 @@ func planTier(picks []*Pick, tier string, budget int64) TierPlan {
 	plan := TierPlan{Tier: tier, Budget: budget}
 	left := budget
 	for _, p := range elig {
-		qty, cost, limit := p.Qty, p.Cost, p.BuyLimit
+		qty, cost := p.Qty, p.Cost
 		if budget > 0 {
 			itemBudget := min(left, int64(float64(budget)*share))
 			// Deposits come out of the same gold: spend on units at most
 			// itemBudget less their deposits.
 			for qty > 0 && cost+int64(qty)*p.DepositUnit > itemBudget {
-				qty, cost, limit = walkLadder(p.ladder, qty-1, p.BuyLimit, 0)
+				qty, cost, _ = walkLadder(p.ladder, qty-1, p.BuyLimit, 0)
 			}
 			if qty == 0 {
 				continue
 			}
 		}
 		net := int64(float64(p.ListPrice)*(1-p.cut)) - cost/int64(qty)
-		row := PlanRow{ItemID: p.ItemID, Key: p.Key, Name: p.Name, Qty: qty, BuyLimit: limit, Cost: cost,
+		row := PlanRow{ItemID: p.ItemID, Key: p.Key, Name: p.Name, Qty: qty, BuyLimit: p.BuyLimit, Cost: cost,
 			TotalNet: net * int64(qty), ROI: round2(float64(net*int64(qty)) / float64(cost)), pick: p}
 		plan.Rows = append(plan.Rows, row)
 		spend := cost + int64(qty)*p.DepositUnit

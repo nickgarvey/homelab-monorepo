@@ -122,11 +122,17 @@ func TestEvalCarryTonight(t *testing.T) {
 	if d != nil {
 		t.Fatalf("GRF dropped: %s", d.Reason)
 	}
-	if p.Qty != 23 || p.ListPrice != 2399 || p.BuyLimit != 1400 || p.NetUnit != 2039-1400 {
+	if p.Qty != 23 || p.ListPrice != 2399 || p.BuyLimit != 1853 || p.NetUnit != 2039-1400 {
 		t.Errorf("GRF pick: %+v", p)
 	}
 	if p.Tier != "conservative" {
 		t.Errorf("GRF tier %s", p.Tier)
+	}
+	// The buy limit is the most a unit may cost: 20s 39c net after the cut,
+	// 10% ROI → 18s 53c, not the 14s seen.
+	// Units held unlisted count against the cap like listed ones.
+	if p, _ := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 20); p == nil || p.Qty != 3 {
+		t.Errorf("20 held: %+v", p)
 	}
 
 	// The same with 24 already listed: nothing more to buy.
@@ -235,12 +241,12 @@ func TestEvalCarryFactionAndNearJump(t *testing.T) {
 
 	// Waylaid Crate: Journeyman Ingots: settled at 65s against 49s 50c
 	// before, 1.31x, under the 1.35x jump limit but within 10% of it. The
-	// buy limit comes from the earlier floor: 49s 50c x 0.85 - 1s 50c.
+	// buy limit comes from the earlier floor: 49s 50c x 0.85 - 1s 50c = 40s 57c.
 	r = row(248706, "Waylaid Crate: Journeyman Ingots", 6500, 2600, 0)
 	r.Days = []DayFloor{{"2026-11-30", 4950}, {"2026-12-01", 4950}, {"2026-12-02", 4950}, {"2026-12-03", 6500}}
 	r.SrcLadder = []Level{{2600, 6}, {4200, 50}}
 	p, d := evalCarry(r, params, nil, 0)
-	if d != nil || p.BuyLimit != 2600 || p.Qty != 6 || p.ListPrice != 6500 || !strings.Contains(strings.Join(p.Flags, ","), "near the jump limit (1.31x)") {
+	if d != nil || p.BuyLimit != 4057 || p.Qty != 6 || p.ListPrice != 6500 || !strings.Contains(strings.Join(p.Flags, ","), "near the jump limit (1.31x)") {
 		t.Fatalf("near jump: %+v %+v", p, d)
 	}
 	// Units at 42s pay at 65s but not at 49s 50c: dropped.
@@ -251,7 +257,24 @@ func TestEvalCarryFactionAndNearJump(t *testing.T) {
 	// Further from the limit (1.2x) the earlier floor is not asked.
 	r.Days[3].Floor = 5940
 	r.SettledMin, r.SettledMax, r.NowFloor = 5940, 5940, 5940
-	if p, d := evalCarry(r, params, nil, 0); d != nil || p.BuyLimit != 4200 {
+	if p, d := evalCarry(r, params, nil, 0); d != nil || p.BuyLimit != 4590 {
 		t.Errorf("1.2x: %+v %+v", p, d)
+	}
+}
+
+func TestHeldStock(t *testing.T) {
+	i := func(n int) *int { return &n }
+	b := func(v bool) *bool { return &v }
+	active := "active"
+	hs := []Holding{
+		{Character: "Bankalt-Gur", Location: "auction", House: i(116), ItemID: i(9061), Count: i(5), Status: &active},
+		{Character: "Bankalt-Gur", Location: "bags", ItemID: i(9061), Count: i(10)},
+		{Character: "Bankalt-Gur", Location: "mail", ItemID: i(9061), Count: i(2)},
+		{Character: "Bankalt-Gur", Location: "bags", ItemID: i(6948), Count: i(1), Bound: b(true)},
+		{Character: "Fug-Gur", Location: "bags", ItemID: i(9061), Count: i(50)},
+	}
+	held := heldStock(hs)
+	if held[[2]int{9061, 116}] != 17 || held[[2]int{9061, 110}] != 12 || held[[2]int{6948, 116}] != 0 {
+		t.Errorf("%v", held)
 	}
 }

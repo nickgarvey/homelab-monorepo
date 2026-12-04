@@ -176,3 +176,31 @@ func newestSnapshot(root string, house int) time.Time {
 	}
 	return newest
 }
+
+// heldStock is each item's units already headed for a house, per (item,
+// house): the active auctions there (any character), plus the bank alt's
+// unlisted stock in bags, bank and mail, counted toward both houses. A
+// carry bought this morning sits in the bags until it is posted; without
+// it a new plan buys the same units again.
+func heldStock(holdings []Holding) map[[2]int]int {
+	held := map[[2]int]int{}
+	for _, h := range holdings {
+		if h.ItemID == nil || h.Count == nil {
+			continue
+		}
+		switch h.Location {
+		case "auction":
+			if h.House != nil && (h.Status == nil || *h.Status == "active") {
+				held[[2]int{*h.ItemID, *h.House}] += *h.Count
+			}
+		case "bags", "bank", "mail":
+			if !sameCharacter(h.Character, BankAlt) || (h.Bound != nil && *h.Bound) {
+				continue
+			}
+			for _, house := range []int{HouseAlliance, HouseBlackwater} {
+				held[[2]int{*h.ItemID, house}] += *h.Count
+			}
+		}
+	}
+	return held
+}

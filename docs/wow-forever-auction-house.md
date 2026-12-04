@@ -790,7 +790,13 @@ describe its rule here. It starts in the experiment slice.
   expected profit per gold first within each pick's size cap. Gold a method
   can't absorb passes to the others by remaining gap; the rest stays cash.
 - **Sizing:** at most 30% of the destination's real buys over the listing
-  window, minus what is already listed (the user's rule).
+  window, minus what is already listed and what the bank alt holds
+  unlisted in bags, bank or mail (the user's rule; held stock counts so a
+  plan run after a buy doesn't buy the same units again).
+- **Buy limit:** the most a unit may cost and still clear the minimum net
+  (1s 50c), 10% ROI, the 35% break-even and the jump guard, not the price
+  seen. On 2026-12-04 limits set at the snapshot price missed Enchanted
+  Leather by 20c and Smoked Desert Dumplings by 1c an hour later.
 - The user confirms the check interval (2h, 8h or 24h) and may cap a run
   (`--cap`). There is no budget question. They may also pick a carry tier
   (`plan --tier conservative|balanced|high`): carry's picks then come only
@@ -919,8 +925,8 @@ The difference is in steps 2–4.
    for this reason.
 6. **Size each buy to demand.** Buy at most 30% of the destination's real
    buys over the listing window (the same hours of the day, the check
-   interval long), minus what the user already has listed there (the user's
-   rule). Units already listed at the floor are a reason to take less: First
+   interval long), minus what the user already has listed there and what
+   the bank alt holds unlisted (the user's rule). Units already listed at the floor are a reason to take less: First
    Aid Kit had about 28 units bought on 116 in a day and 108 listed.
 
    Then check the user's own Journalator logs for each pick:

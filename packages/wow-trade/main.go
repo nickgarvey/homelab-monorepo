@@ -369,13 +369,9 @@ func runCarry(now time.Time, intervalH int, dir string, budget int64) (*CarryRep
 	if hnote != "" {
 		r.Notes = append(r.Notes, hnote+"; listed units come from Journalator only")
 	}
-	held := map[[2]int]int{} // (item, house) → active units listed
+	held := heldStock(holdings) // (item, house) → units listed there or held unlisted
 	var bankGold int64 = -1
 	for _, h := range holdings {
-		if h.Location == "auction" && h.House != nil && h.ItemID != nil && h.Count != nil &&
-			(h.Status == nil || *h.Status == "active") {
-			held[[2]int{*h.ItemID, *h.House}] += *h.Count
-		}
 		if h.Location == "gold" && sameCharacter(h.Character, BankAlt) && h.Gold != nil {
 			bankGold = *h.Gold
 		}
