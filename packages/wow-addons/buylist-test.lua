@@ -11,12 +11,57 @@ local function check(cond, what)
   if not cond then failures = failures + 1 end
 end
 
-local handler, messages, created, tooltipLines
+local handler, bagHandler, messages, created, tooltipLines, bagSlots, onShow
+
+-- A fake bag button: records the ring texture it is given.
+local function Button(slot)
+  local b = {slot = slot}
+  function b:GetID() return self.slot end
+  function b:GetWidth() return 37 end
+  function b:CreateTexture()
+    local t = {shown = false}
+    function t:SetTexture(p) self.path = p end
+    function t:SetBlendMode(m) self.blend = m end
+    function t:SetPoint() end
+    function t:SetSize(w, h) self.w, self.h = w, h end
+    function t:SetVertexColor(r, g, bl) self.rgb = {r, g, bl} end
+    function t:Show() self.shown = true end
+    function t:Hide() self.shown = false end
+    return t
+  end
+  return b
+end
 
 local function Reset(api)
-  handler, messages, created, tooltipLines = nil, {}, {}, {}
+  handler, bagHandler, messages, created, tooltipLines, onShow = nil, nil, {}, {}, {}, {}
   function CreateFrame()
-    return {RegisterEvent = function() end, SetScript = function(_, _, f) handler = f end}
+    local f = {events = {}}
+    function f:RegisterEvent(e) self.events[e] = true end
+    function f:SetScript(_, fn)
+      if self.events.BAG_UPDATE_DELAYED then bagHandler = fn else handler = fn end
+    end
+    return f
+  end
+  -- Bag 0 open in ContainerFrame1 with 3 slots; ContainerFrame2 closed.
+  bagSlots = {}
+  C_Container = {GetContainerItemID = function(bag, slot) return bagSlots[bag .. ":" .. slot] end}
+  NUM_CONTAINER_FRAMES = 2
+  ContainerFrameCombinedBags = nil
+  for i = 1, 2 do
+    local frame = {size = 3, bag = i - 1, shown = i == 1, name = "ContainerFrame" .. i}
+    function frame:GetName() return self.name end
+    function frame:GetID() return self.bag end
+    function frame:IsShown() return self.shown end
+    function frame:HookScript(script, fn) onShow[self.name] = fn end
+    _G[frame.name] = frame
+    for slot = 1, 3 do
+      _G[frame.name .. "Item" .. slot] = Button(slot)
+    end
+  end
+  ContainerFrame_Update = function() end
+  function hooksecurefunc(name, fn)
+    local orig = _G[name]
+    _G[name] = function(...) orig(...) fn(...) end
   end
   Enum = {PlayerInteractionType = {Auctioneer = 21, Banker = 8}}
   C_Item = {GetItemInfoInstant = function(link) return tonumber(link:match("item:(%d+)")) end}
@@ -102,6 +147,51 @@ lines = Tooltip(40)
 check(lines[3] == "List at: 95s 99c", "no sell house: the price alone, no house guessed: " .. tostring(lines[3]))
 check(#Tooltip(2589) == 1, "no line for an item not on the list")
 
+-- 3b. Bag rings: the sell house's colour around listed items' slots.
+Reset(true)
+AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = LIST
+dofile(path)
+bagSlots["0:1"], bagSlots["0:2"], bagSlots["0:3"] = 5750, 5996, 2589
+onShow.ContainerFrame1(ContainerFrame1)
+local function Ring(frame, slot) return _G[frame .. "Item" .. slot].neutralHouseRing end
+check(Ring("ContainerFrame1", 1) and Ring("ContainerFrame1", 1).shown
+  and Ring("ContainerFrame1", 1).rgb[3] == 1.0 and Ring("ContainerFrame1", 1).blend == "ADD",
+  "Stormwind item: blue ring")
+check(Ring("ContainerFrame1", 2) and Ring("ContainerFrame1", 2).shown and Ring("ContainerFrame1", 2).rgb[1] == 1.0
+  and Ring("ContainerFrame1", 2).w > 37, "Booty Bay item: orange ring, larger than the slot")
+check(Ring("ContainerFrame1", 3) == nil, "item not on the list: no ring")
+-- The item moves away: the game redraws the bag, and the ring goes.
+bagSlots["0:1"] = nil
+ContainerFrame_Update(ContainerFrame1)
+check(not Ring("ContainerFrame1", 1).shown, "ring hidden when the slot empties (ContainerFrame_Update)")
+-- Bag contents change while open: BAG_UPDATE_DELAYED redraws.
+bagSlots["0:3"] = 5750
+bagHandler(nil, "BAG_UPDATE_DELAYED")
+check(Ring("ContainerFrame1", 3) and Ring("ContainerFrame1", 3).shown, "ring drawn on BAG_UPDATE_DELAYED")
+check(Ring("ContainerFrame2", 1) == nil, "closed bag: untouched")
+-- An item on the list with no sell house: no ring, no colour guessed.
+bagSlots["0:2"] = 40
+bagHandler(nil, "BAG_UPDATE_DELAYED")
+check(not Ring("ContainerFrame1", 2).shown, "no sell house: no ring")
+
+-- 3c. Combined bags: buttons from the frame, bag from each button.
+Reset(true)
+AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = LIST
+local combined = {shown = true}
+function combined:IsShown() return self.shown end
+function combined:HookScript(_, fn) onShow.combined = fn end
+local cb = Button(4)
+function cb:GetBagID() return 2 end
+function combined:EnumerateValidItems()
+  local done = false
+  return function() if not done then done = true return 1, cb end end
+end
+ContainerFrameCombinedBags = combined
+dofile(path)
+bagSlots["2:4"] = 5996
+onShow.combined(combined)
+check(cb.neutralHouseRing and cb.neutralHouseRing.shown, "combined bags: ring on the enumerated button")
+
 -- 4. No API: a message, no error.
 Reset(false)
 AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 4000, name = "x", items = LIST.items}
@@ -116,6 +206,7 @@ AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = nil
 local show = Auctionator.Tooltip.ShowTipWithPricingDBKey
 dofile(path)
 check(handler == nil and Auctionator.Tooltip.ShowTipWithPricingDBKey == show, "no list: nothing hooked")
+check(bagHandler == nil and next(onShow) == nil, "no list: no bag hooks")
 
 if failures > 0 then
   print(failures .. " failed")
