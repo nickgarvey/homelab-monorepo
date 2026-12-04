@@ -246,6 +246,18 @@ now = now + 5
 fire("PLAYER_LOGOUT")
 check(c.gold.copper == 99 and find(c.bags.items, "9756:12719", false) == nil and c.bags.updated == now, "logout")
 
+-- A 0 read at login or logout (the balance not loaded yet) keeps the last
+-- gold; a PLAYER_MONEY event of 0 is a real empty purse.
+money = 0
+fire("PLAYER_LOGOUT")
+check(c.gold.copper == 99, "logout read of 0 ignored")
+fire("PLAYER_LOGIN")
+check(c.gold.copper == 99, "login read of 0 ignored")
+fire("PLAYER_MONEY")
+check(c.gold.copper == 0, "money event of 0 believed")
+money = 99
+fire("PLAYER_MONEY")
+
 -- A second character is kept apart.
 UnitName = function() return "Bankalt" end
 dofile(path)

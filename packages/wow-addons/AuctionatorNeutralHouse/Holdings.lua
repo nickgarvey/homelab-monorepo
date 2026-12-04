@@ -273,10 +273,20 @@ local function BankIDs()
   return ids
 end
 
-local function UpdateGold()
-  if type(GetMoney) == "function" then
-    Character().gold = {copper = GetMoney(), updated = time()}
+-- fromMoneyEvent: PLAYER_MONEY reported a change. At login and logout
+-- GetMoney can read 0 before the client has the balance (Bankalt Gur, at
+-- about 48g, was saved as 0 on 2026-12-04), so a 0 from those reads keeps
+-- the last non-zero balance; a PLAYER_MONEY event of 0 is believed.
+local function UpdateGold(fromMoneyEvent)
+  if type(GetMoney) ~= "function" then
+    return
   end
+  local c = Character()
+  local copper = GetMoney()
+  if copper == 0 and not fromMoneyEvent and c.gold and (c.gold.copper or 0) > 0 then
+    return
+  end
+  c.gold = {copper = copper, updated = time()}
 end
 
 local function UpdateBags()
@@ -412,7 +422,7 @@ frame:SetScript("OnEvent", function(_, event)
     UpdateGold()
     UpdateBags()
   elseif event == "PLAYER_MONEY" then
-    UpdateGold()
+    UpdateGold(true)
   elseif event == "BAG_UPDATE_DELAYED" then
     ScheduleBags()
   elseif event == "BANKFRAME_OPENED" then
