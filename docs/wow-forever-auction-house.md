@@ -420,6 +420,11 @@ history of sales on the destination, list just under the cheapest, and
 check that the predicted sell-through beats the deposit's break-even at the
 check interval.
 
+An unsold gear copy steps its price down after each expiry
+([In-game advice](#in-game-advice)): a first price above the sales is the
+user's call when the asks are high or nothing is listed, but each relist
+after an expiry moves a third of the way toward what sells.
+
 ### How gear picks are made
 
 `wow-trade plan`'s gear screen runs the model on refreshed inputs (reusing
@@ -495,6 +500,9 @@ the list price: 13.7g net on 23.7g invested, less 3.5g of deposits lost on
 8h listings, 43% over 48h. A looser rule (3+ sales) picked 55 items and
 returned 6%: thin recipes rarely sell twice. Each pick is one unit; the next
 unit of the same recipe waits for the next buyer.
+
+An unsold recipe follows the same step-down as gear
+([In-game advice](#in-game-advice)).
 
 ## Crafting
 
@@ -665,6 +673,36 @@ auctioneer, then `/reload`. The other house's auctions are its last snapshot
 plus Journalator's events since; ask for a visit when they are older than
 one check interval. `plan` runs the gate, and the buy check before it
 writes (`plan --help`).
+
+### In-game advice
+
+`wow-trade advice` says what to do with every item the bank alt holds or
+has listed, one line per item id, and `--write` loads it into the
+AuctionatorNeutralHouse_Advice addon. `plan` and `flags` write it too, and a
+user timer on talos (modules/desktop/wow/advice.nix) refreshes it hourly;
+the game reads it at login or `/reload`.
+
+- **Action:** stop (a stop flag: vendor or hold), else list on the other
+  house (a move flag), else list on the sell house at the list price of the
+  newest plan record within 7 days that bought it, else list where it is
+  listed. Commodities list at the floor.
+- **Step-down (auctions):** a price run is an item's posts at one house
+  since it last sold there. Its first price is the user's and is never
+  judged: a high first try is reasonable when the asks are high or nothing
+  is listed. After each expiry period (failures collected within 30 minutes
+  count once) the price steps along a straight line from that first price
+  to what sells there (the 80th percentile of the key's 7-day sales, at least
+  3 of them), reaching it after 3 expiries; with no sales to go by, 20% off
+  per expiry. Recipe: Superior Spellblasting Potion, listed on 116 at 8g99s
+  on 2026-12-04 against six sales of 1g44s-4g20s: 7g33s after the first
+  expiry, then 5g66s, then 4g01s.
+- **In game:** a ring around the bag slot (blue: list on Stormwind, orange:
+  Booty Bay, red: stop), a tooltip line ("List on", "Relist on ... at ≤",
+  "Stop listing"), and a check after each post that warns in red on a
+  stopped item, the wrong house, an auction relisted above its step-down
+  price, or a listing length other than the check interval. Items on the
+  current buy list that the advice doesn't cover yet take the buy list's
+  house and price.
 
 ## Arbitrage method
 

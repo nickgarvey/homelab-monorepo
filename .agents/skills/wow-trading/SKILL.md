@@ -75,7 +75,14 @@ interval without asking.
    again and rerun the `plan` from step 6; the new list replaces the old.
 8. **Listing rules** to remind them of: match the floor on commodities,
    undercut slightly on auctions, list for the agreed interval, and never
-   relist more often than it.
+   relist more often than it. A high first price on an auction is their
+   call when asks are high or none are listed; after each expiry it steps
+   down toward what sells (doc: "In-game advice"). Judge an auction's
+   price against its step, not against the sales alone. In game, the bag
+   rings (blue Stormwind, orange Booty Bay, red stop), the tooltip's
+   "List on"/"Relist on"/"Stop listing" line and the post check carry this:
+   `plan` and `flags` refresh the advice (`wow-trade advice --md` shows it),
+   and the user `/reload`s to see it.
 9. **Gear outcomes** come from the plan records: `journalator ledger` tags
    each gear buy with its plan, so read the result there at the next check.
 

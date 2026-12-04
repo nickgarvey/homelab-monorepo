@@ -39,6 +39,10 @@ type FlagItem struct {
 	// and DrainDays the days of that window it has been posted there.
 	Drain     int64
 	DrainDays float64
+	// Stepping: an auction whose price run at Here is stepping down toward
+	// what sells (advice.go): its expiries there are the step-down at work,
+	// so its own sell-through there doesn't judge it yet.
+	Stepping bool
 	// The item on each house: its market, the user's ledger there (bank
 	// alt: net and deposits lost) and the own sell-through every command
 	// shares (all characters, over the lookback).
@@ -195,6 +199,27 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 			here, other = b, a
 		}
 	}
+	if it.Here != 0 && here.Known && here.Expected < 0 && it.ListPrice > 0 && it.Market[it.Here].Kind == "auction" {
+		// An auction listed above what sells is judged at what sells: a
+		// high first price is the user's call, and the step-down (advice.go)
+		// brings it down after each expiry. Only the price is wrong, so
+		// it is neither stop nor move.
+		at := it
+		at.Here = 0
+		if it.Stepping {
+			at.OwnST = map[int]OwnSellThrough{}
+			for h, s := range it.OwnST {
+				if h != it.Here {
+					at.OwnST[h] = s
+				}
+			}
+		}
+		if alt := outlook(at, it.Here, intervalH); alt.Known && alt.Price < it.ListPrice && alt.Expected > here.Expected {
+			alt.Note = fmt.Sprintf("judged at what sells, %s; listed at %s", money(alt.Price), money(it.ListPrice))
+			here = alt
+			f.Outlook[0] = alt
+		}
+	}
 	unknownOther := ""
 	if !other.Known && other.Note != "" {
 		unknownOther = " (" + other.Note + ")"
@@ -247,11 +272,28 @@ type postInfo struct {
 	lastTime   int64
 	drain      map[int]int64 // house → deposits lost in the window
 	firstPost  map[int]int64 // house → first post in the window (unix)
+	// runs is the current price run at each house: the posts since the
+	// item last sold there (the step-down rule, advice.go).
+	runs map[int]*priceRun
 }
 
-// readPosts runs `journalator dump --section Posting,Failures` for the bank alt.
+// priceRun is an item's posts at one house since it last sold there: the
+// first price of the run (the user's own try) and the expiries and cancels
+// since. A sale there ends the run.
+type priceRun struct {
+	start    int64 // unit price of the run's first post
+	fails    int   // expiry periods since: failures within FailGroup of each other count once
+	lastFail int64 // unix time of the last failure counted
+}
+
+// FailGroup joins failures into one step of a price run: the expiries of one
+// check come back together (one mailbox visit), and count as one.
+const FailGroup = 30 * 60 // seconds
+
+// readPosts runs `journalator dump --section Posting,Failures,Invoices` for the
+// bank alt (seller invoices end a price run).
 func readPosts(now time.Time) (map[string]*postInfo, error) {
-	cmd := exec.Command("journalator", "dump", "--section", "Posting,Failures", "--character", BankAlt)
+	cmd := exec.Command("journalator", "dump", "--section", "Posting,Failures,Invoices", "--character", BankAlt)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -262,7 +304,9 @@ func readPosts(now time.Time) (map[string]*postInfo, error) {
 
 // parsePosts reads dump lines. A failure (expired or cancelled) loses the
 // deposit of its units: the per-unit deposit of the latest post of the key
-// at that house before it.
+// at that house before it. Posts, failures and seller invoices also give
+// each house's price run: a post starts one when none is open, a failure
+// counts against it, a sale ends it.
 func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 	type entry struct {
 		Section   string `json:"section"`
@@ -274,6 +318,8 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 		House     *int   `json:"house"`
 		DurationH *int   `json:"duration_h"`
 		Time      int64  `json:"time"`
+		// InvoiceType is "seller" on a sale's invoice, "buyer" on a buy's.
+		InvoiceType string `json:"invoiceType"`
 	}
 	var es []entry
 	sc := bufio.NewScanner(r)
@@ -306,7 +352,7 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 		}
 		p := out[k]
 		if p == nil {
-			p = &postInfo{drain: map[int]int64{}, firstPost: map[int]int64{}}
+			p = &postInfo{drain: map[int]int64{}, firstPost: map[int]int64{}, runs: map[int]*priceRun{}}
 			out[k] = p
 			lastDep[k] = map[int]float64{}
 		}
@@ -318,6 +364,9 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 				}
 			}
 			if e.House != nil {
+				if p.runs[*e.House] == nil && e.Buyout > 0 {
+					p.runs[*e.House] = &priceRun{start: e.Buyout}
+				}
 				lastDep[k][*e.House] = float64(e.Deposit) / float64(e.Count)
 				if e.Time >= since {
 					if t, ok := p.firstPost[*e.House]; !ok || e.Time < t {
@@ -335,8 +384,18 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 				}
 			}
 		case "Failures":
+			if e.House != nil {
+				if r := p.runs[*e.House]; r != nil && (r.fails == 0 || e.Time-r.lastFail > FailGroup) {
+					r.fails++
+					r.lastFail = e.Time
+				}
+			}
 			if e.House != nil && e.Time >= since {
 				p.drain[*e.House] += int64(math.Round(lastDep[k][*e.House] * float64(e.Count)))
+			}
+		case "Invoices":
+			if e.InvoiceType == "seller" && e.House != nil {
+				delete(p.runs, *e.House)
 			}
 		}
 	}
@@ -452,6 +511,9 @@ func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postI
 				if t, ok := p.firstPost[it.Here]; ok {
 					it.DrainDays = math.Min(now.Sub(time.Unix(t, 0)).Hours()/24, DrainWindow.Hours()/24)
 				}
+				if r := p.runs[it.Here]; r != nil && r.fails < StepDownSteps && r.start > saleTarget(it.Market[it.Here]) {
+					it.Stepping = true
+				}
 			}
 		}
 		if mkt.lowFloor(k) == 0 && it.ListPrice == 0 {
@@ -463,10 +525,17 @@ func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postI
 }
 
 func runFlags(now time.Time, intervalH int) (*FlagReport, error) {
+	r, _, _, err := runFlagsWith(now, intervalH)
+	return r, err
+}
+
+// runFlagsWith is runFlags, also returning the items it judged and the
+// posts it read (advice.go builds on both).
+func runFlagsWith(now time.Time, intervalH int) (*FlagReport, []FlagItem, map[string]*postInfo, error) {
 	r := &FlagReport{Generated: now.UTC(), IntervalH: intervalH, Flags: []Flag{}, Unknown: []string{}, Notes: []string{}}
 	_, ledger, hs, mkt, err := gatherPortfolio(now, intervalH, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	if len(heldItems(hs)) == 0 {
 		r.Notes = append(r.Notes, "no holdings snapshot: items come from the ledger only (bought or posted by "+BankAlt+")")
@@ -497,7 +566,7 @@ func runFlags(now time.Time, intervalH int) (*FlagReport, error) {
 		}
 		return a.GainIfMoved > b.GainIfMoved
 	})
-	return r, nil
+	return r, items, posts, nil
 }
 
 func writeFlagsMarkdown(w io.Writer, r *FlagReport) {

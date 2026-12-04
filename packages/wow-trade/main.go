@@ -29,6 +29,9 @@ Commands:
   plan     spend the deployable gold on the methods' picks (carry, gear,
            recipes; all bought on 110) and show each screen's evidence and
            drops; write the plan record and the buy list
+  advice   what to do with each item the bank alt holds or has listed (list
+           on a house at a price, or stop), for the addon's bag rings,
+           tooltips and post check; plan and flags refresh it too
 
 Run 'wow-trade <command> --help' for a command's flags.
 
@@ -51,6 +54,16 @@ graduation, target share and gap; unmanaged holdings; free gold, buffer
 and deployable gold. JSON unless --md.`,
 	"flags": `Wrong-house flags (move, stop, draining) for every item the bank alt holds
 or has listed, with the deposits each loses per day. JSON unless --md.`,
+	"advice": `What to do with each item the bank alt holds or has listed, one line per
+item id: stop listing it (a stop flag), or list it on a house at a price (a
+move flag, else the newest plan record within 7 days that bought it, else
+where it is listed). Commodities list at the floor. Auctions follow the
+step-down: after each expiry at a house the price steps from the run's
+first price toward what sells there (the 80th percentile of the key's
+sales), reaching it after 3 expiries. --write loads it into the
+AuctionatorNeutralHouse_Advice addon (wow-addons advice); plan and flags
+write it too. The interval defaults to the newest plan record's. JSON unless
+--md.`,
 	"plan": `Spends the deployable gold on the methods' picks, most underweight method
 first, and writes the plan record ($WOW_TRADE_PLANS, default
 ~/.local/share/wow-trade/plans/<UTC>.json) and the buy list ("Plan: <Mon D>,
@@ -127,6 +140,9 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 	var interval *string
 	if cmd != "sync" {
 		desc := "check interval (`2h|8h|24h`): when the user next checks the auction house, which is the listing length"
+		if cmd == "advice" {
+			desc += "; default: the newest plan record's, else 8h"
+		}
 		if cmd == "plan" {
 			desc = "required, no default: the " + desc
 		}
@@ -182,8 +198,41 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if err != nil {
 			return 2, err
 		}
+		refreshAdvice(now, h, os.Stderr)
 		if *asMD {
 			writeFlagsMarkdown(w, r)
+			return 0, nil
+		}
+		return 0, encodeJSON(w, r)
+	case "advice":
+		write := fs.Bool("write", false, "load the advice into the game (the AuctionatorNeutralHouse_Advice addon; /reload to see it)")
+		asMD := md()
+		if help, err := parseFlags(fs, args, w); help || err != nil {
+			return exitFor(err), err
+		}
+		h := 0
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "interval" {
+				h = -1
+			}
+		})
+		if h == -1 {
+			var err error
+			if h, err = parseInterval(*interval); err != nil {
+				return 2, err
+			}
+		}
+		r, err := runAdvice(now, h)
+		if err != nil {
+			return 2, err
+		}
+		if *write {
+			if err := writeAdvice(r); err != nil {
+				return 2, err
+			}
+		}
+		if *asMD {
+			writeAdviceMarkdown(w, r)
 			return 0, nil
 		}
 		return 0, encodeJSON(w, r)
@@ -220,6 +269,9 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 			NoGear: *noGear, Tier: *tier, NoScan: *noScan})
 		if err != nil {
 			return 2, err
+		}
+		if r.Record != "" {
+			refreshAdvice(now, h, os.Stderr)
 		}
 		if *asMD {
 			writePlanMarkdown(w, r)

@@ -8,9 +8,11 @@
 #   outputs.nix     the update-wow-addons app: flake-bot's WowAddonUpdate runs it
 #                   on dev daily and lands the re-pinned addons.json there
 #   addon-data.nix  the hourly timer that writes the collector-price data addon
+#   advice.nix      the hourly timer that writes the advice data addon (bag
+#                   rings, tooltips and the post check, from wow-trade advice)
 #
 # Each managed addon folder is a symlink into the Nix store. The data addons
-# written at runtime (AuctionatorNeutralHouse_Data and _BuyList) stay plain
+# written at runtime (AuctionatorNeutralHouse_Data, _BuyList and _Advice) stay plain
 # folders, and the game's saved variables (WTF/) are never touched.
 #
 # To remove all of it: delete this directory, its import in
@@ -76,7 +78,7 @@ let
   };
 in
 {
-  imports = [ ./addon-data.nix ];
+  imports = [ ./addon-data.nix ./advice.nix ];
 
   assertions = [
     {
@@ -84,8 +86,8 @@ in
       message = "modules/desktop/wow/addons.json: two entries install the same addon folder";
     }
     {
-      assertion = !lib.any (f: lib.elem f [ "AuctionatorNeutralHouse_Data" "AuctionatorNeutralHouse_BuyList" ]) folders;
-      message = "modules/desktop/wow: AuctionatorNeutralHouse_Data and _BuyList are written at runtime and must not be managed";
+      assertion = !lib.any (f: lib.elem f [ "AuctionatorNeutralHouse_Data" "AuctionatorNeutralHouse_BuyList" "AuctionatorNeutralHouse_Advice" ]) folders;
+      message = "modules/desktop/wow: AuctionatorNeutralHouse_Data, _BuyList and _Advice are written at runtime and must not be managed";
     }
     {
       assertion = unmetContracts == { };

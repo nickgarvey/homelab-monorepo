@@ -493,7 +493,7 @@ func buyListTSV(items []PlanItem) string {
 	b.WriteString("# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\n")
 	for _, id := range order {
 		l := byID[id]
-		name := strings.NewReplacer("\t", " ", "\"", "", "\\", "", ";", ",", "^", "").Replace(l.name)
+		name := tsvName(l.name)
 		fmt.Fprintf(&b, "%d\t%s\t%d\t%d\t%d\t%d\n", l.id, name, l.qty, l.max, l.list_, l.sellHouse)
 	}
 	return b.String()

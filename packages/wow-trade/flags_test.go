@@ -117,6 +117,37 @@ func TestFlagRuleAuctions(t *testing.T) {
 	}
 }
 
+// Recipe: Superior Spellblasting Potion on 116, 2026-12-04: bought for
+// 1g55s, listed at 8g99s99c (the only copy), six sales of 1g44s-4g20s, no
+// own history. At 8g99s nothing sells and the listing expects a loss; at
+// the median sale it pays. A high first price is the user's call (the
+// step-down lowers it), so it is not a stop.
+func TestFlagAuctionListedHigh(t *testing.T) {
+	it := FlagItem{Key: "250980", ItemID: 250980, Name: "Spellblasting", Units: 1, Listed: 1, UnitCost: 15500,
+		Here: 116, ListPrice: 89999, VendorSell: 0,
+		Market: map[int]MarketRow{
+			116: {Kind: "auction", Floor: 89999, Ladder: []Level{{89999, 1}}, Sales: 6, Buys: 6, Hours: 168,
+				SaleMedian: 22600, SalePrices: []int64{14400, 20000, 20100, 25000, 40100, 42000}},
+			110: {Kind: "auction", Floor: 15500, Ladder: []Level{{15500, 6}}, Sales: 12, Buys: 12, Hours: 168,
+				SaleMedian: 10400, SalePrices: prices(11, 10000, 1, 42000)},
+		},
+		Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{}}
+	if f := flagItem(it, 8); f != nil {
+		t.Errorf("listed high but sells at the median: flagged %v (%s); outlook %+v", f.Flags, f.Action, f.Outlook)
+	}
+	// With the user's own history saying it doesn't sell, the stop stands.
+	it.OwnST[116] = OwnSellThrough{Listings: 3, Expired: 3}
+	if f := flagItem(it, 8); f == nil || strings.Join(f.Flags, ",") != "stop" {
+		t.Errorf("own history of 0 sold: want stop, got %+v", f)
+	}
+	// Unless those expiries are the step-down at work: still stepping, the
+	// own history at that house doesn't judge it yet.
+	it.Stepping = true
+	if f := flagItem(it, 8); f != nil {
+		t.Errorf("stepping down: flagged %v (%s)", f.Flags, f.Action)
+	}
+}
+
 func TestParsePosts(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	in := `{"section":"Posting","item_id":5,"key":"5","count":2,"deposit":200,"buyout":3000,"house":116,"duration_h":8,"time":999000}

@@ -3,7 +3,8 @@
 # as Auctionator shopping lists), its compatibility check against an Auctionator
 # version (`nix run .#wow-addons -- check`), the collector-price data addon its
 # tooltips read (`collector-data`, hourly from modules/desktop/wow/addon-data.nix),
-# and the buy-list data addon (`buy-list`, written from the wow-trading skill).
+# the buy-list data addon (`buy-list`, written from the wow-trading skill) and
+# the advice data addon (`advice`, written by wow-trade advice).
 # Home-manager installs our addon on talos (modules/desktop/wow/addons.nix).
 # Imported by packages/outputs.nix.
 { nixpkgs, system }:
@@ -20,6 +21,7 @@ let
       ./unit-test.lua
       ./deposit-test.lua
       ./buylist-test.lua
+      ./advice-test.lua
       ./itemdata-test.lua
       ./holdings-test.lua
       ./s3-setup.sql
@@ -46,6 +48,7 @@ in
       lua ${share}/deposit-test.lua ${share}/AuctionatorNeutralHouse/Deposits.lua $v
     done
     lua ${share}/buylist-test.lua ${share}/AuctionatorNeutralHouse/BuyList.lua
+    lua ${share}/advice-test.lua ${share}/AuctionatorNeutralHouse/Advice.lua
     lua ${share}/itemdata-test.lua ${share}/AuctionatorNeutralHouse/ItemData.lua
     lua ${share}/holdings-test.lua ${share}/AuctionatorNeutralHouse/Holdings.lua
     lua ${share}/holdings-test.lua ${share}/AuctionatorNeutralHouse/Holdings.lua missing
@@ -104,6 +107,34 @@ in
     test ! -e $TMPDIR/bl/BuyList.lua.new
     bl clear $TMPDIR/bl
     test ! -e $TMPDIR/bl
+
+    # advice: a stop and a list line at a 2h interval; a bad action or house
+    # leaves the old advice in place; an empty file is valid advice.
+    printf '# id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor\n12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\n250980\tSpellblasting\tlist\t116\t73366\t1\t40100\t0\n' > $TMPDIR/advice.tsv
+    adv() { WOW_DIR=$TMPDIR/wow ${lib.getExe package} advice "$@"; }
+    adv $TMPDIR/advice.tsv --interval 2 --out $TMPDIR/adv
+    lua -e "
+      dofile('$TMPDIR/adv/Advice.lua')
+      local a = AUCTIONATOR_NEUTRAL_HOUSE_ADVICE
+      assert(a.generated > 0 and a.interval_h == 2, 'stamp, interval')
+      assert(#a.items == 2, 'two items')
+      local s, l = a.items[1], a.items[2]
+      assert(s.id == 12810 and s.action == 'stop' and s.house == 116 and s.vendor == 1000, 'stop fields')
+      assert(l.action == 'list' and l.price == 73366 and l.expiries == 1 and l.target == 40100, 'list fields')
+    "
+    test -f $TMPDIR/adv/AuctionatorNeutralHouse_Advice.toc
+    adv status $TMPDIR/adv | grep -q '^advice: 2 items (1 stop)'
+    printf '1\tX\tsell\t116\t0\t0\t0\t0\n' > $TMPDIR/bad.tsv
+    if adv $TMPDIR/bad.tsv --out $TMPDIR/adv; then echo "bad action accepted"; exit 1; fi
+    printf '1\tX\tlist\t113\t0\t0\t0\t0\n' > $TMPDIR/bad.tsv
+    if adv $TMPDIR/bad.tsv --out $TMPDIR/adv; then echo "bad house accepted"; exit 1; fi
+    if adv $TMPDIR/advice.tsv --interval 12 --out $TMPDIR/adv; then echo "bad interval accepted"; exit 1; fi
+    grep -q 'Spellblasting' $TMPDIR/adv/Advice.lua
+    printf '# nothing\n' > $TMPDIR/empty.tsv
+    adv $TMPDIR/empty.tsv --out $TMPDIR/adv
+    lua -e "dofile('$TMPDIR/adv/Advice.lua'); assert(#AUCTIONATOR_NEUTRAL_HOUSE_ADVICE.items == 0)"
+    adv clear $TMPDIR/adv
+    test ! -e $TMPDIR/adv
 
     cat > $TMPDIR/sv.lua <<'EOF'
     AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = {build = "1.60.1.1", items = {[1] = {}}, variants = {}, failed = {["2:"] = 0},
