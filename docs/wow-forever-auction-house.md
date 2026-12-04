@@ -165,11 +165,12 @@ from the newest 110 and 116 snapshots: the lowest unit price per item, and
 /reload, so its age is the snapshot's age as of the user's last reload.
 `nix run .#wow-addons -- collector-data status` shows how fresh the file is.
 
-A buy list from an analysis goes into the game the same way:
-`nix run .#wow-addons -- buy-list FILE.tsv --name "<Type>: <Date>, <Time>"`
-writes the AuctionatorNeutralHouse_BuyList addon. Name each list by its kind
-and the user's local (US Pacific) time, never UTC, e.g. "Recipes: Dec 3,
-8:01pm". After a /reload, the first
+A buy list goes into the game the same way. `wow-trade plan` writes one
+named "Plan: <Mon D>, <h:mmam/pm>"; a list made by hand uses
+`nix run .#wow-addons -- buy-list FILE.tsv --name "<Type>: <Date>, <Time>"`.
+Both write the AuctionatorNeutralHouse_BuyList addon. Each list is named by
+its kind and the user's local (US Pacific) time, never UTC, e.g. "Plan: Dec
+3, 10:59pm" or "Recipes: Dec 3, 8:01pm". After a /reload, the first
 auctioneer opened turns it into an Auctionator shopping list, once per
 list. Each item is an exact-name search, capped at the buy limit, and the
 quantity is filled in Auctionator's commodity buy dialog. Item tooltips
@@ -586,8 +587,9 @@ check that the predicted sell-through beats the 8h deposit's break-even.
 
 ### How gear picks are made
 
-The steps are in the wow-trading skill ("Gear flips"). The rules so far,
-and why:
+`wow-trade gear` runs the model on refreshed inputs and applies these
+rules; `--reuse` re-checks its last output after a new scan. The rules so
+far, and why:
 
 - **At least 50s net per sale.** The user's minimum (2026-12-03): smaller
   gear flips are not worth the trips and the attention.
@@ -660,11 +662,11 @@ sale counting of "How sales were counted". Of 116's sales by gold:
 
 | Kind | g/day on 116 | Our model |
 |---|---|---|
-| Gear (with the gear ids Battle.net has no record of) | ~10.5k | the gear model |
-| Commodities whose 116 median floor × 0.85 beats 110's by 1.5s+, with fills in 4+ hours | ~13.9k | the carry query |
+| Gear (with the gear ids Battle.net has no record of) | ~10.5k | the gear model (`wow-trade gear`) |
+| Commodities whose 116 median floor × 0.85 beats 110's by 1.5s+, with fills in 4+ hours | ~13.9k | `wow-trade carry` |
 | Commodities without that gap, raw (herbs, cloth, leather, cooking meat) | ~9.3k | none |
 | Commodities without that gap, crafted (bars, cured hide, bolts, transmutes) | ~6.8k | `crafting_cost`, one recipe at a time |
-| Recipes, pets, bags | ~3.5k (110: ~20k) | none |
+| Recipes, pets, bags | ~3.5k (110: ~20k) | `wow-trade recipes` |
 
 ### Recipes, pets and bags
 
@@ -675,6 +677,11 @@ what the item sold for on 116, or the item hardly sold there: Pattern:
 Mender's Leather Shoes was posted at 1.9–4.9g where 116's 3 sales went at a
 median 1g; Prairie Wolf Pup Carrier at 4.2–5.7g against a 2g median;
 Recipe: Redridge Goulash (an Alliance recipe) at 44s against 30s.
+
+`wow-trade recipes` applies this rule. It counts a sale as the cheapest copy
+vanishing at LONG or VERY_LONG time left with no cheaper copy within 6h, at
+most one per item per hour, and leaves out repost-like sales (another copy
+at a price outside ±15% with the same price ending within 6h).
 
 A rule that worked, backtested with a split at 2026-12-01 20:00 UTC:
 
@@ -714,7 +721,125 @@ Mooncloth and the transmutes show larger margins (Mooncloth 1.6g of
 Felcloth into a 59g sale) but are cooldown-capped; check Forever's cooldowns
 before trusting them.
 
+## Methods and allocation
+
+Trades are picked by methods, and the gold is spread across them as asset
+classes. The risk this insures against is a mistake in one of our own
+methods (a wrong rule, a misread market) losing the gold, not a slump in one
+kind of item. `wow-trade` (`packages/wow-trade/`, `nix run .#wow-trade --
+--help`) implements every rule in this section; the thresholds are in its
+`config.go` and `portfolio.go`.
+
+### The bankroll
+
+The bankroll is everything on the bank alt, Bankalt Gur: its gold, bags,
+bank, mail and auctions on both houses, plus deposits out. Items are valued
+at cost (the Journalator buy price) where known, else at the lower market
+floor. Fug Gur's gold and listings are outside it. Holdings come from our
+addon's holdings snapshot (`nix run .#wow-addons -- holdings`), which records
+bank, mail and each house's auctions as of the last visit there.
+
+### Method registry
+
+Each method has a screen that returns picks in one shape (item, key, route,
+buy limit, quantity, list price, net, deposit, p of selling within the
+interval and its source, tier, evidence). The registry is the `methods` list
+in `packages/wow-trade/portfolio.go`.
+
+| Method | Command | Rule | Status |
+|---|---|---|---|
+| carry | `wow-trade carry` | Commodities bought on one house and sold on the other, both directions: the [Arbitrage method](#arbitrage-method) | enabled; experimental until it graduates |
+| gear | `wow-trade gear` | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110; net at least 50s; enough real sales of the exact key (3 for 116, 5 for a 110 resale); the buy price checked per suffix against the latest Auctionator scan: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental; every trade logged in the [experiment log](#experiment-log) |
+| recipes | `wow-trade recipes` | Recipes, pets and bags: one copy bought on 110 (at most 10g), listed on 116 at the median of its cheapest-copy sales; 8+ sale hours on 2+ days, net at least 50s, deposit at most a third of net: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
+| crafts | none yet | [Crafting margins](#crafting-margins) | registered without a screen; needs the characters' professions |
+| unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
+
+`wow-trade status` shows each method's live state. A new method is a new
+asset class, never a variant folded into an old one: write its screen
+(returning the shared pick shape), register it in `portfolio.go`, and
+describe its rule here. It starts in the experiment slice.
+
+### Allocation
+
+- **Experiments:** unproven methods share a 15% slice of the bankroll
+  evenly. While no method has graduated, every enabled method is an
+  experiment and they split the whole bankroll evenly, each at most 50%.
+- **Graduation:** a method is proven after at least 20 finished listings
+  (sold or expired) over at least 3 days, with positive realised return
+  after deposits.
+- **Proven methods** split the other 85% in proportion to their 7-day
+  realised return per gold-day (net profit ÷ gold tied up per day), each
+  capped at 50%. Share over the caps stays cash.
+- **Demotion:** a proven method with a negative 7-day return goes back to
+  the experiment slice.
+- **Cash buffer:** 10% of the bankroll stays as gold. Deployable = free gold
+  on the bank alt − the buffer, never below 0.
+- **Rebalancing** happens through new buys only; nothing is sold to rebalance.
+  `plan` offers each method with a positive gap (target − current) a share
+  of the deployable gold proportional to its gap, capped at the gap, best
+  expected profit per gold first within each pick's size cap. Gold a method
+  can't absorb passes to the others by remaining gap; the rest stays cash.
+- **Sizing:** at most 30% of the destination's real buys over the listing
+  window, minus what is already listed (the user's rule).
+- The user confirms the check interval (2h, 8h or 24h) and may cap a run
+  (`--cap`). There is no budget question.
+
+### Plan records and attribution
+
+`wow-trade plan` (without `--dry-run`) writes
+`~/.local/share/wow-trade/plans/<UTC yyyymmddThhmmssZ>.json` and loads the
+buy list `Plan: <Mon D>, <h:mmam/pm>` in Pacific time. `journalator ledger`
+gives a buy to the first plan (by creation time) with an item of the same
+id, created at most 24h before the buy, whose buy limit the unit price does
+not exceed; other buys are unmanaged. The record format is in `journalator
+ledger --help`.
+
+### Wrong-house flags
+
+`wow-trade flags` judges every item the bank alt holds or has listed. For
+each house, the expected profit per listing = P × net − (1 − P) × deposit at
+the check interval, with net after the cut and the unit cost. P is the
+user's own sell-through for the item key on that house when there are at
+least 3 listings, else the market's: for commodities from real buys, capped
+at 95%; for auctions from the key's sales by the rule in "How sales were
+counted", min(60%, sales per interval ÷ (copies at or below the price + 1)),
+and unknown with fewer than 3 sales.
+
+- **move:** the other house expects more per listing.
+- **stop:** both houses expect a loss; vendor or hold.
+- **draining:** deposits lost on the item exceed its net so far (at least
+  1s lost); relist only at a price that sells.
+
+Each flag shows the gold per day it costs (deposits actually lost per day
+on the item at its house over 7 days) and, for a move, the gain per listing.
+
+### Freshness gate
+
+No analysis runs on stale data (the user's rule). `wow-trade fresh
+--interval <i>` exits 1 and names what to refresh when:
+
+- the bank alt's holdings snapshot (gold, bags, mail) is missing or over
+  30 minutes old;
+- the auctions at the house last visited are older than the check interval;
+- Journalator's save is older than the holdings (2 minutes' slack);
+- the local collector copy is over 2 hours old (`wow-trade sync`);
+- with `--buy`, the Auctionator scan is over 30 minutes old.
+
+The fix is nearly always: on Bankalt Gur, open the mailbox, open the
+auctioneer, then `/reload`. The other house's auctions are its last snapshot
+plus Journalator's events since; ask for a visit when they are older than
+one check interval. `plan` runs the gate and stops (exit 1) when it fails.
+
 ## Arbitrage method
+
+`wow-trade carry` implements this method for every commodity, in both
+directions (110 → 116 and 116 → 110), and prints the picks as three tier
+tables (`--md`). The steps below are its reasoning. It takes the settled
+floor over the last 24h, drops an item whose settled floor is more than 35%
+above its earlier daily floors (it pays only at a jumped price), and drops
+picks with ROI under 10% and items sold by a vendor in a destination town
+(Booty Bay, Gadgetzan, Everlook for 116) or by generic reagent, fishing and
+trade-goods vendors.
 
 This method chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit for
 110 → 116 on 2026-11-29. The user bought them on 110, listed them at the
@@ -723,11 +848,11 @@ earlier method priced Greater Magic Essence and Blue Power Crystal from the
 current asks right after a reset, and nothing sold (see "Markets get reset").
 The difference is in steps 2–4.
 
-1. **Screen with the query**
-   [Cross-house flips with real buys](#cross-house-flips-with-real-buys). It
-   applies steps 2–4 to every commodity at once. Gear and writs are auctions,
-   and a partial fill can't happen to a single item, so judge those by hand
-   with `item_demand` and the relist check in step 3.
+1. **Screen every commodity at once** (`wow-trade carry`; the query
+   [Cross-house flips with real buys](#cross-house-flips-with-real-buys) is
+   the same screen by hand). It applies steps 2–6 and 8. Gear and writs
+   are auctions, and a partial fill can't happen to a single item, so judge
+   those by hand with `item_demand` and the relist check in step 3.
 2. **Price the sale at the destination's lowest floor since it settled, not
    at the current ask.** Take the minimum of the hourly floors over the hours
    since any reset, and require the highest of them to be within about 35% of
@@ -750,10 +875,11 @@ The difference is in steps 2–4.
    destination's town. Bronze Tube (8s at engineering vendors, one of them in
    Booty Bay) and Dust of Deterioration (1s at poison vendors) were dropped
    for this reason.
-6. **Size each buy to demand.** Buy no more than the destination's real buys
-   in a day, minus what is already listed ahead of you at the floor. First
-   Aid Kit had about 28 units bought on 116 in a day and 108 listed, so the
-   cap was about 20.
+6. **Size each buy to demand.** Buy at most 30% of the destination's real
+   buys over the listing window (the same hours of the day, the check
+   interval long), minus what the user already has listed there (the user's
+   rule). Units already listed at the floor are a reason to take less: First
+   Aid Kit had about 28 units bought on 116 in a day and 108 listed.
 
    Then check the user's own Journalator logs for each pick:
    - **What they already have listed.** Posted units minus units sold and
@@ -869,8 +995,8 @@ WHERE s.max116 <= s.min116 * 1.35
 ORDER BY (s.min116 * 0.85 - b.buy) * least(r.buys, 200) DESC;
 ```
 
-Then apply steps 5–9 to the top rows by hand: the vendors, the size, who
-buys it, the deposit, and a fresh scan.
+`wow-trade carry` applies steps 5, 6 and 8 as well; who buys it (step 7)
+and the fresh scan (step 9) stay judgment.
 
 ### Hourly floor of chosen items
 
