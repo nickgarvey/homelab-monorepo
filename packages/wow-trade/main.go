@@ -22,54 +22,54 @@ import (
 const usage = `usage: wow-trade <command> [flags]
 
 Commands:
-  sync    copy s3://wow-ah (without raw/) to ~/wow-ah and s3://wow-gamedata
-          to ~/wow-gamedata (profile wow-ah)
-  fresh   the freshness gate: exits 1, saying what to refresh, when the
-          holdings snapshot, Journalator, the collector or (with --buy) the
-          Auctionator scan is too old
-            --interval 2h|8h|24h  the check interval (default 8h)
-            --buy                 a buy is about to happen: the scan must be fresh
-            --json                checks as JSON
-  carry   the commodity carry screen, both directions (110→116, 116→110)
-            --interval 2h|8h|24h  listing length = check interval (default 8h)
-            --budget GOLD         gold to plan with (default: the bank alt's
-                                  deployable gold: free gold less a buffer of
-                                  10% of the bankroll, if holdings exist)
-            --direction both|110-116|116-110
-            --md                  markdown tables instead of JSON
-  recipes recipes, pets and bags: buy one on 110, sell on 116 (the doc's rule)
-            --interval 2h|8h|24h  --md
-  gear    runs the gear model on refreshed inputs (~/.cache/wow-trade/gear,
-          or WOW_TRADE_GEAR_DIR), checks picks against the Auctionator scan
-            --interval 2h|8h|24h  --md
-            --reuse               re-check the last model output (after a scan)
-  status  the bank alt's portfolio by method: gold at cost by location,
-          deposits out, 7-day realised return per gold-day, graduation,
-          target share, gap; unmanaged holdings; free gold, buffer,
-          deployable
-            --interval 2h|8h|24h  for the freshness verdict (default 8h)
-            --md                  markdown instead of JSON
-  flags   wrong-house flags (move, stop, draining) for every item the bank
-          alt holds or has listed, with the gold per day each costs
-            --interval 2h|8h|24h  listing length (default 8h)
-            --md                  markdown instead of JSON
-  plan    spend the deployable gold on the methods' picks, most underweight
-          method first; write the plan record ($WOW_TRADE_PLANS, default
-          ~/.local/share/wow-trade/plans/<UTC>.json) and the buy list
-          ("Plan: <Mon D>, <h:mmam>" Pacific). Stops (exit 1) when the
-          freshness gate fails.
-            --interval 2h|8h|24h  required: the check interval
-            --cap GOLD            spend at most this
-            --dry-run             write nothing
-            --force               plan even when the gate fails
-            --no-gear             leave gear out (the model takes ~1 min;
-                                  its output is reused when under 1h old)
-            --md                  markdown instead of JSON
+  sync     copy the collector's data and forever-db to ~/wow-ah, ~/wow-gamedata
+  fresh    the freshness gate: exits 1, saying what to refresh
+  carry    the commodity carry screen, both directions, with three tier tables
+  recipes  recipes, pets and bags: buy one on 110, sell on 116
+  gear     the gear model's picks, checked against the Auctionator scan
+  status   the bank alt's portfolio by method, targets and deployable gold
+  flags    wrong-house flags for everything the bank alt holds or has listed
+  plan     spend the deployable gold on the methods' picks; write the plan
+           record and the buy list
+
+Run 'wow-trade <command> --help' for a command's flags.
 
 Environment: WOWAH_ROOT, WOWGD_ROOT (local copies; default ~/wow-ah,
-~/wow-gamedata), WOW_DIR (the WoW Forever directory), DUCKDB, JOURNALATOR,
-WOW_ADDONS, AWS (the commands to run).
+~/wow-gamedata), WOW_DIR (the WoW Forever directory), WOW_TRADE_PLANS (plan
+records), WOW_TRADE_GEAR_DIR (the gear model's directory), DUCKDB,
+JOURNALATOR, WOW_ADDONS, AWS (the commands to run).
 `
+
+// commandHelp is each command's --help text, above its flags.
+var commandHelp = map[string]string{
+	"sync": `Copies s3://wow-ah (without raw/) to ~/wow-ah and s3://wow-gamedata to
+~/wow-gamedata with the wow-ah AWS profile, then prints each house's newest
+snapshot.`,
+	"fresh": `The freshness gate. Exits 1, naming what to refresh, when the bank alt's
+holdings snapshot, Journalator, the collector or (with --buy) the
+Auctionator scan is too old; exits 0 when all are fresh.`,
+	"carry": `The commodity carry screen (the doc's "Arbitrage method"), 110 → 116 and
+116 → 110: picks with buy limit, size, list price, net, deposit, p of
+selling and evidence, and three tier tables (high risk, balanced,
+conservative), each a complete plan for the budget. JSON unless --md.`,
+	"recipes": `Recipes, pets and bags (the doc's "Recipes, pets and bags"): one copy
+bought on 110, listed on 116 at the median of its cheapest-copy sales
+there. JSON unless --md.`,
+	"gear": `Runs the gear model on refreshed inputs (~/.cache/wow-trade/gear, or
+WOW_TRADE_GEAR_DIR), then keeps picks netting 50s+ whose exact suffix the
+latest Auctionator scan shows under the buy limit. JSON unless --md.`,
+	"status": `The bank alt's portfolio by method: gold at cost by location, deposits
+out, 7-day realised return per gold-day, finished listings and days,
+graduation, target share and gap; unmanaged holdings; free gold, buffer
+and deployable gold. JSON unless --md.`,
+	"flags": `Wrong-house flags (move, stop, draining) for every item the bank alt holds
+or has listed, with the deposits each loses per day. JSON unless --md.`,
+	"plan": `Spends the deployable gold on the methods' picks, most underweight method
+first, and writes the plan record ($WOW_TRADE_PLANS, default
+~/.local/share/wow-trade/plans/<UTC>.json) and the buy list ("Plan: <Mon D>,
+<h:mmam>" Pacific). Stops (exit 1) when the freshness gate fails. JSON
+unless --md.`,
+}
 
 func main() {
 	code, err := run(os.Args[1:], os.Stdout, time.Now())
@@ -80,25 +80,76 @@ func main() {
 	os.Exit(code)
 }
 
+// parseFlags parses a command's flags. With -h or --help it prints the
+// command's help to w and reports help = true.
+func parseFlags(fs *flag.FlagSet, args []string, w io.Writer) (help bool, err error) {
+	fs.SetOutput(io.Discard)
+	err = fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		writeCommandHelp(w, fs)
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%s: %v (see wow-trade %s --help)", fs.Name(), err, fs.Name())
+	}
+	if fs.NArg() > 0 {
+		return false, fmt.Errorf("%s: unexpected argument %q (see wow-trade %s --help)", fs.Name(), fs.Arg(0), fs.Name())
+	}
+	return false, nil
+}
+
+func writeCommandHelp(w io.Writer, fs *flag.FlagSet) {
+	fmt.Fprintf(w, "usage: wow-trade %s [flags]\n\n%s\n", fs.Name(), commandHelp[fs.Name()])
+	n := 0
+	fs.VisitAll(func(*flag.Flag) { n++ })
+	if n == 0 {
+		fmt.Fprintln(w, "\nNo flags.")
+		return
+	}
+	fmt.Fprintln(w, "\nFlags:")
+	fs.VisitAll(func(f *flag.Flag) {
+		arg, desc := flag.UnquoteUsage(f)
+		head := "--" + f.Name
+		if arg != "" {
+			head += " " + arg
+		}
+		if f.DefValue != "" && f.DefValue != "false" && f.DefValue != "0" && !(fs.Name() == "plan" && f.Name == "interval") {
+			desc += fmt.Sprintf(" (default %s)", f.DefValue)
+		}
+		fmt.Fprintf(w, "  %-22s %s\n", head, desc)
+	})
+}
+
 func run(args []string, w io.Writer, now time.Time) (int, error) {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(w, usage)
 		return 0, nil
 	}
 	cmd, args := args[0], args[1:]
+	if _, ok := commandHelp[cmd]; !ok {
+		return 2, fmt.Errorf("unknown command %q (see --help)", cmd)
+	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
-	interval := fs.String("interval", "8h", "")
+	var interval *string
+	if cmd != "sync" {
+		desc := "check interval (`2h|8h|24h`): when the user next checks the auction house, which is the listing length"
+		if cmd == "plan" {
+			desc = "required, no default: the " + desc
+		}
+		interval = fs.String("interval", "8h", desc)
+	}
+	md := func() *bool { return fs.Bool("md", false, "markdown for the report instead of JSON") }
 	switch cmd {
 	case "sync":
-		if err := fs.Parse(args); err != nil {
-			return 2, err
+		if help, err := parseFlags(fs, args, w); help || err != nil {
+			return exitFor(err), err
 		}
 		return 0, runSync()
 	case "fresh":
-		buy := fs.Bool("buy", false, "")
-		asJSON := fs.Bool("json", false, "")
-		if err := fs.Parse(args); err != nil {
-			return 2, err
+		buy := fs.Bool("buy", false, "a buy is about to happen: the Auctionator scan must be fresh too")
+		asJSON := fs.Bool("json", false, "the checks as JSON")
+		if help, err := parseFlags(fs, args, w); help || err != nil {
+			return exitFor(err), err
 		}
 		h, err := parseInterval(*interval)
 		if err != nil {
@@ -123,11 +174,11 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		}
 		return 0, nil
 	case "carry":
-		budget := fs.Float64("budget", 0, "")
-		dir := fs.String("direction", "both", "")
-		md := fs.Bool("md", false, "")
-		if err := fs.Parse(args); err != nil {
-			return 2, err
+		budget := fs.Float64("budget", 0, "`GOLD` to plan the tier tables with (default: the bank alt's deployable gold, free gold less a buffer of 10% of the bankroll, when there is a holdings snapshot)")
+		dir := fs.String("direction", "both", "`both|110-116|116-110` which way to carry")
+		asMD := md()
+		if help, err := parseFlags(fs, args, w); help || err != nil {
+			return exitFor(err), err
 		}
 		h, err := parseInterval(*interval)
 		if err != nil {
@@ -137,19 +188,46 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if err != nil {
 			return 2, err
 		}
-		if *md {
+		if *asMD {
 			writeCarryMarkdown(w, r)
 			return 0, nil
 		}
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return 0, enc.Encode(r)
+		return 0, encodeJSON(w, r)
 	case "recipes", "gear":
-		return runMethod(cmd, fs, args, interval, w, now)
-	case "status", "flags":
-		md := fs.Bool("md", false, "")
-		if err := fs.Parse(args); err != nil {
+		asMD := md()
+		var reuse *bool
+		if cmd == "gear" {
+			reuse = fs.Bool("reuse", false, "re-check the model's last output (after a new Auctionator scan) instead of running it again")
+		}
+		if help, err := parseFlags(fs, args, w); help || err != nil {
+			return exitFor(err), err
+		}
+		h, err := parseInterval(*interval)
+		if err != nil {
 			return 2, err
+		}
+		var r *MethodReport
+		if cmd == "recipes" {
+			r, err = runRecipes(now, h)
+		} else {
+			r, err = runGear(now, GearOptions{IntervalH: h, Reuse: *reuse})
+		}
+		if err != nil {
+			return 2, err
+		}
+		switch {
+		case *asMD && cmd == "recipes":
+			writeRecipesMarkdown(w, r)
+		case *asMD:
+			writeGearMarkdown(w, r)
+		default:
+			return 0, encodeJSON(w, r)
+		}
+		return 0, nil
+	case "status", "flags":
+		asMD := md()
+		if help, err := parseFlags(fs, args, w); help || err != nil {
+			return exitFor(err), err
 		}
 		h, err := parseInterval(*interval)
 		if err != nil {
@@ -160,7 +238,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 			if err != nil {
 				return 2, err
 			}
-			if *md {
+			if *asMD {
 				writeStatusMarkdown(w, p)
 				return 0, nil
 			}
@@ -170,19 +248,19 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if err != nil {
 			return 2, err
 		}
-		if *md {
+		if *asMD {
 			writeFlagsMarkdown(w, r)
 			return 0, nil
 		}
 		return 0, encodeJSON(w, r)
 	case "plan":
-		capGold := fs.Float64("cap", 0, "")
-		dry := fs.Bool("dry-run", false, "")
-		force := fs.Bool("force", false, "")
-		noGear := fs.Bool("no-gear", false, "")
-		md := fs.Bool("md", false, "")
-		if err := fs.Parse(args); err != nil {
-			return 2, err
+		capGold := fs.Float64("cap", 0, "spend at most `GOLD` (with no holdings snapshot it stands in for the deployable gold)")
+		dry := fs.Bool("dry-run", false, "write no plan record and no buy list")
+		force := fs.Bool("force", false, "plan even when the freshness gate fails (never for the user's report)")
+		noGear := fs.Bool("no-gear", false, "leave gear out (the model takes about a minute; its output is reused when under 1h old)")
+		asMD := md()
+		if help, err := parseFlags(fs, args, w); help || err != nil {
+			return exitFor(err), err
 		}
 		set := false
 		fs.Visit(func(f *flag.Flag) { set = set || f.Name == "interval" })
@@ -197,7 +275,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if err != nil {
 			return 2, err
 		}
-		if *md {
+		if *asMD {
 			writePlanMarkdown(w, r)
 		} else if err := encodeJSON(w, r); err != nil {
 			return 2, err
@@ -205,6 +283,14 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		return code, nil
 	}
 	return 2, fmt.Errorf("unknown command %q (see --help)", cmd)
+}
+
+// exitFor is the exit code after parseFlags: 0 for --help, 2 for a bad flag.
+func exitFor(err error) int {
+	if err != nil {
+		return 2
+	}
+	return 0
 }
 
 func parseInterval(s string) (int, error) {

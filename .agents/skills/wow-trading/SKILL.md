@@ -27,7 +27,8 @@ unless the user agrees to it for history we lack.
 
 ```bash
 cd ~/homelab-monorepo
-nix run .#wow-trade -- --help            # every command and flag
+nix run .#wow-trade -- --help            # the commands
+nix run .#wow-trade -- <command> --help  # a command's flags, each described
 nix run .#wow-trade -- <command> --md    # markdown for the report; JSON without --md
 ```
 

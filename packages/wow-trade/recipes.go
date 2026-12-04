@@ -3,8 +3,6 @@
 package main
 
 import (
-	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"math"
@@ -76,39 +74,6 @@ type RecipeParams struct {
 	Src, Dst  int
 	IntervalH int
 	WindowH   float64 // hours of data behind the sales
-}
-
-// runMethod runs `wow-trade recipes` or `wow-trade gear`.
-func runMethod(cmd string, fs *flag.FlagSet, args []string, interval *string, w io.Writer, now time.Time) (int, error) {
-	md := fs.Bool("md", false, "")
-	reuse := fs.Bool("reuse", false, "")
-	if err := fs.Parse(args); err != nil {
-		return 2, err
-	}
-	h, err := parseInterval(*interval)
-	if err != nil {
-		return 2, err
-	}
-	var r *MethodReport
-	if cmd == "recipes" {
-		r, err = runRecipes(now, h)
-	} else {
-		r, err = runGear(now, GearOptions{IntervalH: h, Reuse: *reuse})
-	}
-	if err != nil {
-		return 2, err
-	}
-	switch {
-	case *md && cmd == "recipes":
-		writeRecipesMarkdown(w, r)
-	case *md:
-		writeGearMarkdown(w, r)
-	default:
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return 0, enc.Encode(r)
-	}
-	return 0, nil
 }
 
 func runRecipes(now time.Time, intervalH int) (*MethodReport, error) {
