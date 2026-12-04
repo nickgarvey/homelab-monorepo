@@ -65,9 +65,14 @@ interval without asking.
    sized to the same budget (see "Report"). Present both, with your checks.
 6. **Write it** once the user agrees: have them scan at the source
    auctioneer and `/reload`, then run the same `plan` command without
-   `--dry-run`. With a scan on disk `plan` runs the buy check itself
-   (`fresh --buy`): a scan over 30 minutes old stops a written plan (a dry
-   run only notes it). carry and recipes take the source house's buy prices
+   `--dry-run`. Before writing, `plan` runs the buy check (`fresh --buy`)
+   on each house its picks are bought from: that house's scan table must be
+   from today and the file saved within 30 minutes, or nothing is written
+   (a dry run only notes it). If the user is going to one auctioneer only,
+   add `--source 110|116` so the plan and the buy list hold only picks
+   bought there. If the user asks to buy without scanning, add `--no-scan`
+   (buy prices from the collector) and tell them to check the price per
+   unit in the buy dialog. carry and recipes take the source house's buy prices
    from the scan when it is newer than the collector and drop picks the
    scan prices past their buy limit or no longer shows; gear checks each
    exact suffix against it. Say which picks the scan dropped. It writes the

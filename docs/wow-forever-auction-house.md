@@ -593,6 +593,11 @@ far, and why:
 
 - **At least 50s net per sale.** The user's minimum (2026-12-03): smaller
   gear flips are not worth the trips and the attention.
+- **Expected profit at least 10% of the gold at stake per listing**
+  (expected ÷ (buy + deposit)). On 2026-12-04 the plan offered one gear
+  pick, Stonerender Gauntlets: 27g90s to buy, a 36% sell chance, 60s
+  expected per 8h listing (2%), and 42% of the bankroll on one auction.
+  It cleared 50s net and break-even, so only this rule drops it.
 - **Check the buy price against a fresh scan.** On 2026-12-03, about an
   hour after the model ran, 4 of its 7 picks had moved. Horizon Choker's
   1g55s copy had sold, leaving 4g38s (7g38s at the user's scan). Three
@@ -749,7 +754,7 @@ in `packages/wow-trade/portfolio.go`.
 | Method | Command | Rule | Status |
 |---|---|---|---|
 | carry | `wow-trade carry` | Commodities bought on one house and sold on the other, both directions: the [Arbitrage method](#arbitrage-method) | enabled; experimental until it graduates |
-| gear | `wow-trade gear` | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110; net at least 50s; enough real sales of the exact key (3 for 116, 5 for a 110 resale); the buy price checked per suffix against the latest Auctionator scan: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental; every trade logged in the [experiment log](#experiment-log) |
+| gear | `wow-trade gear` | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110; net at least 50s; expected profit at least 10% of buy plus deposit; enough real sales of the exact key (3 for 116, 5 for a 110 resale); the buy price checked per suffix against the latest Auctionator scan: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental; every trade logged in the [experiment log](#experiment-log) |
 | recipes | `wow-trade recipes` | Recipes, pets and bags: one copy bought on 110 (at most 10g), listed on 116 at the median of its cheapest-copy sales; 8+ sale hours on 2+ days, net at least 50s, deposit at most a third of net: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
 | crafts | none yet | [Crafting margins](#crafting-margins) | registered without a screen; needs the characters' professions |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
@@ -850,15 +855,20 @@ No analysis runs on stale data (the user's rule). `wow-trade fresh
 - the auctions at the house last visited are older than the check interval;
 - Journalator's save is older than the holdings (2 minutes' slack);
 - the local collector copy is over 2 hours old (`wow-trade sync`);
-- with `--buy`, the Auctionator scan is over 30 minutes old.
+- with `--buy`, the Auctionator table of a house bought from (`--source`,
+  default both) is not from today, or the file is over 30 minutes old. The
+  file's age alone proves nothing: every `/reload` saves it, with the
+  other house's old table inside.
 
 The fix is nearly always: on Bankalt Gur, open the mailbox, open the
 auctioneer, then `/reload`. The other house's auctions are its last snapshot
 plus Journalator's events since; ask for a visit when they are older than
 one check interval. `plan` runs the gate and stops (exit 1) when it fails.
-With an Auctionator scan on disk `plan` adds the buy check (`--buy`): a
-written plan needs the scan under 30 minutes old; a dry run only notes its
-age.
+Before writing, `plan` runs the buy check on each house its picks are
+bought from: a stale table stops a written plan, and a dry run only notes
+it. `plan --source 110|116` keeps only the picks bought on one house;
+`--no-scan` writes without a fresh scan when the user asks to buy on the
+collector's prices.
 
 ## Arbitrage method
 

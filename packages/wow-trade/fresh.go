@@ -13,11 +13,13 @@ import (
 type FreshInput struct {
 	Now          time.Time
 	IntervalH    int
-	Buy          bool // a buy is about to happen: the Auctionator scan must be fresh too
+	Buy          bool  // a buy is about to happen: the scans of BuyHouses must be fresh too
+	BuyHouses    []int // the houses bought from
 	Holdings     []Holding
 	HoldingsNote string // why holdings are unavailable, if they are
 	JournalSaved time.Time
 	ScanSaved    time.Time
+	Scans        map[int]*ScanInfo // each buy house's scan table; nil when missing
 	Collector    map[int]time.Time // newest local snapshot per house
 }
 
@@ -148,15 +150,7 @@ func freshChecks(in FreshInput) []Check {
 	}
 
 	if in.Buy {
-		switch {
-		case in.ScanSaved.IsZero():
-			out = append(out, Check{Name: "auctionator scan", Detail: "Auctionator.lua not found"})
-		case in.Now.Sub(in.ScanSaved) > FreshScan:
-			out = append(out, Check{Name: "auctionator scan", Age: ago(in.Now, in.ScanSaved),
-				Detail: fmt.Sprintf("older than %s; scan at the auctioneer you are buying from, then /reload", dur(FreshScan))})
-		default:
-			out = append(out, Check{Name: "auctionator scan", OK: true, Age: ago(in.Now, in.ScanSaved), Detail: "fresh"})
-		}
+		out = append(out, scanChecks(in.Now, in.ScanSaved, in.BuyHouses, in.Scans)...)
 	}
 	return out
 }
@@ -170,15 +164,17 @@ func freshOK(cs []Check) bool {
 	return true
 }
 
-func gatherFresh(now time.Time, intervalH int, buy bool) (FreshInput, error) {
-	in := FreshInput{Now: now, IntervalH: intervalH, Buy: buy, Collector: map[int]time.Time{}}
+func gatherFresh(now time.Time, intervalH int, buyHouses []int) (FreshInput, error) {
+	in := FreshInput{Now: now, IntervalH: intervalH, Buy: len(buyHouses) > 0, BuyHouses: buyHouses, Collector: map[int]time.Time{}}
 	h, note, err := readHoldings()
 	if err != nil {
 		return in, err
 	}
 	in.Holdings, in.HoldingsNote = h, note
 	in.JournalSaved = savedVarTime("Journalator.lua")
-	in.ScanSaved = savedVarTime("Auctionator.lua")
+	if in.Buy {
+		in.ScanSaved, in.Scans = gatherScans(buyHouses)
+	}
 	for _, house := range []int{HouseAlliance, HouseBlackwater} {
 		in.Collector[house] = newestSnapshot(wowahRoot(), house)
 	}
@@ -204,4 +200,57 @@ func writeFreshText(w io.Writer, cs []Check) {
 	} else {
 		fmt.Fprintln(w, "\nverdict: STALE. Stop and ask the user to refresh what is marked above, then run `wow-trade fresh` again.")
 	}
+}
+
+// auctioneerName says where the user scans for a house.
+func auctioneerName(house int) string {
+	if house == HouseBlackwater {
+		return "the Booty Bay auctioneer"
+	}
+	return "the Alliance auctioneer"
+}
+
+// scanChecks is the buy check for each house about to be bought from: that
+// house's Auctionator table was scanned today (the client's scan day) and
+// the file saved within FreshScan. The file's save time alone says nothing
+// about a table: every /reload saves it, with the other house's old scan
+// inside. Pure, for the tests; scans[h] is nil when the table is missing.
+func scanChecks(now, saved time.Time, houses []int, scans map[int]*ScanInfo) []Check {
+	var out []Check
+	for _, h := range houses {
+		name := fmt.Sprintf("scan %d", h)
+		hint := "scan at " + auctioneerName(h) + ", then /reload"
+		info := scans[h]
+		switch {
+		case saved.IsZero():
+			out = append(out, Check{Name: name, Detail: "Auctionator.lua not found; " + hint})
+		case info == nil:
+			out = append(out, Check{Name: name, Detail: fmt.Sprintf("no %s table in the scan; %s", scanRealm(h), hint)})
+		case info.Today != 0 && info.NewestDay < info.Today:
+			out = append(out, Check{Name: name, Age: ago(now, saved),
+				Detail: fmt.Sprintf("the %s table is from %s, not today; %s", scanRealm(h), info.NewestDate, hint)})
+		case now.Sub(saved) > FreshScan:
+			out = append(out, Check{Name: name, Age: ago(now, saved),
+				Detail: fmt.Sprintf("saved over %s ago; %s", dur(FreshScan), hint)})
+		default:
+			out = append(out, Check{Name: name, OK: true, Age: ago(now, saved),
+				Detail: fmt.Sprintf("fresh (%s table of %s)", scanRealm(h), info.NewestDate)})
+		}
+	}
+	return out
+}
+
+// gatherScans reads each house's scan table for the buy check.
+func gatherScans(houses []int) (time.Time, map[int]*ScanInfo) {
+	saved := savedVarTime("Auctionator.lua")
+	scans := map[int]*ScanInfo{}
+	if saved.IsZero() {
+		return saved, scans
+	}
+	for _, h := range houses {
+		if _, info, err := readScan(scanRealm(h), nil); err == nil {
+			scans[h] = info
+		}
+	}
+	return saved, scans
 }

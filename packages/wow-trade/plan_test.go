@@ -202,3 +202,14 @@ func TestPlanTierPicksAndTables(t *testing.T) {
 		}
 	}
 }
+
+func TestFromHouse(t *testing.T) {
+	ps := []*Pick{{ItemID: 1, BuyHouse: 110}, {ItemID: 2, BuyHouse: 116}, {ItemID: 3, BuyHouse: 110}}
+	if got := fromHouse(ps, 0); len(got) != 3 {
+		t.Errorf("no source: %d picks", len(got))
+	}
+	got := fromHouse(ps, 110)
+	if len(got) != 2 || got[0].ItemID != 1 || got[1].ItemID != 3 {
+		t.Errorf("--source 110: %+v", got)
+	}
+}

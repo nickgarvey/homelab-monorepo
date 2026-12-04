@@ -378,6 +378,9 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 	pick.PSell, pick.PSellSource = round2(c.PSell), "model"
 	ownEvidence(pick, ost)
 	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
+	if e := float64(pick.ExpectedUnit) / float64(cost+dep); e < GearMinExpected {
+		return drop(fmt.Sprintf("expected %s per listing is %s of the %s at stake, under %s", money(pick.ExpectedUnit), pct(e), money(cost+dep), pct(GearMinExpected)))
+	}
 	switch {
 	case c.HistSource == "variant" && d.Genuine >= 5 && be <= 0.10 && d.SameSeller == 0 && info != nil &&
 		(!ost.Enough() || ost.Rate() >= 0.25) && !c.DepositEst:

@@ -67,9 +67,11 @@ or has listed, with the deposits each loses per day. JSON unless --md.`,
 	"plan": `Spends the deployable gold on the methods' picks, most underweight method
 first, and writes the plan record ($WOW_TRADE_PLANS, default
 ~/.local/share/wow-trade/plans/<UTC>.json) and the buy list ("Plan: <Mon D>,
-<h:mmam>" Pacific). Stops (exit 1) when the freshness gate fails. With an
-Auctionator scan on disk the gate includes the buy check (fresh --buy): a
-stale scan stops a written plan, and a dry run only says so. carry and
+<h:mmam>" Pacific). Stops (exit 1) when the freshness gate fails. Before
+writing, the buy check (fresh --buy) runs on each house the picks are
+bought from: its Auctionator table must be from today and the file saved
+within 30 minutes. A stale one stops a written plan (unless --no-scan); a
+dry run only says so. --source limits the picks to one house. carry and
 recipes take the source house's buy prices from the scan when it is newer
 than the collector. JSON unless --md.`,
 }
@@ -149,7 +151,8 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		}
 		return 0, runSync()
 	case "fresh":
-		buy := fs.Bool("buy", false, "a buy is about to happen: the Auctionator scan must be fresh too")
+		buy := fs.Bool("buy", false, "a buy is about to happen: the Auctionator scan of each house bought from must be from today and saved within 30 minutes")
+		source := fs.Int("source", 0, "`110|116`: with --buy, the house bought from (default: both)")
 		asJSON := fs.Bool("json", false, "the checks as JSON")
 		if help, err := parseFlags(fs, args, w); help || err != nil {
 			return exitFor(err), err
@@ -158,7 +161,13 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if err != nil {
 			return 2, err
 		}
-		in, err := gatherFresh(now, h, *buy)
+		var houses []int
+		if *buy {
+			if houses, err = sourceHouses(*source); err != nil {
+				return 2, err
+			}
+		}
+		in, err := gatherFresh(now, h, houses)
 		if err != nil {
 			return 2, err
 		}
@@ -262,6 +271,8 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		force := fs.Bool("force", false, "plan even when the freshness gate fails (never for the user's report)")
 		noGear := fs.Bool("no-gear", false, "leave gear out (the model takes about a minute; its output is reused when under 1h old)")
 		tier := fs.String("tier", "", "`conservative|balanced|high`: carry picks only from that carry table (the tier and safer ones); other methods are unaffected")
+		source := fs.Int("source", 0, "`110|116`: only picks bought on that house (the auctioneer the user is going to)")
+		noScan := fs.Bool("no-scan", false, "write the plan without a fresh Auctionator scan of the houses bought from, when the user asks to: buy prices from the collector")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {
 			return exitFor(err), err
@@ -278,7 +289,11 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if _, ok := tierRank[*tier]; *tier != "" && !ok {
 			return 2, fmt.Errorf("--tier must be conservative, balanced or high, not %q", *tier)
 		}
-		r, code, err := runPlan(now, h, int64(math.Round(*capGold*10000)), *dry, *force, *noGear, *tier)
+		if _, err := sourceHouses(*source); err != nil {
+			return 2, err
+		}
+		r, code, err := runPlan(now, h, PlanOpts{Cap: int64(math.Round(*capGold * 10000)), Dry: *dry, Force: *force,
+			NoGear: *noGear, Tier: *tier, Source: *source, NoScan: *noScan})
 		if err != nil {
 			return 2, err
 		}
@@ -461,4 +476,15 @@ func encodeJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
+}
+
+// sourceHouses is the houses a --source flag names: 0 for both.
+func sourceHouses(source int) ([]int, error) {
+	switch source {
+	case 0:
+		return []int{HouseAlliance, HouseBlackwater}, nil
+	case HouseAlliance, HouseBlackwater:
+		return []int{source}, nil
+	}
+	return nil, fmt.Errorf("--source must be %d or %d, not %d", HouseAlliance, HouseBlackwater, source)
 }

@@ -147,6 +147,7 @@ const (
 	GearRepostEnding  = 5                   // copper: price endings this close count as one seller's (recipes and gear)
 	GearMinGenuine116 = 3                   // genuine sales a 110→116 pick needs (the model's own minimum)
 	GearMinGenuine110 = 5                   // ...and a 110→110 resale
+	GearMinExpected   = 0.10                // expected profit per listing ÷ (buy + deposit): below it the gold is better left free
 	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110
 	ScanRealmNeutral  = "PvP Neutral"       // ...and for 116 (our AuctionatorNeutralHouse addon)
 )

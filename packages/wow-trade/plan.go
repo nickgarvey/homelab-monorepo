@@ -66,26 +66,28 @@ type MethodPlan struct {
 
 // PlanReport is the output of `wow-trade plan`.
 type PlanReport struct {
-	Generated     time.Time     `json:"generated"`
-	Name          string        `json:"name"`
-	IntervalH     int           `json:"interval_h"`
-	DryRun        bool          `json:"dry_run"`
-	Forced        bool          `json:"forced"`
-	GateProblems  []string      `json:"gate_problems"`
-	FreeGold      *int64        `json:"free_gold"`
-	Deployable    *int64        `json:"deployable"`
-	Cap           int64         `json:"cap"`            // --cap; 0: none
-	Tier          string        `json:"tier,omitempty"` // --tier: the carry table the carry picks come from
-	Budget        int64         `json:"budget"`         // what the plan may spend; -1: no limit
-	NoneGraduated bool          `json:"none_graduated"`
-	Methods       []*MethodPlan `json:"methods"`
-	Spent         int64         `json:"spent"`
-	Cost          int64         `json:"cost"`
-	Deposits      int64         `json:"deposits"`
-	Expected      int64         `json:"expected_profit"`
-	TotalNet      int64         `json:"total_net"`
-	Unspent       int64         `json:"unspent"` // left as cash; -1 with no limit
-	Notes         []string      `json:"notes"`
+	Generated      time.Time     `json:"generated"`
+	Name           string        `json:"name"`
+	IntervalH      int           `json:"interval_h"`
+	DryRun         bool          `json:"dry_run"`
+	Forced         bool          `json:"forced"`
+	GateProblems   []string      `json:"gate_problems"`
+	FreeGold       *int64        `json:"free_gold"`
+	Deployable     *int64        `json:"deployable"`
+	Cap            int64         `json:"cap"`                        // --cap; 0: none
+	Tier           string        `json:"tier,omitempty"`             // --tier: the carry table the carry picks come from
+	Source         int           `json:"source,omitempty"`           // --source: the one house bought from
+	BuyCheckFailed bool          `json:"buy_check_failed,omitempty"` // a stale scan of a buy house stopped the write
+	Budget         int64         `json:"budget"`                     // what the plan may spend; -1: no limit
+	NoneGraduated  bool          `json:"none_graduated"`
+	Methods        []*MethodPlan `json:"methods"`
+	Spent          int64         `json:"spent"`
+	Cost           int64         `json:"cost"`
+	Deposits       int64         `json:"deposits"`
+	Expected       int64         `json:"expected_profit"`
+	TotalNet       int64         `json:"total_net"`
+	Unspent        int64         `json:"unspent"` // left as cash; -1 with no limit
+	Notes          []string      `json:"notes"`
 	// CarryTiers are carry's three tables, each sized to the plan's budget:
 	// alternatives for the carry part, as `carry --md --budget` prints them.
 	CarryTiers []TierPlan `json:"carry_tiers,omitempty"`
@@ -286,32 +288,32 @@ func planName(now time.Time) string {
 	return "Plan: " + t.Format("Jan 2, 3:04") + strings.ToLower(t.Format("PM"))
 }
 
+// PlanOpts are the plan command's flags.
+type PlanOpts struct {
+	Cap    int64 // --cap in copper; 0: none
+	Dry    bool
+	Force  bool
+	NoGear bool
+	Tier   string
+	Source int  // --source: only picks bought on this house; 0: both
+	NoScan bool // --no-scan: write without a fresh scan of the buy houses
+}
+
 // runPlan gathers everything, allocates and (unless dry) writes the record
 // and the buy list. The second value is the exit code: 1 when the
-// freshness gate stops the plan.
-func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear bool, tier string) (*PlanReport, int, error) {
+// freshness gate (or, for a written plan, the buy check) stops the plan.
+func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error) {
+	capGold, dry, force, noGear, tier := o.Cap, o.Dry, o.Force, o.NoGear, o.Tier
 	r := &PlanReport{Generated: now.UTC(), Name: planName(now), IntervalH: intervalH, DryRun: dry, Forced: force,
-		Cap: capGold, Tier: tier, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
-	// With an Auctionator scan on disk, plan runs the buy check (fresh --buy)
-	// itself: a written plan is about to be bought, so the scan must be
-	// fresh; a dry run only says so.
-	buy := !savedVarTime("Auctionator.lua").IsZero()
-	in, err := gatherFresh(now, intervalH, buy)
+		Cap: capGold, Tier: tier, Source: o.Source, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
+	in, err := gatherFresh(now, intervalH, nil)
 	if err != nil {
 		return nil, 2, err
 	}
 	for _, c := range freshChecks(in) {
-		switch {
-		case c.Name == "auctionator scan" && c.OK:
-			r.Notes = append(r.Notes, fmt.Sprintf("buy check (fresh --buy): the Auctionator scan is fresh (%s old)", c.Age))
-		case c.Name == "auctionator scan" && dry:
-			r.Notes = append(r.Notes, fmt.Sprintf("buy check (fresh --buy): the Auctionator scan is %s old; before writing this plan, scan at the source auctioneer and /reload (a written plan needs it under %s)", c.Age, dur(FreshScan)))
-		case !c.OK:
+		if !c.OK {
 			r.GateProblems = append(r.GateProblems, c.Name+": "+c.Detail)
 		}
-	}
-	if !buy {
-		r.Notes = append(r.Notes, "no Auctionator scan on disk: buy prices from the collector only, unchecked")
 	}
 	if len(r.GateProblems) > 0 && !force {
 		r.Notes = append(r.Notes, "the freshness gate failed: refresh what it lists (or pass --force to plan on stale data)")
@@ -319,6 +321,9 @@ func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear boo
 	}
 	if len(r.GateProblems) > 0 {
 		r.Notes = append(r.Notes, "planned on stale data (--force)")
+	}
+	if o.Source != 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("--source %d: only picks bought on %d", o.Source, o.Source))
 	}
 
 	// With no holdings snapshot, --cap stands in for the deployable gold.
@@ -358,12 +363,12 @@ func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear boo
 		for _, n := range notes {
 			r.Notes = append(r.Notes, m.ID+": "+n)
 		}
-		picks[m.ID] = ps
+		picks[m.ID] = fromHouse(ps, o.Source)
 	}
 	if out.Carry != nil {
 		b := max(r.Budget, 0)
 		for _, t := range []string{"high", "balanced", "conservative"} {
-			r.CarryTiers = append(r.CarryTiers, planTier(out.Carry.Picks, t, b))
+			r.CarryTiers = append(r.CarryTiers, planTier(fromHouse(out.Carry.Picks, o.Source), t, b))
 		}
 	}
 
@@ -398,8 +403,8 @@ func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear boo
 		r.Notes = append(r.Notes, "nothing to buy")
 		return r, 0, nil
 	}
-	if dry {
-		return r, 0, nil
+	if code := buyCheck(r, now, items, o); code != 0 || dry {
+		return r, code, nil
 	}
 	if err := writePlan(r, items, now); err != nil {
 		return nil, 2, err
@@ -489,6 +494,14 @@ func buyListTSV(items []PlanItem) string {
 
 func writePlanMarkdown(w io.Writer, r *PlanReport) {
 	fmt.Fprintf(w, "## %s (%dh listings)\n\n", r.Name, r.IntervalH)
+	if r.BuyCheckFailed {
+		fmt.Fprintln(w, "**Buy check failed; nothing written.**")
+		for _, s := range r.GateProblems {
+			fmt.Fprintf(w, "- %s\n", s)
+		}
+		fmt.Fprintln(w, "\nScan at each auctioneer listed, /reload, then plan again. Or plan with --source for the one house you are going to, or with --no-scan to buy on the collector's prices.")
+		return
+	}
 	if len(r.GateProblems) > 0 {
 		head := "**Freshness gate failed; plan stopped.**"
 		if r.Forced {
@@ -598,4 +611,56 @@ func ratio(a, b int64) float64 {
 		return 0
 	}
 	return float64(a) / float64(b)
+}
+
+// fromHouse keeps the picks bought on house (0: all).
+func fromHouse(ps []*Pick, house int) []*Pick {
+	if house == 0 {
+		return ps
+	}
+	var out []*Pick
+	for _, p := range ps {
+		if p.BuyHouse == house {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// buyCheck runs the buy check (fresh --buy) on the houses the plan buys
+// from. A dry run and --no-scan only note a stale scan; a written plan stops
+// (exit 1) on one.
+func buyCheck(r *PlanReport, now time.Time, items []PlanItem, o PlanOpts) int {
+	seen := map[int]bool{}
+	var houses []int
+	for _, it := range items {
+		if !seen[it.BuyHouse] {
+			seen[it.BuyHouse] = true
+			houses = append(houses, it.BuyHouse)
+		}
+	}
+	sort.Ints(houses)
+	saved, scans := gatherScans(houses)
+	stale := false
+	for _, c := range scanChecks(now, saved, houses, scans) {
+		if c.OK {
+			r.Notes = append(r.Notes, fmt.Sprintf("buy check: %s %s, %s old", c.Name, c.Detail, c.Age))
+			continue
+		}
+		stale = true
+		switch {
+		case o.Dry:
+			r.Notes = append(r.Notes, fmt.Sprintf("buy check: %s: %s (a written plan needs it)", c.Name, c.Detail))
+		case o.NoScan:
+			r.Notes = append(r.Notes, fmt.Sprintf("buy check: %s: %s; written anyway (--no-scan): buy prices from the collector, check the price per unit in the buy dialog", c.Name, c.Detail))
+		default:
+			r.GateProblems = append(r.GateProblems, c.Name+": "+c.Detail)
+		}
+	}
+	if stale && !o.Dry && !o.NoScan {
+		r.BuyCheckFailed = true
+		r.Notes = append(r.Notes, "buy check failed: nothing written; scan where the picks are bought and /reload, plan with --source for one house, or --no-scan when the user asks to buy without a scan")
+		return 1
+	}
+	return 0
 }

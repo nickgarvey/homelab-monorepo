@@ -77,12 +77,25 @@ func TestFreshChecks(t *testing.T) {
 	}
 
 	in = fresh()
-	in.Buy = true
-	if cs := freshChecks(in); freshOK(cs) || find(cs, "auctionator scan").OK {
+	in.Buy, in.BuyHouses = true, []int{110}
+	in.Scans = map[int]*ScanInfo{110: {Realm: ScanRealmAlliance, NewestDay: 2529, NewestDate: "2026-12-04", Today: 2529}}
+	if cs := freshChecks(in); freshOK(cs) || find(cs, "scan 110").OK {
 		t.Error("an hour-old scan passed before a buy")
 	}
 	in.ScanSaved = now.Add(-10 * time.Minute)
 	if cs := freshChecks(in); !freshOK(cs) {
 		t.Errorf("fresh scan failed: %+v", cs)
+	}
+	// Saved a minute ago, but the house's table is from yesterday: a /reload
+	// elsewhere saves the file without rescanning it.
+	in.Scans[110] = &ScanInfo{Realm: ScanRealmAlliance, NewestDay: 2528, NewestDate: "2026-12-03", Today: 2529}
+	if cs := freshChecks(in); freshOK(cs) || !strings.Contains(find(cs, "scan 110").Detail, "not today") {
+		t.Errorf("yesterday's table passed: %+v", cs)
+	}
+	// A house never scanned.
+	in.BuyHouses = []int{110, 116}
+	in.Scans[110].NewestDay = 2529
+	if cs := freshChecks(in); freshOK(cs) || !strings.Contains(find(cs, "scan 116").Detail, "Booty Bay") {
+		t.Errorf("missing 116 table passed: %+v", cs)
 	}
 }

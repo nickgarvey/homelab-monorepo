@@ -837,7 +837,7 @@ func gatherPortfolio(now time.Time, intervalH int, assumeDeployable *int64) (*Po
 	}
 	p := computePortfolio(PortfolioInput{Now: now, Ledger: ledger, Holdings: hs, HoldingsNote: hnote, Market: mkt, AssumeDeployable: assumeDeployable})
 	p.Notes = append(p.Notes, notes...)
-	if in, err := gatherFresh(now, intervalH, false); err == nil {
+	if in, err := gatherFresh(now, intervalH, nil); err == nil {
 		for _, c := range freshChecks(in) {
 			if !c.OK {
 				p.FreshOK = false

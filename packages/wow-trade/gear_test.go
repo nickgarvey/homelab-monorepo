@@ -9,7 +9,7 @@ import (
 )
 
 const candCSV = `route,vid,item_id,bonus,name,suffix,suffix_source,req,quality,slot,buy,list_price,net,deposit,deposit_est,p_sell_8h,break_even,exp_profit,d_any,d_top_at_price,top_spec,emp_8h,strict_sales,sales_8h,new_listings,hist_source,sale_min,sale_p25,sale_med,sale_max,n_now_dest,roi_8h
-110->116,5,1121,0,Feet of the Lynx,—,none,17,UNCOMMON,FEET,49800.0,79447.5,17730.375,1075.0,False,0.16,0.057,2000.0,0.01,0.002,DRUID.FERAL,0.2,7,3,15,variant,46950.0,79447.5,95598.0,199999.0,2,0.04
+110->116,5,1121,0,Feet of the Lynx,—,none,17,UNCOMMON,FEET,49800.0,79447.5,17730.375,1075.0,False,0.35,0.057,2000.0,0.01,0.002,DRUID.FERAL,0.2,7,3,15,variant,46950.0,79447.5,95598.0,199999.0,2,0.04
 110->110,9,6543,12761,Willow Bracers,of Shadow Wrath,suffix_stats:wowhead_exact,13,UNCOMMON,WRIST,8200.0,16939.5,7892.5,29.4,True,0.21,0.0037,1500.0,0.01,0.002,MAGE.FIRE,0.3,15,4,13,variant,9899.0,15000.0,16940.0,27655.0,6,0.18
 `
 
@@ -108,10 +108,16 @@ func TestEvalGear(t *testing.T) {
 	}
 	// Under 50s at the 25th percentile, so list at the median.
 	cheap := lynx
-	cheap.List, cheap.PSell = 60000, 0.3
+	cheap.List, cheap.PSell = 60000, 0.35
 	if p, _, _ := evalGear(cheap, to116, real(46950, 60000, 95598, 120000), scan, info, OwnSellThrough{}, 0); p == nil || p.ListPrice != 77799 ||
 		!strings.Contains(strings.Join(p.Flags, ","), "median") {
 		t.Errorf("median listing: %+v", p)
+	}
+	// A sell chance that clears break-even but expects under 10% of the gold at stake.
+	low := lynx
+	low.PSell = 0.2
+	if p, _, drop := evalGear(low, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "under 10%") {
+		t.Errorf("low expected: %v %+v", p, drop)
 	}
 	// The scan's price rose past the limit, or the scan didn't see it today.
 	high := []ScanPrice{{Key: "1121", ItemID: 1121, LastMin: i64(70000), LastSeenDay: 2528}}
