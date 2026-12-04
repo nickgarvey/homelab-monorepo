@@ -12,9 +12,51 @@ let
     paths = [ package pkgs.cacert ];
     pathsToLink = [ "/bin" "/etc" ];
   };
+
+  # The gear demand model (gear-model/README.md) with its Python environment,
+  # so it runs without nix-shell. Commands:
+  #   gear-model --gear-dir G --out OUT ...   the model (gear_model.py)
+  #   gear-model-inputs G                     inputs.sql: gear_items, gear_sources,
+  #                                           gq_item_rolls Parquet in G (reads
+  #                                           WOWAH_ROOT and WOWGD_ROOT)
+  #   gear-model-cheapupgrades ADDON_DIR OUT  tools/cheapupgrades_extract.lua
+  #   gear-model-gearquest DATA_LUA STATS ROLLS  tools/gearquest_dump.lua
+  gear-model =
+    let
+      python = pkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn scipy pyarrow ]);
+      src = pkgs.lib.fileset.toSource {
+        root = ./.;
+        fileset = pkgs.lib.fileset.unions [ ./gear-model ./duckdb ];
+      };
+    in
+    pkgs.runCommand "gear-model"
+      {
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        meta.mainProgram = "gear-model";
+      }
+      ''
+        share=$out/share/wow-ah
+        mkdir -p $share $out/bin
+        cp -r ${src}/gear-model ${src}/duckdb $share/
+        makeWrapper ${python}/bin/python3 $out/bin/gear-model \
+          --add-flags $share/gear-model/gear_model.py
+        cat > $out/bin/gear-model-inputs <<EOF
+        #!${pkgs.runtimeShell}
+        set -eu
+        if [ \$# -ne 1 ]; then echo "usage: gear-model-inputs GEAR_DIR" >&2; exit 2; fi
+        exec ${pkgs.duckdb}/bin/duckdb -bail -init $share/duckdb/wow-ah.sql \
+          -cmd ".read $share/duckdb/wow-gamedata.sql" \
+          -cmd "SET VARIABLE gear_dir = '\$1'" -c ".read $share/gear-model/inputs.sql"
+        EOF
+        chmod +x $out/bin/gear-model-inputs
+        makeWrapper ${pkgs.lua}/bin/lua $out/bin/gear-model-cheapupgrades \
+          --add-flags $share/gear-model/tools/cheapupgrades_extract.lua
+        makeWrapper ${pkgs.lua}/bin/lua $out/bin/gear-model-gearquest \
+          --add-flags $share/gear-model/tools/gearquest_dump.lua
+      '';
 in
 {
-  inherit package;
+  inherit package gear-model;
 
   # The same package with the API as its main program (`nix run .#wow-ah-api`).
   # meta is not part of the derivation, so this builds nothing new.

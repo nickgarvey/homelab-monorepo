@@ -2,7 +2,7 @@
 # freshness gate, the commodity carry screen), for the wow-trading skill.
 # Runs duckdb on embedded SQL and reads journalator and wow-addons output, so
 # those and the aws CLI are on its PATH. Imported by packages/outputs.nix.
-{ nixpkgs, system, journalator, wow-addons }:
+{ nixpkgs, system, journalator, wow-addons, gear-model }:
 let
   pkgs = import nixpkgs { inherit system; };
   inherit (pkgs) lib;
@@ -28,7 +28,7 @@ in
     nativeCheckInputs = [ pkgs.duckdb ];
     env.WOW_TRADE_NEED_DUCKDB = "1"; # the SQL test must run, not skip
     postFixup = ''
-      wrapProgram $out/bin/wow-trade --prefix PATH : ${lib.makeBinPath [ pkgs.duckdb pkgs.awscli2 journalator wow-addons ]}
+      wrapProgram $out/bin/wow-trade --prefix PATH : ${lib.makeBinPath [ pkgs.duckdb pkgs.awscli2 journalator wow-addons gear-model ]}
     '';
     meta.mainProgram = "wow-trade";
   };

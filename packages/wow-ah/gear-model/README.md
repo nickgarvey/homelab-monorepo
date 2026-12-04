@@ -21,6 +21,15 @@ relist on 110). Tracked in ait epic nix-iBNDf.
 Everything runs on talos from the repo root. `$G` is a directory for the inputs,
 `$OUT` one for results (neither belongs in git).
 
+The `gear-model` flake output carries the Python environment and the tools
+(`gear-model`, `gear-model-inputs`, `gear-model-cheapupgrades`,
+`gear-model-gearquest`). `nix run .#wow-trade -- gear` runs steps 2-6 itself
+with `$G` = `~/.cache/wow-trade/gear`: it regenerates the addon tables, the item
+inputs and the item-data export on every run (keeping the earlier file, with
+a note, when a refresh fails), and needs `suffix_stats.parquet` copied there
+once, since that is built from Wowhead tooltips (step 5). It does not sync
+the data (step 1; `wow-trade sync` does).
+
 1. Local copies of the data (the scripts read local files):
 
        aws --profile wow-ah --endpoint-url https://rgw.home.garvey.sh s3 sync s3://wow-ah ~/wow-ah
@@ -32,15 +41,13 @@ Everything runs on talos from the repo root. `$G` is a directory for the inputs,
 2. Addon tables, after every addon update (paths are the talos install):
 
        A="$HOME/.local/share/Steam/steamapps/compatdata/2762441279/pfx/drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns"
-       nix shell nixpkgs#lua -c lua packages/wow-ah/gear-model/tools/cheapupgrades_extract.lua "$A/CheapUpgrades" $G/cheapupgrades-weights.json
-       nix shell nixpkgs#lua -c lua packages/wow-ah/gear-model/tools/gearquest_dump.lua \
+       nix shell .#gear-model -c gear-model-cheapupgrades "$A/CheapUpgrades" $G/cheapupgrades-weights.json
+       nix shell .#gear-model -c gear-model-gearquest \
          "$A/GearQuestForever_ItemStats/Data.ItemStats.generated.lua" $G/gq_item_stats.jsonl $G/gq_item_rolls.jsonl
 
 3. Item inputs:
 
-       WOWAH_ROOT=~/wow-ah WOWGD_ROOT=~/wow-gamedata nix run nixpkgs#duckdb -- \
-         -init packages/wow-ah/duckdb/wow-ah.sql -cmd '.read packages/wow-ah/duckdb/wow-gamedata.sql' \
-         -cmd "SET VARIABLE gear_dir = '$G'" -c '.read packages/wow-ah/gear-model/inputs.sql'
+       WOWAH_ROOT=~/wow-ah WOWGD_ROOT=~/wow-gamedata nix shell .#gear-model -c gear-model-inputs $G
 
 4. The game client's item data, `$G/itemdata/` (see "Item data" below), once per
    patch after a `/nh itemscan` and `/reload` in game:
@@ -59,9 +66,8 @@ Everything runs on talos from the repo root. `$G` is a directory for the inputs,
 
 6. The model (about a minute):
 
-       nix-shell -p 'python3.withPackages (p: with p; [duckdb numpy pandas scikit-learn scipy pyarrow])' \
-         --run "python3 packages/wow-ah/gear-model/gear_model.py --gear-dir $G --out $OUT \
-                --since '2026-11-29 00:00:00+00' --split '2026-12-01 16:00:00+00'"
+       nix run .#gear-model -- --gear-dir $G --out $OUT \
+         --since '2026-11-29 00:00:00+00' --split '2026-12-01 16:00:00+00'
 
    `--split` is the train/test boundary (train before it); put it about 60% into
    the window you synced. `--help` lists the other knobs (owned-gear window and

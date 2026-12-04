@@ -39,6 +39,7 @@ let
     inherit nixpkgs system;
     journalator = journalator.package;
     wow-addons = wow-addons.package;
+    gear-model = wow-ah.gear-model;
   };
 
   # The deploy binary, built from ./deploy. buildGoModule runs `go test`
@@ -171,6 +172,7 @@ in
     wow-ah-api-image = wow-ah.api-image;
     wow-forever-mcp = wow-ah.forever-mcp;
     wow-forever-mcp-image = wow-ah.forever-mcp-image;
+    gear-model = wow-ah.gear-model;
     wow-gamedata = wow-gamedata.package;
     wow-gamedata-image = wow-gamedata.image;
     homelab-secrets = homelab-secrets.package;

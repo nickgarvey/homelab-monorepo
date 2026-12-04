@@ -124,3 +124,25 @@ var genericVendorKinds = []string{"reagent", "fish", "tackle", "bait", "trade su
 
 // Vendors that don't count: unreachable or leftover data.
 var ignoredVendorPrefixes = []string{"Mister Graphed", "[UNUSED]"}
+
+// Recipe and gear methods (`wow-trade recipes`, `wow-trade gear`): the doc's
+// "Recipes, pets and bags" and "How gear picks are made".
+const (
+	MinNetSale = 5000 // 50s: the user's minimum net per sale for recipes and gear
+
+	RecipeWindow      = 60 * time.Hour      // sales counted over this
+	RecipeMinSales    = 8                   // hours with a cheapest-copy sale on the destination
+	RecipeMinDays     = 2                   // ...on at least this many days
+	RecipeMaxBuy      = 100000              // 10g: the most to pay on the source
+	RecipeMaxDeposit  = 1.0 / 3             // deposit at the interval ÷ net
+	RecipeRepostH     = 6                   // a cheaper copy this soon after a vanish makes it a cancel
+	RecipeOwnLookback = 30 * 24 * time.Hour // own posts that never sold
+	GearWindow        = 5 * 24 * time.Hour  // the gear model's --since, back from now
+	GearSplitShare    = 0.6                 // its --split, this share into the window
+	GearMargin        = 0.10                // the model's p must beat break-even by this
+	GearRepostH       = 6                   // hours around a sale to look for the same seller's copies
+	GearRepostEnding  = 5                   // copper: price endings this close count as one seller's (recipes and gear)
+	GearMinGenuine116 = 3                   // genuine sales a 110→116 pick needs (the model's own minimum)
+	GearMinGenuine110 = 5                   // ...and a 110→110 resale
+	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110
+)

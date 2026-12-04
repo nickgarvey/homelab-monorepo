@@ -36,6 +36,12 @@ Commands:
                                   gold less the 10% buffer, if holdings exist)
             --direction both|110-116|116-110
             --md                  markdown tables instead of JSON
+  recipes recipes, pets and bags: buy one on 110, sell on 116 (the doc's rule)
+            --interval 2h|8h|24h  --md
+  gear    runs the gear model on refreshed inputs (~/.cache/wow-trade/gear,
+          or WOW_TRADE_GEAR_DIR), checks picks against the Auctionator scan
+            --interval 2h|8h|24h  --md
+            --reuse               re-check the last model output (after a scan)
 
 Environment: WOWAH_ROOT, WOWGD_ROOT (local copies; default ~/wow-ah,
 ~/wow-gamedata), WOW_DIR (the WoW Forever directory), DUCKDB, JOURNALATOR,
@@ -115,6 +121,8 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		return 0, enc.Encode(r)
+	case "recipes", "gear":
+		return runMethod(cmd, fs, args, interval, w, now)
 	}
 	return 2, fmt.Errorf("unknown command %q (see --help)", cmd)
 }

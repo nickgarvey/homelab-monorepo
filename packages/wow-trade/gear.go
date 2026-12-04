@@ -1,0 +1,803 @@
+// The gear screen: runs the gear demand model (packages/wow-ah/gear-model)
+// on refreshed inputs, then applies the rules of the doc's "How gear picks
+// are made": 50s net, the exact suffix checked against the latest Auctionator
+// scan, sales that look like one seller's reposts thrown out, nothing the
+// user already has listed.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// gearDir holds the model's inputs and its last output (out/).
+func gearDir() string {
+	return envOr("WOW_TRADE_GEAR_DIR", filepath.Join(home(), ".cache", "wow-trade", "gear"))
+}
+
+// GearInput says where one of the model's inputs came from on this run.
+type GearInput struct {
+	File string `json:"file"`
+	How  string `json:"how"` // regenerated, exported, kept (an earlier copy), copied (never regenerated)
+	Note string `json:"note,omitempty"`
+}
+
+// ScanInfo is the Auctionator scan the buy prices were checked against.
+type ScanInfo struct {
+	Realm      string    `json:"realm"`
+	Saved      time.Time `json:"saved"` // Auctionator.lua's modification time
+	NewestDay  int64     `json:"newest_day"`
+	NewestDate string    `json:"newest_date"`
+}
+
+// GearCand is one row of the model's candidates_all.csv.
+type GearCand struct {
+	Route                              string // 110->116 or 110->110
+	ItemID, Bonus                      int
+	Name, Suffix, HistSource, TopSpec  string
+	Req                                int
+	Buy, List, Net, Deposit            float64
+	DepositEst                         bool
+	PSell, BreakEven, ExpProfit, Emp8h float64
+	StrictSales, Sales8h, NewListings  int
+	SaleMin, SaleP25, SaleMed, SaleMax float64
+	NNowDest                           int
+}
+
+// GearSale is one row of sql/gear_sales.sql.
+type GearSale struct {
+	House        int    `json:"house"`
+	ItemID       int    `json:"item_id"`
+	Bonus        int    `json:"bonus"`
+	AuctionID    int64  `json:"auction_id"`
+	UnitPrice    int64  `json:"unit_price"`
+	LastSeen     string `json:"last_seen"`
+	CheaperNow   bool   `json:"cheaper_now"`
+	CheaperAfter bool   `json:"cheaper_after"`
+	SameSeller   bool   `json:"same_seller"`
+}
+
+func (s GearSale) genuine() bool { return !s.CheaperNow && !s.CheaperAfter && !s.SameSeller }
+
+// ScanPrice is one line of `journalator auctionator prices`.
+type ScanPrice struct {
+	Realm        string `json:"realm"`
+	Key          string `json:"key"`
+	ItemID       int    `json:"item_id"`
+	Suffix       string `json:"suffix"`
+	SuffixIndex  int    `json:"suffix_index"`
+	LastMin      *int64 `json:"last_min"`
+	LastSeenDay  int64  `json:"last_seen_day"`
+	LastSeenDate string `json:"last_seen_date"`
+}
+
+// GearDetail is what a gear pick rests on beyond the shared Evidence.
+type GearDetail struct {
+	Route        string   `json:"route"`
+	Bonus        int      `json:"bonus"`
+	Suffix       string   `json:"suffix"`
+	ModelBuy     int64    `json:"model_buy"`
+	ScanKey      string   `json:"scan_key,omitempty"`
+	ScanPrice    *int64   `json:"scan_price,omitempty"`
+	ModelPSell8h float64  `json:"model_p_sell_8h"`
+	HistSource   string   `json:"hist_source"` // variant, or the item over its suffixes
+	StrictSales  int      `json:"strict_sales"`
+	Genuine      int      `json:"genuine_sales"`
+	NotCheapest  int      `json:"not_cheapest"` // strict sales with a cheaper copy listed or soon after
+	SameSeller   int      `json:"same_seller"`
+	SaleMin      int64    `json:"sale_min"`
+	SaleMed      int64    `json:"sale_med"`
+	SaleMax      int64    `json:"sale_max"`
+	ListedNow    int      `json:"listed_now"`
+	TopSpec      string   `json:"top_spec"`
+	Req          int      `json:"req"`
+	DepositEst   bool     `json:"deposit_est"`
+	Genuines     []string `json:"genuine_prices,omitempty"`
+}
+
+// suffixBonusIndex is Auctionator.Utilities.SuffixBonusIDs from its
+// Data_Forever/Suffixes.lua: bonus id → index of the gr:<item>:<index> key.
+// Other bonus ids are keyed by their suffix name, which the scan prints.
+var suffixBonusIndex = map[int]int{
+	12688: 1, 12689: 2, 12690: 3, 12691: 4, 12718: 5, 12719: 6, 12721: 51, 12722: 7, 12723: 8,
+	12724: 9, 12725: 10, 12726: 11, 12727: 12, 12728: 13, 12729: 14, 12730: 15, 12731: 16,
+	12732: 17, 12733: 18, 12734: 19, 12735: 20, 12736: 21, 12737: 22, 12738: 23, 12739: 24,
+	12740: 25, 12741: 26, 12742: 27, 12743: 28, 12744: 29, 12745: 30, 12746: 31, 12747: 32,
+	12748: 33, 12749: 52, 12750: 34, 12751: 35, 12752: 36, 12753: 37, 12754: 38, 12755: 39,
+	12756: 40, 12757: 41, 12758: 42, 12759: 43, 12760: 44, 12761: 45, 12963: 46, 12986: 48,
+	12987: 49, 12988: 50, 12989: 47,
+}
+
+// GearOptions are the command's flags.
+type GearOptions struct {
+	IntervalH int
+	Reuse     bool // use the last model output instead of running it
+}
+
+func runGear(now time.Time, o GearOptions) (*MethodReport, error) {
+	r := &MethodReport{Method: "gear", Generated: now.UTC(), IntervalH: o.IntervalH,
+		Picks: []*Pick{}, Details: map[string]any{}, Dropped: []Dropped{}}
+	g := gearDir()
+	out := filepath.Join(g, "out")
+	cands := filepath.Join(out, "candidates_all.csv")
+	if o.Reuse {
+		st, err := os.Stat(cands)
+		if err != nil {
+			return nil, fmt.Errorf("--reuse: no earlier model output (%v)", err)
+		}
+		r.Notes = append(r.Notes, fmt.Sprintf("model output reused from %s (%s old)", st.ModTime().UTC().Format(time.RFC3339), dur(now.Sub(st.ModTime()))))
+	} else {
+		inputs, err := prepareGearInputs(g)
+		r.Inputs = inputs
+		if err != nil {
+			return nil, err
+		}
+		since := now.Add(-GearWindow).UTC().Truncate(time.Hour)
+		split := since.Add(time.Duration(float64(now.Sub(since)) * GearSplitShare)).Truncate(time.Hour)
+		if err := runGearModel(g, out, since, split); err != nil {
+			return nil, err
+		}
+		r.Notes = append(r.Notes, fmt.Sprintf("gear model on data since %s, trained before %s",
+			since.Format("2006-01-02 15:04"), split.Format("2006-01-02 15:04")))
+	}
+	cs, err := readCandidates(cands)
+	if err != nil {
+		return nil, err
+	}
+	r.Candidates = len(cs)
+	r.SrcSnapshot = newestSnapshot(wowahRoot(), HouseAlliance).UTC().Format(time.RFC3339)
+	r.DstSnapshot = newestSnapshot(wowahRoot(), HouseBlackwater).UTC().Format(time.RFC3339)
+	if len(cs) == 0 {
+		r.Notes = append(r.Notes, "the model found no candidates")
+		return r, nil
+	}
+
+	ids := []int{}
+	seen := map[int]bool{}
+	for _, c := range cs {
+		if !seen[c.ItemID] {
+			seen[c.ItemID] = true
+			ids = append(ids, c.ItemID)
+		}
+	}
+	sort.Ints(ids)
+	var sales []GearSale
+	if err := runSQLOnDB(filepath.Join(out, "work.duckdb"), "gear_sales.sql", map[string]any{
+		"items": ids, "repost_h": GearRepostH, "ending": GearRepostEnding,
+	}, &sales); err != nil {
+		return nil, err
+	}
+	scan, info, serr := readScan(ids)
+	if serr != nil {
+		r.Notes = append(r.Notes, "Auctionator scan unreadable ("+serr.Error()+"); buy prices unchecked")
+	} else {
+		r.Scan = info
+		r.Notes = append(r.Notes, fmt.Sprintf("buy prices checked against Auctionator's %s scan of %s (file saved %s, %s ago)",
+			info.Realm, info.NewestDate, info.Saved.In(pacific).Format("Jan 2 3:04pm"), dur(now.Sub(info.Saved).Round(time.Minute))))
+	}
+
+	held, hnote, err := heldListings()
+	if err != nil {
+		return nil, err
+	}
+	if hnote != "" {
+		r.Notes = append(r.Notes, hnote+"; listed units come from Journalator only")
+	}
+	entries, jerr := readJournal(now.Add(-Lookback))
+	if jerr != nil {
+		r.Notes = append(r.Notes, "no Journalator data ("+jerr.Error()+"); own history and listed units unknown")
+	}
+	names := map[string]int{}
+	for _, c := range cs {
+		names[strings.ToLower(c.Name)] = c.ItemID
+	}
+	own := ownHistory(entries, names, now)
+	if o.IntervalH != 8 {
+		r.Notes = append(r.Notes, fmt.Sprintf("the model's sell chance is per 8h listing; deposits are at %dh", o.IntervalH))
+	}
+
+	best := map[int]*Pick{}
+	for _, c := range cs {
+		buyHouse, sellHouse := HouseAlliance, HouseBlackwater
+		if c.Route == "110->110" {
+			sellHouse = HouseAlliance
+		}
+		var mine []GearSale
+		for _, s := range sales {
+			if s.House == sellHouse && s.ItemID == c.ItemID && (c.HistSource != "variant" || s.Bonus == c.Bonus) {
+				mine = append(mine, s)
+			}
+		}
+		listed := max(own[c.ItemID].ListedAt(sellHouse), held[[2]int{c.ItemID, sellHouse}])
+		pick, detail, drop := evalGear(c, gearParams{buyHouse, sellHouse, o.IntervalH}, mine, scan, info, own[c.ItemID], listed)
+		if pick == nil {
+			r.Dropped = append(r.Dropped, *drop)
+			continue
+		}
+		if b := best[c.ItemID]; b != nil && b.ExpectedUnit >= pick.ExpectedUnit {
+			continue
+		}
+		best[c.ItemID] = pick
+		r.Details[pick.Key] = detail
+	}
+	for _, p := range best {
+		r.Picks = append(r.Picks, p)
+	}
+	for k := range r.Details {
+		keep := false
+		for _, p := range r.Picks {
+			keep = keep || p.Key == k
+		}
+		if !keep {
+			delete(r.Details, k)
+		}
+	}
+	sort.SliceStable(r.Picks, func(i, j int) bool { return r.Picks[i].ExpectedUnit > r.Picks[j].ExpectedUnit })
+	sort.SliceStable(r.Dropped, func(i, j int) bool { return r.Dropped[i].WindowBuys > r.Dropped[j].WindowBuys })
+	return r, nil
+}
+
+type gearParams struct {
+	Buy, Sell, IntervalH int
+}
+
+// evalGear applies the rules to one model candidate. sales are the model's
+// strict sales behind its history; scan is nil when there was none.
+func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info *ScanInfo, own *OwnStats, listed int) (*Pick, *GearDetail, *Dropped) {
+	name := c.Name
+	if c.Bonus != 0 {
+		name += " " + c.Suffix
+	}
+	drop := func(reason string) (*Pick, *GearDetail, *Dropped) {
+		return nil, nil, &Dropped{ItemID: c.ItemID, Name: name + " (" + c.Route + ")", Reason: reason, WindowBuys: int64(c.StrictSales)}
+	}
+	ct := cut(p.Sell)
+	flags := []string{}
+	if c.HistSource != "variant" {
+		flags = append(flags, "history pooled over the item's suffixes")
+	}
+	if listed > 0 {
+		return drop(fmt.Sprintf("already listed (%d)", listed))
+	}
+
+	// Sales: drop the ones that look like cancels.
+	d := &GearDetail{Route: c.Route, Bonus: c.Bonus, Suffix: c.Suffix, ModelBuy: int64(c.Buy), ModelPSell8h: round2(c.PSell),
+		HistSource: c.HistSource, StrictSales: c.StrictSales, TopSpec: c.TopSpec, Req: c.Req, DepositEst: c.DepositEst,
+		ListedNow: c.NNowDest, SaleMin: int64(c.SaleMin), SaleMed: int64(c.SaleMed), SaleMax: int64(c.SaleMax)}
+	var genuine []int64
+	for _, s := range sales {
+		if s.CheaperNow || s.CheaperAfter {
+			d.NotCheapest++
+		}
+		if s.SameSeller {
+			d.SameSeller++
+		}
+		if s.genuine() {
+			genuine = append(genuine, s.UnitPrice)
+		}
+	}
+	d.Genuine = len(genuine)
+	for _, x := range genuine {
+		d.Genuines = append(d.Genuines, money(x))
+	}
+	minGenuine := GearMinGenuine116
+	if p.Sell == HouseAlliance {
+		minGenuine = GearMinGenuine110
+	}
+	if len(sales) > 0 && d.Genuine < minGenuine {
+		why := fmt.Sprintf("%d of %d sales look real", d.Genuine, len(sales))
+		if d.SameSeller > 0 {
+			why += fmt.Sprintf(" (%d match one seller's other copies at the same price ending)", d.SameSeller)
+		}
+		if d.NotCheapest > 0 {
+			why += fmt.Sprintf(" (%d had a cheaper copy listed or soon after)", d.NotCheapest)
+		}
+		return drop(why)
+	}
+	if d.SameSeller > 0 {
+		flags = append(flags, fmt.Sprintf("%d sales match one seller's reposts", d.SameSeller))
+	}
+	list := int64(math.Round(c.List))
+	if c.HistSource == "variant" && len(genuine) > 0 {
+		// Price only from the real sales.
+		sort.Slice(genuine, func(i, j int) bool { return genuine[i] < genuine[j] })
+		d.SaleMin, d.SaleMax = genuine[0], genuine[len(genuine)-1]
+		d.SaleMed = genuine[len(genuine)/2]
+		if len(genuine)%2 == 0 {
+			d.SaleMed = (genuine[len(genuine)/2-1] + genuine[len(genuine)/2]) / 2
+		}
+		if list > d.SaleMax {
+			list = d.SaleMax
+			flags = append(flags, "list capped at the highest real sale")
+		}
+	}
+
+	buy := int64(math.Round(c.Buy))
+	netAt := func(l int64) int64 { return int64(math.Floor(float64(l)*(1-ct))) - buy }
+	if netAt(list) < MinNetSale && d.SaleMed > list && d.SaleMed <= d.SaleMax && netAt(d.SaleMed) >= MinNetSale {
+		list = d.SaleMed
+		flags = append(flags, "listed at the median sale")
+	}
+	net := netAt(list)
+	if net < MinNetSale {
+		return drop(fmt.Sprintf("net %s under %s (buy %s, list %s)", money(net), money(MinNetSale), money(buy), money(list)))
+	}
+	vendor := int64(math.Round(c.Deposit / depositRate(p.Sell, 8)))
+	dep := depositFor(vendor, p.Sell, p.IntervalH)
+	if c.DepositEst {
+		flags = append(flags, "deposit estimated")
+	}
+	be := breakEven(dep, net)
+	if c.PSell < be+GearMargin {
+		return drop(fmt.Sprintf("model sell chance %s under break-even %s + %s", pct(c.PSell), pct(be), pct(GearMargin)))
+	}
+
+	// The most to pay: net still 50s, ROI MinROI, and the model's sell chance
+	// still clears break-even by the margin.
+	listNet := int64(math.Floor(float64(list) * (1 - ct)))
+	needNet := float64(MinNetSale)
+	if q := c.PSell - GearMargin; q > 0 && q < 1 {
+		needNet = math.Max(needNet, float64(dep)*(1-q)/q)
+	}
+	limit := min(listNet-int64(math.Ceil(needNet)), int64(math.Floor(float64(listNet)/(1+MinROI))))
+	if limit < buy {
+		return drop(fmt.Sprintf("ROI under %s at the model's buy %s", pct(MinROI), money(buy)))
+	}
+
+	// The exact suffix in the latest scan of the buy house.
+	cost := buy
+	if info != nil {
+		sp := scanMatch(scan, c)
+		switch {
+		case sp == nil || sp.LastMin == nil:
+			return drop("not in the Auctionator scan")
+		case sp.LastSeenDay < info.NewestDay:
+			return drop(fmt.Sprintf("not seen in the latest scan (%s); last seen %s", info.NewestDate, sp.LastSeenDate))
+		case *sp.LastMin > limit:
+			return drop(fmt.Sprintf("scan price %s over the buy limit %s (model bought at %s)", money(*sp.LastMin), money(limit), money(buy)))
+		}
+		d.ScanKey, d.ScanPrice = sp.Key, sp.LastMin
+		cost = *sp.LastMin
+		net = listNet - cost
+		be = breakEven(dep, net)
+	} else {
+		flags = append(flags, "buy price unchecked")
+	}
+
+	st, resolved := own.SellThrough(p.Sell)
+	var stPtr *float64
+	if resolved > 0 {
+		stPtr = &st
+	}
+	key := strconv.Itoa(c.ItemID)
+	if c.Bonus != 0 {
+		key += ":" + strconv.Itoa(c.Bonus)
+	}
+	pick := &Pick{
+		Method: "gear", ItemID: c.ItemID, Key: key, Name: name,
+		BuyHouse: p.Buy, SellHouse: p.Sell, BuyLimit: limit, Qty: 1, Cost: cost,
+		ListPrice: list, NetUnit: net, TotalNet: net, ROI: round3(float64(net) / float64(cost)),
+		DepositUnit: dep, BreakEven: round3(be), Flags: flags,
+		ladder: []Level{{Price: cost, Qty: 1}}, cut: ct,
+		Evidence: Evidence{
+			Buys: int64(d.Genuine), Fills: c.StrictSales, FloorMin: d.SaleMin, FloorMax: d.SaleMax,
+			OwnResolved: resolved, OwnSellThrough: stPtr, Cap: 1, Listed: listed,
+		},
+	}
+	if own != nil {
+		pick.Evidence.OwnSold = int(math.Round(st * float64(resolved)))
+	}
+	if resolved >= 3 {
+		pick.PSell, pick.PSellSource = st, "own"
+	} else {
+		pick.PSell, pick.PSellSource = c.PSell, "model"
+	}
+	pick.PSell = round2(pick.PSell)
+	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
+	switch {
+	case c.HistSource == "variant" && d.Genuine >= 5 && be <= 0.10 && d.SameSeller == 0 && info != nil &&
+		(stPtr == nil || resolved < 3 || st >= 0.25) && !c.DepositEst:
+		pick.Tier = "balanced"
+	default:
+		pick.Tier = "high"
+	}
+	return pick, d, nil
+}
+
+// scanMatch finds a candidate's exact item and suffix among the scan's lines:
+// by suffix name (how Auctionator keys a listing it sees), else by the bonus
+// id's index. Some names have two indices ("of Intellect" is 1 and 14), and
+// Auctionator picks one per session, so both keys hold the suffix: take the
+// one seen last, then the bonus id's own index, then the higher price.
+func scanMatch(scan []ScanPrice, c GearCand) *ScanPrice {
+	var hit *ScanPrice
+	own := suffixBonusIndex[c.Bonus]
+	price := func(s *ScanPrice) int64 {
+		if s.LastMin == nil {
+			return -1
+		}
+		return *s.LastMin
+	}
+	better := func(s *ScanPrice) {
+		switch {
+		case hit == nil || s.LastSeenDay > hit.LastSeenDay:
+			hit = s
+		case s.LastSeenDay < hit.LastSeenDay:
+		case (s.SuffixIndex == own) != (hit.SuffixIndex == own):
+			if s.SuffixIndex == own {
+				hit = s
+			}
+		case price(s) > price(hit):
+			hit = s
+		}
+	}
+	for i := range scan {
+		s := &scan[i]
+		if s.ItemID != c.ItemID {
+			continue
+		}
+		if c.Bonus == 0 {
+			if s.Key == strconv.Itoa(c.ItemID) {
+				better(s)
+			}
+			continue
+		}
+		if s.Suffix != "" && s.Suffix == c.Suffix {
+			better(s)
+		}
+	}
+	if hit != nil || c.Bonus == 0 {
+		return hit
+	}
+	if idx, ok := suffixBonusIndex[c.Bonus]; ok {
+		for i := range scan {
+			if scan[i].ItemID == c.ItemID && scan[i].SuffixIndex == idx {
+				better(&scan[i])
+			}
+		}
+	}
+	return hit
+}
+
+// prepareGearInputs refreshes what can be refreshed and checks the rest.
+//
+//	regenerated each run: cheapupgrades-weights.json and gq_item_stats.jsonl,
+//	  gq_item_rolls.jsonl (from the installed CheapUpgrades and GearQuest
+//	  addons), gear_items, gear_sources and gq_item_rolls Parquet (inputs.sql
+//	  on ~/wow-ah and ~/wow-gamedata)
+//	exported each run: itemdata/ (wow-addons item-data export)
+//	copied, never regenerated: suffix_stats.parquet (built from Wowhead
+//	  tooltips; gear-model README, "Random suffixes")
+//
+// A refresh that fails keeps the earlier file, with a note; a missing file
+// that can't be made is an error.
+func prepareGearInputs(g string) ([]GearInput, error) {
+	if err := os.MkdirAll(g, 0o755); err != nil {
+		return nil, err
+	}
+	var ins []GearInput
+	addons := filepath.Join(wowDir(), "Interface", "AddOns")
+	refresh := func(how string, files []string, run func(tmp []string) error) error {
+		tmp := make([]string, len(files))
+		for i, f := range files {
+			tmp[i] = filepath.Join(g, f+".new")
+		}
+		err := run(tmp)
+		if err == nil {
+			for i, f := range files {
+				if st, serr := os.Stat(tmp[i]); serr == nil && st.IsDir() {
+					os.RemoveAll(filepath.Join(g, f)) // rename does not replace a directory
+				}
+				if err = os.Rename(tmp[i], filepath.Join(g, f)); err != nil {
+					break
+				}
+			}
+		}
+		for i, f := range files {
+			os.RemoveAll(tmp[i])
+			in := GearInput{File: f, How: how}
+			if err != nil {
+				if _, serr := os.Stat(filepath.Join(g, f)); serr != nil {
+					return fmt.Errorf("gear input %s: could not make it (%v) and there is no earlier copy in %s", f, err, g)
+				}
+				in.How, in.Note = "kept", "refresh failed: "+err.Error()
+			}
+			ins = append(ins, in)
+		}
+		return nil
+	}
+	if err := refresh("regenerated", []string{"cheapupgrades-weights.json"}, func(t []string) error {
+		return runTool("gear-model-cheapupgrades", filepath.Join(addons, "CheapUpgrades"), t[0])
+	}); err != nil {
+		return ins, err
+	}
+	if err := refresh("regenerated", []string{"gq_item_stats.jsonl", "gq_item_rolls.jsonl"}, func(t []string) error {
+		return runTool("gear-model-gearquest", filepath.Join(addons, "GearQuestForever_ItemStats", "Data.ItemStats.generated.lua"), t[0], t[1])
+	}); err != nil {
+		return ins, err
+	}
+	if err := refresh("exported", []string{"itemdata"}, func(t []string) error {
+		return runTool(envOr("WOW_ADDONS", "wow-addons"), "item-data", "export", t[0])
+	}); err != nil {
+		return ins, err
+	}
+	// inputs.sql writes into the directory it is given; give it a scratch one.
+	pq := []string{"gear_items.parquet", "gear_sources.parquet", "gq_item_rolls.parquet"}
+	if err := refresh("regenerated", pq, func(t []string) error {
+		dir, err := os.MkdirTemp(g, "inputs-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		for _, f := range []string{"gq_item_stats.jsonl", "gq_item_rolls.jsonl"} {
+			if err := os.Symlink(filepath.Join(g, f), filepath.Join(dir, f)); err != nil {
+				return err
+			}
+		}
+		if err := runTool("gear-model-inputs", dir); err != nil {
+			return err
+		}
+		for i, f := range pq {
+			if err := os.Rename(filepath.Join(dir, f), t[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return ins, err
+	}
+	f := "suffix_stats.parquet"
+	st, err := os.Stat(filepath.Join(g, f))
+	if err != nil {
+		return ins, fmt.Errorf("gear input %s is missing from %s: it is built from Wowhead tooltips and never regenerated here; "+
+			"copy it from an earlier gear directory or rebuild it (packages/wow-ah/gear-model/README.md, \"Random suffixes\")", f, g)
+	}
+	ins = append(ins, GearInput{File: f, How: "copied", Note: "built " + st.ModTime().UTC().Format("2006-01-02") + "; rebuild after a patch (gear-model README, \"Random suffixes\")"})
+	return ins, nil
+}
+
+// runTool runs a command, its output to stderr; the error carries its last
+// line of output.
+func runTool(name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	cmd.Env = append(os.Environ(), "WOWAH_ROOT="+wowahRoot(), "WOWGD_ROOT="+wowgdRoot())
+	var buf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &buf, &buf
+	if err := cmd.Run(); err != nil {
+		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+		return fmt.Errorf("%s: %v: %s", name, err, lines[len(lines)-1])
+	}
+	return nil
+}
+
+func runGearModel(g, out string, since, split time.Time) error {
+	if err := os.RemoveAll(out); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "running the gear model (about a minute) into %s\n", out)
+	cmd := exec.Command("gear-model", "--gear-dir", g, "--out", out,
+		"--wowah-root", wowahRoot(), "--wowgd-root", wowgdRoot(),
+		"--since", since.Format("2006-01-02 15:04:05+00"), "--split", split.Format("2006-01-02 15:04:05+00"),
+		"--margin", strconv.FormatFloat(GearMargin, 'f', -1, 64))
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("gear model: %v", err)
+	}
+	return nil
+}
+
+func readCandidates(path string) ([]GearCand, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return parseCandidates(f)
+}
+
+func parseCandidates(r io.Reader) ([]GearCand, error) {
+	cr := csv.NewReader(r)
+	head, err := cr.Read()
+	if errors.Is(err, io.EOF) {
+		return nil, nil // the model writes nothing when there are no candidates
+	}
+	if err != nil {
+		return nil, err
+	}
+	col := map[string]int{}
+	for i, h := range head {
+		col[h] = i
+	}
+	for _, need := range []string{"route", "item_id", "bonus", "name", "buy", "list_price", "deposit", "p_sell_8h", "strict_sales", "hist_source"} {
+		if _, ok := col[need]; !ok {
+			return nil, fmt.Errorf("candidates_all.csv: no column %q", need)
+		}
+	}
+	var out []GearCand
+	for {
+		rec, err := cr.Read()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		s := func(k string) string {
+			if i, ok := col[k]; ok && i < len(rec) {
+				return rec[i]
+			}
+			return ""
+		}
+		fl := func(k string) float64 { v, _ := strconv.ParseFloat(s(k), 64); return v }
+		in := func(k string) int { return int(fl(k)) }
+		out = append(out, GearCand{
+			Route: s("route"), ItemID: in("item_id"), Bonus: in("bonus"), Name: s("name"), Suffix: s("suffix"),
+			HistSource: s("hist_source"), TopSpec: s("top_spec"), Req: in("req"),
+			Buy: fl("buy"), List: fl("list_price"), Net: fl("net"), Deposit: fl("deposit"),
+			DepositEst: strings.EqualFold(s("deposit_est"), "true"),
+			PSell:      fl("p_sell_8h"), BreakEven: fl("break_even"), ExpProfit: fl("exp_profit"), Emp8h: fl("emp_8h"),
+			StrictSales: in("strict_sales"), Sales8h: in("sales_8h"), NewListings: in("new_listings"),
+			SaleMin: fl("sale_min"), SaleP25: fl("sale_p25"), SaleMed: fl("sale_med"), SaleMax: fl("sale_max"),
+			NNowDest: in("n_now_dest"),
+		})
+	}
+	return out, nil
+}
+
+var scanInfoLine = regexp.MustCompile(`^(PvP [A-Za-z]+)\s+\d+\s+(\d+) \((\d{4}-\d\d-\d\d)\)`)
+
+// readScan reads the 110 table of the Auctionator scan for some items, and
+// the table's newest scan day.
+func readScan(ids []int) ([]ScanPrice, *ScanInfo, error) {
+	jn := envOr("JOURNALATOR", "journalator")
+	info := &ScanInfo{Realm: ScanRealmAlliance, Saved: savedVarTime("Auctionator.lua").UTC()}
+	var buf, errb bytes.Buffer
+	cmd := exec.Command(jn, "auctionator", "scan-info")
+	cmd.Stdout, cmd.Stderr = &buf, &errb
+	if err := cmd.Run(); err != nil {
+		return nil, nil, fmt.Errorf("journalator auctionator scan-info: %v: %s", err, strings.TrimSpace(errb.String()))
+	}
+	sc := bufio.NewScanner(&buf)
+	for sc.Scan() {
+		if m := scanInfoLine.FindStringSubmatch(strings.TrimSpace(sc.Text())); m != nil && m[1] == ScanRealmAlliance {
+			info.NewestDay, _ = strconv.ParseInt(m[2], 10, 64)
+			info.NewestDate = m[3]
+		}
+	}
+	if info.NewestDay == 0 {
+		return nil, nil, fmt.Errorf("no %q table in the scan", ScanRealmAlliance)
+	}
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.Itoa(id)
+	}
+	buf.Reset()
+	errb.Reset()
+	cmd = exec.Command(jn, "auctionator", "prices", "--realm", ScanRealmAlliance, "--items", strings.Join(parts, ","))
+	cmd.Stdout, cmd.Stderr = &buf, &errb
+	if err := cmd.Run(); err != nil {
+		return nil, nil, fmt.Errorf("journalator auctionator prices: %v: %s", err, strings.TrimSpace(errb.String()))
+	}
+	var out []ScanPrice
+	sc = bufio.NewScanner(&buf)
+	sc.Buffer(make([]byte, 1<<20), 1<<24)
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var p ScanPrice
+		if err := json.Unmarshal(line, &p); err != nil {
+			return nil, nil, fmt.Errorf("journalator auctionator prices: %v", err)
+		}
+		out = append(out, p)
+	}
+	return out, info, sc.Err()
+}
+
+// runSQLOnDB is runSQL with a database file attached read-only as w.
+func runSQLOnDB(db, file string, vars map[string]any, out any) error {
+	body, err := sqlFiles.ReadFile("sql/" + file)
+	if err != nil {
+		return err
+	}
+	var script bytes.Buffer
+	fmt.Fprintf(&script, "ATTACH %s AS w (READ_ONLY);\n", sqlValue(db))
+	names := make([]string, 0, len(vars))
+	for k := range vars {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		fmt.Fprintf(&script, "SET VARIABLE %s = %s;\n", k, sqlValue(vars[k]))
+	}
+	script.Write(body)
+	cmd := exec.Command(envOr("DUCKDB", "duckdb"), "-json", "-bail", ":memory:")
+	cmd.Stdin = &script
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("duckdb %s: %v: %s", file, err, strings.TrimSpace(stderr.String()))
+	}
+	raw := bytes.TrimSpace(stdout.Bytes())
+	if len(raw) == 0 {
+		raw = []byte("[]")
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return fmt.Errorf("duckdb %s: decoding output: %v", file, err)
+	}
+	return nil
+}
+
+func writeGearMarkdown(w io.Writer, r *MethodReport) {
+	fmt.Fprintf(w, "## Gear, %dh listings\n\n", r.IntervalH)
+	fmt.Fprintf(w, "Generated %s (%s Pacific). One unit per item; every pick is an experiment for the doc's log.\n\n",
+		r.Generated.Format("2006-01-02 15:04 UTC"), r.Generated.In(pacific).Format("Jan 2, 3:04pm"))
+	fmt.Fprintf(w, "- Snapshots: 110 %s (%s old), 116 %s (%s old). %d model candidates, %d picks.\n",
+		r.SrcSnapshot, age(r.Generated, r.SrcSnapshot), r.DstSnapshot, age(r.Generated, r.DstSnapshot), r.Candidates, len(r.Picks))
+	for _, n := range r.Notes {
+		fmt.Fprintf(w, "- %s\n", n)
+	}
+	for _, in := range r.Inputs {
+		if in.How == "kept" || in.How == "copied" {
+			fmt.Fprintf(w, "- Input %s: %s (%s)\n", in.File, in.How, in.Note)
+		}
+	}
+	fmt.Fprintln(w)
+	if len(r.Picks) == 0 {
+		fmt.Fprintln(w, "Nothing qualifies.")
+		fmt.Fprintln(w)
+	} else {
+		fmt.Fprintln(w, "| Item | Route | Tier | Buy ≤ | Buy now | List | Net if sold | ROI if sold | Deposit | p sell | Break-even | Exp. profit | Exp. ROI | Evidence |")
+		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+		var cost, net, exp int64
+		for _, p := range r.Picks {
+			d := r.Details[p.Key].(*GearDetail)
+			now := money(p.Cost)
+			if d.ScanPrice == nil {
+				now += " (model)"
+			}
+			fmt.Fprintf(w, "| %s (%s) | %d→%d | %s | %s | %s | %s | %s | %s | %s | %s (%s) | %s | %s | %s | %s |\n",
+				p.Name, p.Key, p.BuyHouse, p.SellHouse, p.Tier, money(p.BuyLimit), now, money(p.ListPrice), money(p.NetUnit),
+				pct(p.ROI), money(p.DepositUnit), pct(p.PSell), p.PSellSource, pct(p.BreakEven), money(p.ExpectedUnit),
+				pct(float64(p.ExpectedUnit)/float64(p.Cost)), gearEvidence(p, d))
+			cost += p.Cost
+			net += p.NetUnit
+			exp += p.ExpectedUnit
+		}
+		fmt.Fprintf(w, "| **Total** | | | | **%s** | | **%s** | **%s** | | | | **%s** | **%s** | |\n\n",
+			money(cost), money(net), pct(float64(net)/float64(max(cost, 1))), money(exp), pct(float64(exp)/float64(max(cost, 1))))
+	}
+	writeDropped(w, r.Dropped, "model sales")
+}
+
+func gearEvidence(p *Pick, d *GearDetail) string {
+	parts := []string{fmt.Sprintf("%d of %d sales real", d.Genuine, d.StrictSales)}
+	if d.HistSource != "variant" {
+		parts[0] += " (" + d.HistSource + ")"
+	}
+	parts = append(parts, fmt.Sprintf("sold %s / %s / %s", money(d.SaleMin), money(d.SaleMed), money(d.SaleMax)),
+		fmt.Sprintf("%d listed now", d.ListedNow), fmt.Sprintf("model p %s", pct(d.ModelPSell8h)))
+	if p.Evidence.OwnResolved > 0 {
+		parts = append(parts, fmt.Sprintf("own %d/%d sold", p.Evidence.OwnSold, p.Evidence.OwnResolved))
+	}
+	if d.TopSpec != "" {
+		parts = append(parts, "for "+d.TopSpec)
+	}
+	parts = append(parts, p.Flags...)
+	return strings.Join(parts, "; ")
+}
