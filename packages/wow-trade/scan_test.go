@@ -21,7 +21,7 @@ func TestScanInfoAndFreshness(t *testing.T) {
 	if err != nil || a.NewestDay != 2528 || a.Today != 2528 || a.NewestDate != "2026-12-03" {
 		t.Fatalf("alliance: %+v %v", a, err)
 	}
-	n, _ := parseScanInfo([]byte(scanInfoOut), scanRealm(HouseBlackwater))
+	n, _ := parseScanInfo([]byte(scanInfoOut), "PvP Neutral")
 	if n.NewestDay != 2527 || n.Realm != "PvP Neutral" {
 		t.Fatalf("neutral: %+v", n)
 	}

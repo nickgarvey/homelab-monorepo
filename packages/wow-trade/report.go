@@ -54,58 +54,10 @@ var pacific = func() *time.Location {
 	return l
 }()
 
-// CarryReport is the whole output of `wow-trade carry`.
-type CarryReport struct {
-	Generated   time.Time   `json:"generated"`
-	IntervalH   int         `json:"interval_h"`
-	WindowHours []int       `json:"window_hours_utc"`
-	Directions  []Direction `json:"directions"`
-	Budget      int64       `json:"budget"` // copper; 0: none
-	BudgetNote  string      `json:"budget_note"`
-	Picks       []*Pick     `json:"picks"`
-	Tiers       []TierPlan  `json:"tiers"`
-	Dropped     []Dropped   `json:"dropped"`
-	Notes       []string    `json:"notes,omitempty"`
-}
-
-// Direction is the data behind one way of carrying.
-type Direction struct {
-	Src         int    `json:"src"`
-	Dst         int    `json:"dst"`
-	SrcSnapshot string `json:"src_snapshot"`
-	DstSnapshot string `json:"dst_snapshot"`
-	DataFrom    string `json:"data_from"`
-	Candidates  int    `json:"candidates"`
-	Picks       int    `json:"picks"`
-}
-
 var tierTitle = map[string]string{
 	"high":         "High risk, high reward",
 	"balanced":     "Balanced",
 	"conservative": "Conservative",
-}
-
-func writeCarryMarkdown(w io.Writer, r *CarryReport) {
-	now := r.Generated
-	fmt.Fprintf(w, "## Carry plan, %dh listings\n\n", r.IntervalH)
-	fmt.Fprintf(w, "Generated %s (%s Pacific). Demand counted over the listing window's hours, %02d:00-%02d:00 UTC, per day.\n\n",
-		now.UTC().Format("2006-01-02 15:04 UTC"), now.In(pacific).Format("Jan 2, 3:04pm"),
-		r.WindowHours[0], (r.WindowHours[len(r.WindowHours)-1]+1)%24)
-	for _, d := range r.Directions {
-		fmt.Fprintf(w, "- %d → %d: snapshots %s (%s old) and %s; data from %s; %d candidates, %d picks.\n",
-			d.Src, d.Dst, d.SrcSnapshot, age(now, d.SrcSnapshot), d.DstSnapshot, d.DataFrom, d.Candidates, d.Picks)
-	}
-	if r.Budget > 0 {
-		fmt.Fprintf(w, "- Budget: %s (%s).\n", money(r.Budget), r.BudgetNote)
-	} else {
-		fmt.Fprintf(w, "- Budget: none (%s); each table shows every qualifying pick at its full size.\n", r.BudgetNote)
-	}
-	for _, n := range r.Notes {
-		fmt.Fprintf(w, "- %s\n", n)
-	}
-	fmt.Fprintln(w)
-	writeTierTables(w, r.Tiers, r.IntervalH, "")
-	writeCarryDropped(w, r.Dropped)
 }
 
 // writeTierTables prints the three carry tables; mark names the table a
@@ -191,12 +143,4 @@ func evidenceText(p *Pick, intervalH int) string {
 		parts = append(parts, "vendors: "+strings.Join(v, ", "))
 	}
 	return strings.Join(parts, "; ")
-}
-
-func age(now time.Time, ts string) string {
-	t, err := time.Parse(time.RFC3339, ts)
-	if err != nil {
-		return "?"
-	}
-	return dur(now.Sub(t))
 }

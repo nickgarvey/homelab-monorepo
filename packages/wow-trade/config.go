@@ -62,7 +62,7 @@ const (
 	FreshSaveSlack = 2 * time.Minute
 )
 
-// Carry screen (`wow-trade carry`): the doc's "Arbitrage method".
+// Carry screen: the doc's "Arbitrage method".
 const (
 	SettleWindow   = 24 * time.Hour     // floors since the market settled
 	Lookback       = 7 * 24 * time.Hour // demand, daily floors, own history
@@ -114,11 +114,6 @@ var destinationTowns = map[int][]townBox{
 		{"Gadgetzan", 1446, 480, 560, 220, 330},
 		{"Everlook", 1452, 590, 640, 340, 410},
 	},
-	HouseAlliance: {
-		{"Stormwind", 1453, 0, 1000, 0, 1000},
-		{"Ironforge", 1455, 0, 1000, 0, 1000},
-		{"Darnassus", 1457, 0, 1000, 0, 1000},
-	},
 }
 
 // Vendor kinds found in every town: an item they sell is vendor-priced
@@ -128,8 +123,8 @@ var genericVendorKinds = []string{"reagent", "fish", "tackle", "bait", "trade su
 // Vendors that don't count: unreachable or leftover data.
 var ignoredVendorPrefixes = []string{"Mister Graphed", "[UNUSED]"}
 
-// Recipe and gear methods (`wow-trade recipes`, `wow-trade gear`): the doc's
-// "Recipes, pets and bags" and "How gear picks are made".
+// Recipe and gear methods: the doc's "Recipes, pets and bags" and "How gear
+// picks are made".
 const (
 	RecipeWindow      = 60 * time.Hour      // sales counted over this
 	RecipeMinSales    = 8                   // hours with a cheapest-copy sale on the destination
@@ -146,8 +141,7 @@ const (
 	GearMinGenuine116 = 3                   // genuine sales a 110→116 pick needs (the model's own minimum)
 	GearMinGenuine110 = 5                   // ...and a 110→110 resale
 	GearMinExpected   = 0.10                // expected profit per listing ÷ (buy + deposit): below it the gold is better left free
-	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110
-	ScanRealmNeutral  = "PvP Neutral"       // ...and for 116 (our AuctionatorNeutralHouse addon)
+	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110, the one bought on
 )
 
 // The user's click-worth rule (2026-12-04): every line of a plan must flow

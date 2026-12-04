@@ -71,7 +71,7 @@ func TestVendorRule(t *testing.T) {
 		t.Errorf("Booty Bay vendor: %q", why)
 	}
 	reagent := Vendor{NPC: "Kyra Boucher", Subname: "Reagent Vendor", Spawns: []Spawn{{1429, 500, 500}}}
-	if why, _ := vendorVerdict([]Vendor{reagent}, HouseAlliance); !strings.Contains(why, "reagent") {
+	if why, _ := vendorVerdict([]Vendor{reagent}, HouseBlackwater); !strings.Contains(why, "reagent") {
 		t.Errorf("reagent vendor: %q", why)
 	}
 	graphed := Vendor{NPC: "Mister Graphed, Agent of the Black Market", Subname: "Reagents", Spawns: []Spawn{{1434, 280, 760}}}
@@ -82,10 +82,6 @@ func TestVendorRule(t *testing.T) {
 	why, elsewhere := vendorVerdict([]Vendor{faire}, HouseBlackwater)
 	if why != "" || len(elsewhere) != 1 {
 		t.Errorf("vendor elsewhere: %q %v", why, elsewhere)
-	}
-	// A Booty Bay vendor does not cap the Alliance house.
-	if why, _ := vendorVerdict([]Vendor{{NPC: "Sly Garrett", Subname: "Shady Goods", Spawns: []Spawn{{1434, 284, 768}}}}, HouseAlliance); why != "" {
-		t.Errorf("Booty Bay vendor dropped a 116→110 carry: %q", why)
 	}
 }
 

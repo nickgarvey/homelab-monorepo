@@ -1,4 +1,4 @@
-// The commodity carry screen: buy on one house, sell on the other (the doc's
+// The commodity carry screen: buy on 110, sell on 116 (the doc's
 // "Arbitrage method", steps 2-8, and the wow-trading skill's checks).
 package main
 
@@ -337,7 +337,7 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	if why, _ := vendorVerdict(r.Vendors, p.Dst); why != "" {
 		return drop(why)
 	}
-	if why := factionVerdict(r, p.Dst); why != "" {
+	if why := factionVerdict(r); why != "" {
 		return drop(why)
 	}
 	_, elsewhere := vendorVerdict(r.Vendors, p.Dst)
@@ -589,18 +589,10 @@ func planTier(picks []*Pick, tier string, budget int64) TierPlan {
 }
 
 // factionVerdict drops an item whose every known use (quests needing it,
-// recipes taking it) serves only the faction that doesn't buy on the
-// destination: Alliance-only demand stays on 110, so it sells poorly on 116;
-// Horde can't reach 110 at all.
-func factionVerdict(r CarryRow, dst int) string {
-	if r.DemandSide == nil {
-		return ""
-	}
-	only, who := 1, "Alliance"
-	if dst == HouseAlliance {
-		only, who = 2, "Horde"
-	}
-	if *r.DemandSide != only {
+// recipes taking it) serves only the Alliance: that demand stays on 110, so
+// it sells poorly on 116.
+func factionVerdict(r CarryRow) string {
+	if r.DemandSide == nil || *r.DemandSide != 1 {
 		return ""
 	}
 	var names []string
@@ -611,5 +603,5 @@ func factionVerdict(r CarryRow, dst int) string {
 	if r.UsesN > len(r.Uses) {
 		more = fmt.Sprintf(" and %d more", r.UsesN-len(r.Uses))
 	}
-	return fmt.Sprintf("demand is %s-only (%s%s)", who, strings.Join(names, ", "), more)
+	return fmt.Sprintf("demand is Alliance-only (%s%s)", strings.Join(names, ", "), more)
 }

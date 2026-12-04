@@ -100,7 +100,7 @@ var suffixBonusIndex = map[int]int{
 	12987: 49, 12988: 50, 12989: 47,
 }
 
-// GearOptions are the command's flags.
+// GearOptions are how plan runs the gear screen.
 type GearOptions struct {
 	IntervalH int
 	Reuse     bool // use the last model output instead of running it
@@ -115,7 +115,7 @@ func runGear(now time.Time, o GearOptions) (*MethodReport, error) {
 	if o.Reuse {
 		st, err := os.Stat(cands)
 		if err != nil {
-			return nil, fmt.Errorf("--reuse: no earlier model output (%v)", err)
+			return nil, fmt.Errorf("no earlier model output to reuse (%v)", err)
 		}
 		r.Notes = append(r.Notes, fmt.Sprintf("model output reused from %s (%s old)", st.ModTime().UTC().Format(time.RFC3339), dur(now.Sub(st.ModTime()))))
 	} else {
@@ -504,7 +504,7 @@ func prepareGearInputs(g string) ([]GearInput, error) {
 		return ins, err
 	}
 	if err := refresh("exported", []string{"itemdata"}, func(t []string) error {
-		return runTool(envOr("WOW_ADDONS", "wow-addons"), "item-data", "export", t[0])
+		return runTool("wow-addons", "item-data", "export", t[0])
 	}); err != nil {
 		return ins, err
 	}
@@ -648,7 +648,7 @@ func runSQLOnDB(db, file string, vars map[string]any, out any) error {
 		fmt.Fprintf(&script, "SET VARIABLE %s = %s;\n", k, sqlValue(vars[k]))
 	}
 	script.Write(body)
-	cmd := exec.Command(envOr("DUCKDB", "duckdb"), "-json", "-bail", ":memory:")
+	cmd := exec.Command("duckdb", "-json", "-bail", ":memory:")
 	cmd.Stdin = &script
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -665,21 +665,21 @@ func runSQLOnDB(db, file string, vars map[string]any, out any) error {
 	return nil
 }
 
-func writeGearMarkdown(w io.Writer, r *MethodReport) {
-	fmt.Fprintf(w, "## Gear, %dh listings\n\n", r.IntervalH)
-	fmt.Fprintf(w, "Generated %s (%s Pacific). One unit per item; every pick is an experiment for the doc's log.\n\n",
-		r.Generated.Format("2006-01-02 15:04 UTC"), r.Generated.In(pacific).Format("Jan 2, 3:04pm"))
-	fmt.Fprintf(w, "- Snapshots: 110 %s (%s old), 116 %s (%s old). %d model candidates, %d picks.\n",
-		r.SrcSnapshot, age(r.Generated, r.SrcSnapshot), r.DstSnapshot, age(r.Generated, r.DstSnapshot), r.Candidates, len(r.Picks))
-	for _, n := range r.Notes {
-		fmt.Fprintf(w, "- %s\n", n)
-	}
+// writeGearScreen is plan's section on the gear screen: every pick with its
+// evidence, and what the rules dropped.
+func writeGearScreen(w io.Writer, r *MethodReport) {
+	fmt.Fprintf(w, "## Gear screen\n\nOne unit per item; every pick is an experiment for the doc's log. %d model candidates, %d picks.\n\n",
+		r.Candidates, len(r.Picks))
+	inputs := 0
 	for _, in := range r.Inputs {
 		if in.How == "kept" || in.How == "copied" {
 			fmt.Fprintf(w, "- Input %s: %s (%s)\n", in.File, in.How, in.Note)
+			inputs++
 		}
 	}
-	fmt.Fprintln(w)
+	if inputs > 0 {
+		fmt.Fprintln(w)
+	}
 	if len(r.Picks) == 0 {
 		fmt.Fprintln(w, "Nothing qualifies.")
 		fmt.Fprintln(w)

@@ -20,8 +20,8 @@ import (
 )
 
 // Method is one asset class: a way of picking trades. Screen returns its
-// picks for the run (the shape `carry` prints); a method with no screen yet
-// (crafts) has no picks, and a disabled one gets no target.
+// picks for the run and keeps its whole report in ScreenCtx.Out; a disabled
+// method gets no target.
 type Method struct {
 	ID      string
 	Enabled bool
@@ -37,33 +37,32 @@ type ScreenCtx struct {
 	Out       *ScreenOut
 }
 
-// ScreenOut is what a screen hands back to plan beyond its picks.
+// ScreenOut is what the screens hand back to plan beyond their picks.
 type ScreenOut struct {
-	Carry *CarryReport // the carry screen's whole report, for the tier tables
+	// Reports are each screen's whole report by method: every pick with its
+	// evidence and details, and what the rules dropped.
+	Reports map[string]*MethodReport
+}
+
+func (o *ScreenOut) keep(r *MethodReport) {
+	if o != nil {
+		o.Reports[r.Method] = r
+	}
 }
 
 // methods is the registry, in report order. A new method is one line here.
-// Set in init: the screens reach back to the registry (carry sizes its
-// budget from the portfolio), which a package-level initializer can't.
-var methods []Method
-
-func init() {
-	methods = []Method{
-		{ID: "carry", Enabled: true, Screen: carryScreen},
-		{ID: "gear", Enabled: true, Screen: gearScreen},
-		{ID: "recipes", Enabled: true, Screen: recipesScreen},
-		{ID: "crafts"}, // needs professions
-	}
+var methods = []Method{
+	{ID: "carry", Enabled: true, Screen: carryScreen},
+	{ID: "gear", Enabled: true, Screen: gearScreen},
+	{ID: "recipes", Enabled: true, Screen: recipesScreen},
 }
 
 func carryScreen(c ScreenCtx) ([]*Pick, []string, error) {
-	r, err := runCarry(c.Now, c.IntervalH, "both", -1) // plan does the sizing
+	r, err := runCarry(c.Now, c.IntervalH) // plan does the sizing
 	if err != nil {
 		return nil, nil, err
 	}
-	if c.Out != nil {
-		c.Out.Carry = r
-	}
+	c.Out.keep(r)
 	picks, notes := tierPicks(r.Picks, c.Tier), r.Notes
 	if c.Tier != "" {
 		notes = append(notes, fmt.Sprintf("only picks in the %s table (--tier): %d of %d", c.Tier, len(picks), len(r.Picks)))
@@ -102,6 +101,7 @@ func gearScreen(c ScreenCtx) ([]*Pick, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	c.Out.keep(r)
 	return r.Picks, r.Notes, nil
 }
 
@@ -110,6 +110,7 @@ func recipesScreen(c ScreenCtx) ([]*Pick, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	c.Out.keep(r)
 	return r.Picks, r.Notes, nil
 }
 
@@ -232,7 +233,7 @@ func keyItemID(k string) int {
 // readLedger runs `journalator ledger --character <bank alt>`; the plan
 // records come from $WOW_TRADE_PLANS or journalator's default, as plan writes.
 func readLedger() (*Ledger, error) {
-	cmd := exec.Command(envOr("JOURNALATOR", "journalator"), "ledger", "--character", BankAlt, "--plans", plansDir())
+	cmd := exec.Command("journalator", "ledger", "--character", BankAlt, "--plans", plansDir())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -837,7 +838,7 @@ func gatherPortfolio(now time.Time, intervalH int, assumeDeployable *int64) (*Po
 	}
 	p := computePortfolio(PortfolioInput{Now: now, Ledger: ledger, Holdings: hs, HoldingsNote: hnote, Market: mkt, AssumeDeployable: assumeDeployable})
 	p.Notes = append(p.Notes, notes...)
-	if in, err := gatherFresh(now, intervalH, nil); err == nil {
+	if in, err := gatherFresh(now, intervalH, false); err == nil {
 		for _, c := range freshChecks(in) {
 			if !c.OK {
 				p.FreshOK = false
@@ -921,11 +922,4 @@ func retText(s *MethodStat) string {
 		t += fmt.Sprintf(", %d own-stock lots left out", s.OwnStockLots)
 	}
 	return t
-}
-
-func orDash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
 }

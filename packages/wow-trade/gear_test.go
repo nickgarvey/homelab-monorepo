@@ -163,7 +163,7 @@ func TestEvalGear(t *testing.T) {
 // TestGearSalesSQL runs sql/gear_sales.sql on a work.duckdb with the Death
 // Bindings pattern from 116 on 2026-12-02/03 and one clean sale.
 func TestGearSalesSQL(t *testing.T) {
-	if _, err := exec.LookPath(envOr("DUCKDB", "duckdb")); err != nil {
+	if _, err := exec.LookPath("duckdb"); err != nil {
 		if os.Getenv("WOW_TRADE_NEED_DUCKDB") != "" {
 			t.Fatal("duckdb not on PATH")
 		}
@@ -185,7 +185,7 @@ CREATE TABLE auctions AS SELECT house, auction_id, item_id, bonus, first_seen::T
   (116, 10, 1121, 0, '2026-12-03 07:00:00+00', '2026-12-03 08:00:00+00', 85000, false),
   (110, 11, 1121, 0, '2026-12-03 01:00:00+00', '2026-12-03 02:00:00+00', 50000, true)
 ) t(house, auction_id, item_id, bonus, first_seen, last_seen, unit_price, sale_strict);`
-	cmd := exec.Command(envOr("DUCKDB", "duckdb"), "-bail", db)
+	cmd := exec.Command("duckdb", "-bail", db)
 	cmd.Stdin = strings.NewReader(script)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fixture: %v: %s", err, out)

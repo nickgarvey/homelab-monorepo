@@ -71,7 +71,7 @@ func TestGraduation(t *testing.T) {
 }
 
 func TestPortfolioNoneGraduated(t *testing.T) {
-	withMethods(t, []Method{{ID: "carry", Enabled: true}, {ID: "gear", Enabled: true}, {ID: "crafts"}})
+	withMethods(t, []Method{{ID: "carry", Enabled: true}, {ID: "gear", Enabled: true}})
 	// 100g free; carry holds 10 units at 1g listed with 1s of deposits out.
 	open := lot("carry", 1, 10, 10000, 1, 0.5)
 	open.Listed, open.DepositsOut, open.Listings = 10, 100, 1
@@ -83,16 +83,16 @@ func TestPortfolioNoneGraduated(t *testing.T) {
 	if *p.Deployable != 1000000-330030 || p.Buffer != 330030 {
 		t.Errorf("buffer %d deployable %d", p.Buffer, *p.Deployable)
 	}
-	carry, gear, crafts := stat(p, "carry"), stat(p, "gear"), stat(p, "crafts")
+	carry, gear := stat(p, "carry"), stat(p, "gear")
 	if carry.AtCost["auction"] != 100000 || carry.Current != 100100 {
 		t.Errorf("carry at cost %+v current %d", carry.AtCost, carry.Current)
 	}
 	if p.Bankroll != 1000000+100100 {
 		t.Errorf("bankroll %d", p.Bankroll)
 	}
-	// Two enabled methods, even split: 50% each (the cap), crafts disabled.
-	if carry.TargetShare != 0.5 || gear.TargetShare != 0.5 || crafts.TargetShare != 0 || crafts.State != "inactive" {
-		t.Errorf("shares carry %v gear %v crafts %v (%s)", carry.TargetShare, gear.TargetShare, crafts.TargetShare, crafts.State)
+	// Two enabled methods, even split: 50% each (the cap).
+	if carry.TargetShare != 0.5 || gear.TargetShare != 0.5 {
+		t.Errorf("shares carry %v gear %v", carry.TargetShare, gear.TargetShare)
 	}
 	if carry.Gap != carry.Target-carry.Current || gear.Gap != gear.Target {
 		t.Errorf("gaps carry %d gear %d", carry.Gap, gear.Gap)
@@ -110,7 +110,7 @@ func TestPortfolioNoneGraduated(t *testing.T) {
 }
 
 func TestPortfolioGraduatedSplit(t *testing.T) {
-	withMethods(t, []Method{{ID: "carry", Enabled: true}, {ID: "gear", Enabled: true}, {ID: "recipes", Enabled: true}, {ID: "crafts", Enabled: true}})
+	withMethods(t, []Method{{ID: "carry", Enabled: true}, {ID: "gear", Enabled: true}, {ID: "recipes", Enabled: true}})
 	var lots []Lot
 	// carry: 25 finished listings over 5 days, +10g on 100 gold-days (0.1/day), recent.
 	lots = append(lots, sold("carry", 1, 25, 100000, 100, 5, 1))
@@ -119,22 +119,20 @@ func TestPortfolioGraduatedSplit(t *testing.T) {
 	// recipes: proven, but lost money in the last 7 days → demoted.
 	lots = append(lots, sold("recipes", 3, 30, 50000, 50, 20, 15)) // old profit, outside the window
 	lots = append(lots, sold("recipes", 4, 5, -20000, 10, 2, 1))   // recent loss
-	// crafts: unproven.
-	lots = append(lots, sold("crafts", 5, 5, 1000, 1, 1, 0.5))
 	p := computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: lots}, Holdings: gold(1000), Market: Market{}})
 	if p.NoneGraduated {
 		t.Fatal("carry and gear graduated")
 	}
-	carry, gear, rec, crafts := stat(p, "carry"), stat(p, "gear"), stat(p, "recipes"), stat(p, "crafts")
-	if carry.State != "graduated" || gear.State != "graduated" || rec.State != "demoted" || crafts.State != "experimental" {
-		t.Fatalf("states %s %s %s %s", carry.State, gear.State, rec.State, crafts.State)
+	carry, gear, rec := stat(p, "carry"), stat(p, "gear"), stat(p, "recipes")
+	if carry.State != "graduated" || gear.State != "graduated" || rec.State != "demoted" {
+		t.Fatalf("states %s %s %s", carry.State, gear.State, rec.State)
 	}
 	if rec.Return7d == nil || *rec.Return7d >= 0 {
 		t.Errorf("recipes 7-day return %v", rec.Return7d)
 	}
-	// Experiments (recipes demoted + crafts) share 15%.
-	if rec.TargetShare != 0.075 || crafts.TargetShare != 0.075 {
-		t.Errorf("experiment shares %v %v", rec.TargetShare, crafts.TargetShare)
+	// The experiment slice, 15%, goes to recipes (demoted) alone.
+	if rec.TargetShare != 0.15 {
+		t.Errorf("experiment share %v", rec.TargetShare)
 	}
 	// Proven split 85% by return 0.1 : 0.03 → carry 65.4% capped at 50%, gear
 	// gets the rest of the proven slice, 35%.

@@ -251,7 +251,7 @@ type postInfo struct {
 
 // readPosts runs `journalator dump --section Posting,Failures` for the bank alt.
 func readPosts(now time.Time) (map[string]*postInfo, error) {
-	cmd := exec.Command(envOr("JOURNALATOR", "journalator"), "dump", "--section", "Posting,Failures", "--character", BankAlt)
+	cmd := exec.Command("journalator", "dump", "--section", "Posting,Failures", "--character", BankAlt)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

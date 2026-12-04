@@ -78,7 +78,7 @@ func runSQL(file string, vars map[string]any, out any) error {
 	}
 	script.Write(body)
 
-	cmd := exec.Command(envOr("DUCKDB", "duckdb"), "-json", "-bail", ":memory:")
+	cmd := exec.Command("duckdb", "-json", "-bail", ":memory:")
 	cmd.Stdin = &script
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

@@ -53,8 +53,8 @@ type RecipeDetail struct {
 	DstMin     *int64  `json:"dst_min"`
 }
 
-// MethodReport is the output of `wow-trade recipes` and `wow-trade gear`:
-// picks in the shared shape, with method-specific detail by pick key.
+// MethodReport is one method's screen, as plan gets it: picks in the shared
+// shape, with method-specific detail by pick key, and what was dropped.
 type MethodReport struct {
 	Method      string         `json:"method"`
 	Generated   time.Time      `json:"generated"`
@@ -107,7 +107,7 @@ func runRecipes(now time.Time, intervalH int) (*MethodReport, error) {
 			ids[i] = row.ItemID
 		}
 		snap, _ := time.Parse(time.RFC3339, r.SrcSnapshot)
-		scan, note := sourceScan(src, ids, snap, now)
+		scan, note := sourceScan(ids, snap, now)
 		r.Notes = append(r.Notes, note)
 		if scan != nil {
 			r.Scan = scan.Info
@@ -330,17 +330,11 @@ func recipeTier(r RecipeRow, p *Pick) string {
 	return "balanced"
 }
 
-func writeRecipesMarkdown(w io.Writer, r *MethodReport) {
-	fmt.Fprintf(w, "## Recipes, pets and bags, %dh listings\n\n", r.IntervalH)
-	fmt.Fprintf(w, "Generated %s (%s Pacific). Buy one copy on 110, list on 116 at the median of its cheapest-copy sales there.\n\n",
-		r.Generated.Format("2006-01-02 15:04 UTC"), r.Generated.In(pacific).Format("Jan 2, 3:04pm"))
-	fmt.Fprintf(w, "- Snapshots: 110 %s (%s old), 116 %s (%s old); 116 data from %s. %d items with %d+ sale hours, %d picks.\n",
-		r.SrcSnapshot, age(r.Generated, r.SrcSnapshot), r.DstSnapshot, age(r.Generated, r.DstSnapshot), r.DataFrom,
-		r.Candidates, RecipeMinSales, len(r.Picks))
-	for _, n := range r.Notes {
-		fmt.Fprintf(w, "- %s\n", n)
-	}
-	fmt.Fprintln(w)
+// writeRecipesScreen is plan's section on the recipe screen: every pick
+// with its evidence, and what the rules dropped.
+func writeRecipesScreen(w io.Writer, r *MethodReport) {
+	fmt.Fprintf(w, "## Recipes screen\n\nBuy one copy on 110, list on 116 at the median of its cheapest-copy sales there. %d items with %d+ sale hours on 116 since %s, %d picks.\n\n",
+		r.Candidates, RecipeMinSales, r.DataFrom, len(r.Picks))
 	if len(r.Picks) == 0 {
 		fmt.Fprintln(w, "Nothing qualifies.")
 		fmt.Fprintln(w)

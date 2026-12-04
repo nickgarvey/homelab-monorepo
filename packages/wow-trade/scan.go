@@ -37,14 +37,6 @@ type ScanPrice struct {
 	Available    int64  `json:"available"`
 }
 
-// scanRealm is Auctionator's table for a house.
-func scanRealm(house int) string {
-	if house == HouseBlackwater {
-		return ScanRealmNeutral
-	}
-	return ScanRealmAlliance
-}
-
 var (
 	scanInfoLine  = regexp.MustCompile(`^(PvP [A-Za-z]+)\s+\d+\s+(\d+) \((\d{4}-\d\d-\d\d)\)`)
 	scanTodayLine = regexp.MustCompile(`^today\s+scan day (\d+)`)
@@ -73,7 +65,7 @@ func parseScanInfo(out []byte, realm string) (*ScanInfo, error) {
 // readScan reads one realm's table of the Auctionator scan for some items,
 // and the table's newest scan day.
 func readScan(realm string, ids []int) ([]ScanPrice, *ScanInfo, error) {
-	jn := envOr("JOURNALATOR", "journalator")
+	jn := "journalator"
 	var buf, errb bytes.Buffer
 	cmd := exec.Command(jn, "auctionator", "scan-info")
 	cmd.Stdout, cmd.Stderr = &buf, &errb
@@ -131,11 +123,12 @@ func (s *SourceScan) price(key string) (ScanPrice, bool) {
 	return p, ok && p.LastMin != nil
 }
 
-// sourceScan reads the source house's scan for some items. It returns nil
-// with a note when there is no scan of that house from today, or when the
-// file was saved before the collector's snapshot (the collector is newer).
-func sourceScan(house int, ids []int, snapshot time.Time, now time.Time) (*SourceScan, string) {
-	realm := scanRealm(house)
+// sourceScan reads the scan of 110, the house bought on, for some items. It
+// returns nil with a note when there is no scan of 110 from today, or when
+// the file was saved before the collector's snapshot (the collector is
+// newer).
+func sourceScan(ids []int, snapshot time.Time, now time.Time) (*SourceScan, string) {
+	house, realm := HouseAlliance, ScanRealmAlliance
 	prices, info, err := readScan(realm, ids)
 	if err != nil {
 		return nil, fmt.Sprintf("%d: no Auctionator scan (%v); buy prices from the collector", house, err)

@@ -21,8 +21,7 @@ func TestAllocatePlanOrderAndBudget(t *testing.T) {
 	noLineMin(t)
 	stats := []*MethodStat{
 		{Method: "carry", Enabled: true, Gap: 3000},
-		{Method: "gear", Enabled: true, Gap: 8000}, // most underweight: first
-		{Method: "crafts", Enabled: true, Gap: 5000},
+		{Method: "gear", Enabled: true, Gap: 8000},     // most underweight: first
 		{Method: "recipes", Enabled: false, Gap: 9000}, // disabled: never planned
 	}
 	picks := map[string][]*Pick{
@@ -34,18 +33,15 @@ func TestAllocatePlanOrderAndBudget(t *testing.T) {
 		"gear": {pick("gear", 9, 1, 6000, 10000, 100, 0.5)},
 	}
 	plans, left := allocatePlan(stats, picks, 10000)
-	if len(plans) != 3 || plans[0].Method != "gear" || plans[1].Method != "crafts" || plans[2].Method != "carry" {
+	if len(plans) != 2 || plans[0].Method != "gear" || plans[1].Method != "carry" {
 		t.Fatalf("order: %+v", plans)
 	}
-	gear, crafts, carry := plans[0], plans[1], plans[2]
-	// gear and carry share the 10000 by gap, 8000 : 3000 (crafts has no
-	// picks): 7272 and 2727. Neither can use more, so the second pass hands
-	// out nothing new and 1900 stays cash.
+	gear, carry := plans[0], plans[1]
+	// gear and carry share the 10000 by gap, 8000 : 3000: 7272 and 2727.
+	// Neither can use more, so the second pass hands out nothing new and
+	// 1900 stays cash.
 	if gear.Budget != 7272 || gear.Spent != 6100 || len(gear.Items) != 1 {
 		t.Errorf("gear: %+v", gear)
-	}
-	if crafts.Note != "no picks" || crafts.Budget != 0 {
-		t.Errorf("crafts: %+v", crafts)
 	}
 	// carry takes the better pick first, then the other.
 	if carry.Budget != 2727 || len(carry.Items) != 2 || carry.Items[0].ItemID != 2 || carry.Items[0].Qty != 10 ||
@@ -200,22 +196,11 @@ func TestPlanTierPicksAndTables(t *testing.T) {
 	var out strings.Builder
 	writePlanMarkdown(&out, r)
 	s := out.String()
-	for _, want := range []string{"## Carry tier tables", "`wow-trade carry --interval 8h --budget 10 --md`",
+	for _, want := range []string{"## Carry tier tables", "each a complete plan for the 10g budget on its own",
 		"### Balanced (the plan's carry picks come from this table)", "### Conservative\n", "| A (1) |"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("no %q in:\n%s", want, s)
 		}
-	}
-}
-
-func TestFromHouse(t *testing.T) {
-	ps := []*Pick{{ItemID: 1, BuyHouse: 110}, {ItemID: 2, BuyHouse: 116}, {ItemID: 3, BuyHouse: 110}}
-	if got := fromHouse(ps, 0); len(got) != 3 {
-		t.Errorf("no source: %d picks", len(got))
-	}
-	got := fromHouse(ps, 110)
-	if len(got) != 2 || got[0].ItemID != 1 || got[1].ItemID != 3 {
-		t.Errorf("--source 110: %+v", got)
 	}
 }
 

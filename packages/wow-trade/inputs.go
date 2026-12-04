@@ -40,7 +40,7 @@ type Holding struct {
 // readHoldings runs `wow-addons holdings`. A missing snapshot (the addon
 // has not saved one yet) is not an error: it returns no lines and the reason.
 func readHoldings() ([]Holding, string, error) {
-	cmd := exec.Command(envOr("WOW_ADDONS", "wow-addons"), "holdings")
+	cmd := exec.Command("wow-addons", "holdings")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -106,7 +106,7 @@ type Entry struct {
 
 // readJournal runs `journalator dump` for the auction sections since a time.
 func readJournal(since time.Time) ([]Entry, error) {
-	cmd := exec.Command(envOr("JOURNALATOR", "journalator"), "dump",
+	cmd := exec.Command("journalator", "dump",
 		"--section", "Invoices,Posting,Failures", "--since", since.UTC().Format(time.RFC3339))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -134,12 +134,9 @@ func parseJournal(b []byte) ([]Entry, error) {
 	return out, sc.Err()
 }
 
-// wowDir is WoW Forever under Steam's Proton prefix, as journalator and
-// wow-addons find it.
+// wowDir is WoW Forever under Steam's Proton prefix, where journalator and
+// wow-addons find it too.
 func wowDir() string {
-	if d := os.Getenv("WOW_DIR"); d != "" {
-		return d
-	}
 	return filepath.Join(home(), ".local/share/Steam/steamapps/compatdata/2762441279/pfx/drive_c/Program Files (x86)/World of Warcraft/_forever_")
 }
 

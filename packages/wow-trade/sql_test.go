@@ -13,7 +13,7 @@ import (
 // local copy: two houses, three hourly snapshots, one partial fill on 116,
 // and a vendor in Booty Bay.
 func TestCarrySQL(t *testing.T) {
-	if _, err := exec.LookPath(envOr("DUCKDB", "duckdb")); err != nil {
+	if _, err := exec.LookPath("duckdb"); err != nil {
 		if os.Getenv("WOW_TRADE_NEED_DUCKDB") != "" {
 			t.Fatal("duckdb not on PATH")
 		}
@@ -79,7 +79,7 @@ func TestCarrySQL(t *testing.T) {
 		"COPY (SELECT 77 AS recipe_id, TIMESTAMPTZ '2026-12-01 00:00:00+00' AS fetched_at, TIMESTAMPTZ '2026-12-01 00:00:00+00' AS last_modified," +
 		" 'Rocket Thing' AS name, 202 AS profession_id, NULL::INTEGER AS crafted_item_id, [{'item_id': 9061, 'quantity': 2}] AS reagents) TO '" +
 		filepath.Join(ah, "recipes", "date="+day, "r.parquet") + "' (FORMAT parquet);"
-	cmd := exec.Command(envOr("DUCKDB", "duckdb"), "-bail", ":memory:", "-c", script)
+	cmd := exec.Command("duckdb", "-bail", ":memory:", "-c", script)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fixtures: %v: %s", err, out)
 	}
@@ -111,14 +111,14 @@ func TestCarrySQL(t *testing.T) {
 	if a.DemandSide == nil || *a.DemandSide != 1 || a.UsesN != 1 || a.Uses[0] != (Use{"quest", "Alliance Fish", 1}) {
 		t.Errorf("6533 demand: %v %+v", a.DemandSide, a.Uses)
 	}
-	if why := factionVerdict(a, HouseBlackwater); !strings.Contains(why, "Alliance-only (quest Alliance Fish)") {
+	if why := factionVerdict(a); !strings.Contains(why, "Alliance-only (quest Alliance Fish)") {
 		t.Errorf("faction verdict: %q", why)
 	}
 	if g.DemandSide == nil || *g.DemandSide != 2 || g.Uses[0] != (Use{"recipe", "Rocket Thing", 2}) {
 		t.Errorf("9061 demand: %v %+v", g.DemandSide, g.Uses)
 	}
-	if factionVerdict(g, HouseBlackwater) != "" || !strings.Contains(factionVerdict(g, HouseAlliance), "Horde-only") {
-		t.Error("Horde-only demand: kept for 116, dropped for 110")
+	if factionVerdict(g) != "" {
+		t.Error("Horde-only demand dropped for 116")
 	}
 }
 

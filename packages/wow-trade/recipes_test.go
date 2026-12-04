@@ -78,7 +78,7 @@ func TestEvalRecipe(t *testing.T) {
 // (a pet) has eight vanishes, all at one seller's x.08.97 ending alongside
 // a copy at another price soon after: repost-like.
 func TestRecipesSQL(t *testing.T) {
-	if _, err := exec.LookPath(envOr("DUCKDB", "duckdb")); err != nil {
+	if _, err := exec.LookPath("duckdb"); err != nil {
 		if os.Getenv("WOW_TRADE_NEED_DUCKDB") != "" {
 			t.Fatal("duckdb not on PATH")
 		}
@@ -155,7 +155,7 @@ func TestRecipesSQL(t *testing.T) {
 	script.WriteString("COPY (SELECT 'c' AS kind, 0 AS id, 0 AS map, 0.0 AS x, 0.0 AS y) TO '" + filepath.Join(gd, "tables", "spz", v, "data.parquet") + "' (FORMAT parquet);\n")
 	script.WriteString("COPY (SELECT 7989 AS item_id, TIMESTAMPTZ '2026-12-01 00:00:00+00' AS fetched_at, TIMESTAMPTZ '2026-12-01 00:00:00+00' AS last_modified, " +
 		"'Plans: Mithril Spurs' AS name, 2500::BIGINT AS sell_price) TO '" + filepath.Join(ah, "items", "date=2026-12-03", "a.parquet") + "' (FORMAT parquet);\n")
-	cmd := exec.Command(envOr("DUCKDB", "duckdb"), "-bail", ":memory:")
+	cmd := exec.Command("duckdb", "-bail", ":memory:")
 	cmd.Stdin = strings.NewReader(script.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fixtures: %v: %s", err, out)

@@ -9,14 +9,11 @@ import (
 
 func TestCommandHelp(t *testing.T) {
 	want := map[string][]string{
-		"sync":    {"No flags."},
-		"fresh":   {"--interval 2h|8h|24h", "--buy", "--json"},
-		"carry":   {"--interval", "--budget GOLD", "--direction both|110-116|116-110", "--md"},
-		"recipes": {"--interval", "--md"},
-		"gear":    {"--interval", "--md", "--reuse"},
-		"status":  {"--interval", "--md"},
-		"flags":   {"--interval", "--md"},
-		"plan":    {"--interval", "--cap GOLD", "--dry-run", "--force", "--no-gear", "--tier conservative|balanced|high", "--md"},
+		"sync":   {"No flags."},
+		"fresh":  {"--interval 2h|8h|24h", "--buy"},
+		"status": {"--interval", "--md"},
+		"flags":  {"--interval", "--md"},
+		"plan":   {"--interval", "--cap GOLD", "--dry-run", "--force", "--no-gear", "--tier conservative|balanced|high", "--no-scan", "--md"},
 	}
 	for cmd, flags := range want {
 		for _, h := range []string{"--help", "-h"} {
@@ -36,10 +33,13 @@ func TestCommandHelp(t *testing.T) {
 			}
 		}
 	}
-	// recipes has no --reuse.
+	// fresh has no --source.
 	var out bytes.Buffer
-	if code, err := run([]string{"recipes", "--reuse"}, &out, time.Now()); code != 2 || err == nil {
-		t.Errorf("recipes --reuse: %d %v", code, err)
+	if code, err := run([]string{"fresh", "--source", "116"}, &out, time.Now()); code != 2 || err == nil {
+		t.Errorf("fresh --source: %d %v", code, err)
+	}
+	if code, err := run([]string{"carry"}, &out, time.Now()); code != 2 || err == nil {
+		t.Errorf("carry: %d %v", code, err)
 	}
 	if code, _ := run([]string{"--help"}, &out, time.Now()); code != 0 || !strings.Contains(out.String(), "<command> --help") {
 		t.Errorf("top-level help: %q", out.String())

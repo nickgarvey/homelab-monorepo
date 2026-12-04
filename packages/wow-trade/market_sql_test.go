@@ -14,7 +14,7 @@ import (
 // MEDIUM one and a dearer one (not), and the cheapest suffixed copy that a
 // cheaper one replaces two hours later (not).
 func TestMarketSQL(t *testing.T) {
-	if _, err := exec.LookPath(envOr("DUCKDB", "duckdb")); err != nil {
+	if _, err := exec.LookPath("duckdb"); err != nil {
 		if os.Getenv("WOW_TRADE_NEED_DUCKDB") != "" {
 			t.Fatal("duckdb not on PATH")
 		}
@@ -56,7 +56,7 @@ func TestMarketSQL(t *testing.T) {
 		auc("116", s2, "(30::BIGINT, 10331, 1, 90000::BIGINT, 'LONG', "+none+")") +
 		"COPY (SELECT * FROM (VALUES (9061, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Goblin Rocket Fuel', 250::BIGINT))" +
 		" t(item_id, fetched_at, last_modified, name, sell_price)) TO '" + filepath.Join(ah, "items", "date="+day, "a.parquet") + "' (FORMAT parquet);"
-	if out, err := exec.Command(envOr("DUCKDB", "duckdb"), "-bail", ":memory:", "-c", script).CombinedOutput(); err != nil {
+	if out, err := exec.Command("duckdb", "-bail", ":memory:", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("fixtures: %v: %s", err, out)
 	}
 
