@@ -148,6 +148,7 @@ type Lot struct {
 	Cost         int64   `json:"cost"`
 	Houses       []int   `json:"houses"`
 	Listings     int     `json:"listings"`
+	Finished     *int    `json:"finished"` // listings ended with a sale or expiry (journalator ledger)
 	Sold         int64   `json:"sold"`
 	Expired      int64   `json:"expired"`
 	Cancelled    int64   `json:"cancelled"`
@@ -191,6 +192,21 @@ func (l Lot) key() string {
 		return strconv.Itoa(*l.ItemID)
 	}
 	return "name:" + strings.ToLower(l.Item)
+}
+
+// finished is the lot's listings that ended in a sale or expiry, as the
+// ledger counts them. An older ledger without the field: posts less one
+// still up, at most the units sold or expired (which counts a post
+// cancelled to reprice as finished).
+func (l Lot) finished() int {
+	if l.Finished != nil {
+		return *l.Finished
+	}
+	open := 0
+	if l.Listed > 0 {
+		open = 1
+	}
+	return min(max(0, l.Listings-open), int(l.Sold+l.Expired))
 }
 
 func (l Lot) lastEvent() time.Time {
@@ -375,21 +391,23 @@ type MethodStat struct {
 
 // Portfolio is the output of `wow-trade status`.
 type Portfolio struct {
-	Generated     time.Time     `json:"generated"`
-	BankAlt       string        `json:"bank_alt"`
-	FreshOK       bool          `json:"fresh_ok"`
-	FreshProblems []string      `json:"fresh_problems"`
-	HoldingsKnown bool          `json:"holdings_known"`
-	HoldingsNote  string        `json:"holdings_note,omitempty"`
-	FreeGold      *int64        `json:"free_gold"` // null: no holdings snapshot
-	MailGold      int64         `json:"mail_gold"`
-	Buffer        int64         `json:"buffer"`
-	Deployable    *int64        `json:"deployable"`
-	Bankroll      int64         `json:"bankroll"`
-	NoneGraduated bool          `json:"none_graduated"`
-	Methods       []*MethodStat `json:"methods"`
-	Unmanaged     *MethodStat   `json:"unmanaged"`
-	Notes         []string      `json:"notes"`
+	Generated     time.Time `json:"generated"`
+	BankAlt       string    `json:"bank_alt"`
+	FreshOK       bool      `json:"fresh_ok"`
+	FreshProblems []string  `json:"fresh_problems"`
+	HoldingsKnown bool      `json:"holdings_known"`
+	HoldingsNote  string    `json:"holdings_note,omitempty"`
+	FreeGold      *int64    `json:"free_gold"` // null: no holdings snapshot
+	MailGold      int64     `json:"mail_gold"`
+	Buffer        int64     `json:"buffer"`
+	Deployable    *int64    `json:"deployable"`
+	Bankroll      int64     `json:"bankroll"`
+	NoneGraduated bool      `json:"none_graduated"`
+	// LedgerFrom is the bank alt's first lot: every return and span starts there.
+	LedgerFrom *time.Time    `json:"ledger_from"`
+	Methods    []*MethodStat `json:"methods"`
+	Unmanaged  *MethodStat   `json:"unmanaged"`
+	Notes      []string      `json:"notes"`
 }
 
 // PortfolioInput is everything the portfolio is computed from.
@@ -530,13 +548,7 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 				s.GoldDays7d += l.GoldDays
 			}
 		}
-		// Finished listings: posts that ended in a sale or expiry. A lot with
-		// units listed has one post still up.
-		open := 0
-		if l.Listed > 0 {
-			open = 1
-		}
-		fin := min(max(0, l.Listings-open), int(l.Sold+l.Expired))
+		fin := l.finished()
 		s.Finished += fin
 		if fin > 0 {
 			sp := spans[l.Method]
@@ -554,6 +566,14 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 	}
 	for id, sp := range spans {
 		stats[id].Days = round1(sp.last.Sub(sp.first).Hours() / 24)
+	}
+	if len(lots) > 0 {
+		from := time.Unix(lots[0].Bought, 0).UTC()
+		p.LedgerFrom = &from
+		if d := in.Now.Sub(from); d < ReturnWindow {
+			p.Notes = append(p.Notes, fmt.Sprintf("%s's ledger starts %s, %.1f days ago: the 7-day figures cover only that span. Return per gold-day is realised profit ÷ (gold of cost × days held), so trades that sell within hours make it large",
+				BankAlt, from.Format("2006-01-02 15:04 UTC"), d.Hours()/24))
+		}
 	}
 
 	// Snapshot items no lot accounts for: unmanaged, at the market floor.
@@ -890,7 +910,7 @@ func retText(s *MethodStat) string {
 	var t string
 	switch {
 	case s.Return7d != nil:
-		t = fmt.Sprintf("%.1f%%/day (%s)", *s.Return7d*100, money(s.Realised7d))
+		t = fmt.Sprintf("%.1f%%/day (%s on %.1f gold-days)", *s.Return7d*100, money(s.Realised7d), s.GoldDays7d)
 	case s.OwnStockLots > 0 && s.GoldDaysAll == 0:
 		return "n/a (own stock, no cost basis)"
 	default:

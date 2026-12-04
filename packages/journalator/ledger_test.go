@@ -78,7 +78,7 @@ func TestLedger(t *testing.T) {
 	alpha := find(lots, map[string]any{"item": "Alpha", "cost": 1000.0})
 	check("alpha lot", alpha, map[string]any{
 		"method": "carry", "plan": "Carry: test", "own_stock": false, "key": "100", "units": 10.0,
-		"listings": 2.0, "sold": 10.0, "expired": 4.0, "held": 0.0, "listed": 0.0,
+		"listings": 2.0, "finished": 2.0, "sold": 10.0, "expired": 4.0, "held": 0.0, "listed": 0.0,
 		"net": 1700.0, "deposits_lost": 40.0, "cost_sold": 1000.0, "realised": 660.0, "status": "sold",
 	})
 	if h := alpha["houses"].([]any); len(h) != 1 || h[0] != 116.0 {
@@ -94,15 +94,15 @@ func TestLedger(t *testing.T) {
 	})
 	// Posted with no buy: own stock; cancelled, then sold to a vendor.
 	check("beta lot", find(lots, map[string]any{"item": "Beta"}), map[string]any{
-		"own_stock": true, "method": "unmanaged", "cost": 0.0, "cancelled": 3.0, "vendored": 3.0,
+		"own_stock": true, "method": "unmanaged", "cost": 0.0, "cancelled": 3.0, "vendored": 3.0, "finished": 0.0,
 		"net": 6.0, "deposits_lost": 1.0, "realised": 5.0, "status": "sold",
 	})
 	check("cnam lot", find(lots, map[string]any{"item": "Cnam"}), map[string]any{
-		"own_stock": true, "sold": 1.0, "listed": 4.0, "deposits_out": 4.0, "status": "open",
+		"own_stock": true, "sold": 1.0, "listed": 4.0, "deposits_out": 4.0, "status": "open", "finished": 0.0,
 	})
 	// Sold with no post in the logs: own stock posted before them.
 	check("mystery lot", find(lots, map[string]any{"item": "Mystery"}), map[string]any{
-		"own_stock": true, "sold": 1.0, "net": 95.0, "status": "sold", "item_id": 400.0,
+		"own_stock": true, "sold": 1.0, "net": 95.0, "status": "sold", "item_id": 400.0, "finished": 1.0,
 	})
 	check("nowhere lot", find(lots, map[string]any{"item": "Nowhere"}), map[string]any{
 		"item_id": nil, "key": nil, "net": 85.0,

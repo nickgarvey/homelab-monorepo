@@ -39,7 +39,9 @@ Lot lines ("type": "lot"), copper unless named otherwise:
   character, method, plan (its name, or null), own_stock, item (name),
   item_id, key, bought (unix time: the buyer invoice, or the first post for
   own stock), bought_utc, units, unit_cost, cost, houses (where posted),
-  listings (posts that took units from the lot), sold, expired, cancelled,
+  listings (posts that took units from the lot), finished (those posts that
+  have ended with some of the lot's units sold or expired; a post wholly
+  cancelled, or still up, is not finished), sold, expired, cancelled,
   vendored, listed (on the auction house now), held (back in bags, or not
   yet posted), net (received from sales after the cut, plus vendor sales),
   deposits_lost (deposits of the lot's expired and cancelled units),
@@ -139,6 +141,7 @@ type lot struct {
 	cancelled, vendored                int64
 	net, depositsLost                  int64
 	listings                           int
+	finished                           int // listings that ended with some of the lot's units sold or expired
 	houses                             map[int]bool
 	costSeconds                        float64 // copper x seconds tied up by finished units
 	last                               int64
@@ -161,6 +164,9 @@ type ledgerListing struct {
 	unitsLeft   int64
 	depositLeft int64
 	allocs      []alloc
+	// outcome: lots whose units on this listing sold or expired; when the
+	// listing has ended each of them has one more finished listing.
+	outcome map[*lot]bool
 }
 
 // take removes n units from the listing, oldest allocation first, and
@@ -184,6 +190,16 @@ func (ls *ledgerListing) take(n int64) ([]alloc, int64) {
 		}
 	}
 	return out, dep
+}
+
+// ended records that the pieces' lots sold or expired units on the listing.
+func (ls *ledgerListing) ended(pieces []alloc) {
+	if ls.outcome == nil {
+		ls.outcome = map[*lot]bool{}
+	}
+	for _, p := range pieces {
+		ls.outcome[p.lot] = true
+	}
 }
 
 type itemHouse struct {
@@ -343,14 +359,16 @@ func ledger(w io.Writer, entries []Entry, data *ItemData, plans []Plan, opts opt
 			s.net += net
 			var pieces []alloc
 			for _, m := range a.Matches {
-				got, _ := listings[m.Post].take(m.Units)
+				ls := listings[m.Post]
+				got, _ := ls.take(m.Units)
+				ls.ended(got)
 				pieces = append(pieces, got...)
 			}
 			if a.Unmatched > 0 {
 				// Posted before the logs begin.
 				l := ownStock(e, a, ev.t, a.Unmatched)
 				l.listed = a.Unmatched
-				l.listings = 1
+				l.listings, l.finished = 1, 1
 				l.houses[a.House] = true
 				pieces = append(pieces, alloc{l, a.Unmatched})
 			}
@@ -371,7 +389,11 @@ func ledger(w io.Writer, entries []Entry, data *ItemData, plans []Plan, opts opt
 			}
 			var pieces []alloc
 			for _, m := range a.Matches {
-				got, dep := listings[m.Post].take(m.Units)
+				ls := listings[m.Post]
+				got, dep := ls.take(m.Units)
+				if !cancelled {
+					ls.ended(got)
+				}
 				s.depositsLost += dep
 				shareOut(dep, m.Units, got, func(l *lot, _, share int64) { l.depositsLost += share })
 				pieces = append(pieces, got...)
@@ -380,6 +402,9 @@ func ledger(w io.Writer, entries []Entry, data *ItemData, plans []Plan, opts opt
 				l := ownStock(e, a, ev.t, a.Unmatched)
 				l.listed = a.Unmatched
 				l.listings = 1
+				if !cancelled {
+					l.finished = 1
+				}
 				l.houses[a.House] = true
 				pieces = append(pieces, alloc{l, a.Unmatched})
 			}
@@ -415,6 +440,11 @@ func ledger(w io.Writer, entries []Entry, data *ItemData, plans []Plan, opts opt
 	now := opts.now.Unix()
 	depositsOut := map[*lot]int64{}
 	for _, ls := range listings {
+		if ls.unitsLeft == 0 {
+			for l := range ls.outcome {
+				l.finished++
+			}
+		}
 		if ls.unitsLeft == 0 {
 			continue
 		}
@@ -469,6 +499,7 @@ func ledger(w io.Writer, entries []Entry, data *ItemData, plans []Plan, opts opt
 			Cost         int64   `json:"cost"`
 			Houses       []int   `json:"houses"`
 			Listings     int     `json:"listings"`
+			Finished     int     `json:"finished"`
 			Sold         int64   `json:"sold"`
 			Expired      int64   `json:"expired"`
 			Cancelled    int64   `json:"cancelled"`
@@ -486,7 +517,7 @@ func ledger(w io.Writer, entries []Entry, data *ItemData, plans []Plan, opts opt
 		}{
 			"lot", l.character, l.method, plan, l.ownStock, l.item,
 			nullable(l.hasID, l.itemID), nullable(l.key != "", l.key),
-			l.bought, utc(l.bought), l.units, round2(l.unitCost()), l.cost, houses, l.listings,
+			l.bought, utc(l.bought), l.units, round2(l.unitCost()), l.cost, houses, l.listings, l.finished,
 			l.sold, l.expired, l.cancelled, l.vendored, l.listed, l.held,
 			l.net, l.depositsLost, depositsOut[l], costSold, l.net - costSold - l.depositsLost,
 			round2(goldDays), status, utc(l.last),

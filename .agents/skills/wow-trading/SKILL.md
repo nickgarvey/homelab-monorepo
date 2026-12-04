@@ -124,7 +124,11 @@ The commands apply the rules; you look for what the rules can't see.
   items need a price that sells or a stop, not another relist.
 - **Status.** Own-stock lots (posted with no buy) have no cost and are left
   out of returns. Items mailed from Fug Gur show as own stock. Unmanaged
-  holdings are those no plan record claimed; say how much.
+  holdings are those no plan record claimed; say how much. The bank alt's
+  ledger starts on 2026-12-03, so "days" and the 7-day return cover only
+  the time since (status notes it while under 7 days). The return shows the
+  gold-days it rests on: a large %/day on few gold-days is fast turnover,
+  not a bug.
 - **Data age.** Give the age of every snapshot, log and scan used. With
   under a week of data, say the weekday cycle is untested.
 - **The doc.** Record new market findings and method lessons in the doc

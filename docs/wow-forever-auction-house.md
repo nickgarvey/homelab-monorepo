@@ -765,10 +765,15 @@ describe its rule here. It starts in the experiment slice.
   evenly. While no method has graduated, every enabled method is an
   experiment and they split the whole bankroll evenly, each at most 50%.
 - **Graduation:** a method is proven after at least 20 finished listings
-  (sold or expired) over at least 3 days, with positive realised return
-  after deposits.
+  (listings that ended with a sale or expiry; one wholly cancelled to
+  reprice does not count) over at least 3 days, with positive realised
+  return after deposits. The days run from the method's first buy to its
+  last event, within the bank alt's ledger, which starts on 2026-12-03
+  (Fug Gur's trading before then is not in the bankroll).
 - **Proven methods** split the other 85% in proportion to their 7-day
-  realised return per gold-day (net profit ÷ gold tied up per day), each
+  realised return per gold-day (realised profit ÷ gold of cost × days held;
+  trades that sell within hours give large figures, near 100%/day on the
+  bank alt's first day), each
   capped at 50%. Share over the caps stays cash.
 - **Demotion:** a proven method with a negative 7-day return goes back to
   the experiment slice.

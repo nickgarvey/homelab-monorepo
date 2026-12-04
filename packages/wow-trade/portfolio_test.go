@@ -228,3 +228,32 @@ func TestDeployable(t *testing.T) {
 		t.Errorf("buffer %d deployable %d", b, *d)
 	}
 }
+
+// The bank alt's first day (2026-12-03 05:44 to 12-04 06:07 UTC): lots that
+// were cancelled to reprice and relisted. A finished listing is one that
+// ended in a sale or expiry, as the ledger counts it; a post wholly
+// cancelled is not one. The return per gold-day is realised ÷ gold-days of
+// cost: 24.6g on 25.1 gold-days is 98%/day, right for trades that sell
+// within hours, and the note says the window is a day long.
+func TestStatusFinishedAndShortLedger(t *testing.T) {
+	withMethods(t, []Method{{ID: "carry", Enabled: true}})
+	// 40 Briny Seafood Stew: posted, all 40 cancelled, reposted, all sold.
+	l := lot("carry", 274971, 40, 1150, 1, 0.1)
+	l.Listings, l.Sold, l.Cancelled, l.Realised, l.GoldDays, l.Status = 2, 40, 40, 10471, 0.33, "sold"
+	p := computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: []Lot{l}}, Holdings: gold(10), Market: Market{}})
+	if s := stat(p, "carry"); s.Finished != 2 {
+		t.Errorf("without the ledger's count: %d", s.Finished)
+	}
+	l.Finished = ref(1)
+	p = computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: []Lot{l}}, Holdings: gold(10), Market: Market{}})
+	s := stat(p, "carry")
+	if s.Finished != 1 || s.Days != 0.9 {
+		t.Errorf("finished %d days %v", s.Finished, s.Days)
+	}
+	if s.Return7d == nil || *s.Return7d != round3(1.0471/0.33) || !strings.Contains(retText(s), "on 0.3 gold-days") {
+		t.Errorf("return %v %q", s.Return7d, retText(s))
+	}
+	if p.LedgerFrom == nil || !strings.Contains(strings.Join(p.Notes, "\n"), "ledger starts 2026-12-09 06:00 UTC, 1.0 days ago") {
+		t.Errorf("notes %v", p.Notes)
+	}
+}
