@@ -100,6 +100,29 @@ Everything runs on talos from the repo root. `$G` is a directory for the inputs,
   headline pick (best gain per gold, CheapUpgrades' ranking, price <= 50g) among what is listed on that house
   at that snapshot. A listing only gets its item's `d_top` if it is the cheapest of that item+suffix.
 
+## Suffixed items on 116
+
+A 110->116 candidate needs at least 3 strict sales on 116 to take its list
+price (sale p25) and its own sell-through from. Most suffixes never get
+there: on 116 over 2026-11-29 to 12-04, suffixed gear made 4,963 strict
+sales (40 % of gear sales) spread over 19,857 item+suffix variants, and only
+118 variants had 3 or more. Such a variant uses its item's 116 history over
+all suffixes instead (`hist_source` "item (n suffixes, xS)"):
+
+- **Sell-through** is pooled over the item's suffixes. Checked out of sample
+  (history before 12-02, outcomes after), it ranks: items pooled under 5 %
+  sold 4.7 % in 8h, 10-20 % sold 10.0 %, over 20 % sold about 19 %.
+- **Price**: each sale is divided by its suffix's premium before taking
+  p25/median, and the result is multiplied by this suffix's premium. The
+  premium is a suffix's mean log price against its item's mean over strict
+  sales on both houses (items with at least 5 suffixed sales; of Shadow
+  Wrath 3.8x, of Frozen Wrath 2.0x, of the Tiger 1.4x, of Stamina 0.6x).
+  The suffix explains 55-64 % of the price spread within an item; the
+  model's own value of a suffix (d_any, gain_pct) explains about 1 %, so it
+  is not used here. Learned before 12-02 and tested after, the premium
+  gives r 0.48 (R² 0.23) on 110 and r 0.32 with slope 0.5 on 116, so 116
+  uses half of it (`SUFFIX_PREMIUM_116`).
+
 ## Item data
 
 `wow-addons item-data export DIR` writes what our AuctionatorNeutralHouse

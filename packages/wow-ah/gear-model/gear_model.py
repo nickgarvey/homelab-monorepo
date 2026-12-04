@@ -799,6 +799,7 @@ def add_feats(df):
 BASE = ['req', 'ilvl', 'log_price', 'log_vendor', 'vendor_missing', 'log_n_var', 'log_n_item']
 BASE_CATS = ['quality', 'slot']
 BASE_PLUS = BASE + ['price_rel']
+SUFFIX_PREMIUM_116 = 0.5  # share of the cross-house suffix premium that shows in 116's prices
 
 
 def model_feats(prior='default'):
@@ -1031,6 +1032,31 @@ def candidates(a, con, var, U, pops, specs, R):
                max(a.unit_price) FILTER (a.sale_strict) AS sale_max,
                quantile_cont(a.unit_price, 0.25) FILTER (a.sale_strict) AS sale_p25
         FROM auctions a JOIN vmap m USING (item_id, bonus) GROUP BY ALL""").df()
+    # Suffix premium: a suffix's mean log price relative to its item's mean, over strict sales of
+    # items with >= 5 suffixed sales (both houses; 110 dominates). On 116 it holds at about half
+    # strength (out-of-sample slope 0.5, r 0.32, 2026-12-04), hence SUFFIX_PREMIUM_116.
+    prem = con.sql("""
+        WITH s AS (SELECT house, item_id, bonus, ln(unit_price) AS lp FROM auctions
+                   WHERE sale_strict AND bonus <> 0 AND unit_price > 0),
+        d AS (SELECT *, lp - avg(lp) OVER (PARTITION BY house, item_id) AS dev,
+                     count(*) OVER (PARTITION BY house, item_id) AS ni FROM s)
+        SELECT bonus, avg(dev) AS prem FROM d WHERE ni >= 5 GROUP BY bonus""").df()
+    prem = dict(zip(prem.bonus.astype(int), prem.prem.astype(float)))
+    con.register('prem_df', pd.DataFrame({'bonus': list(prem), 'prem': list(prem.values())}))
+    # 116 history of a suffixed item pooled over its suffixes, prices normalised to a neutral suffix
+    hist_item = con.sql(f"""
+        SELECT a.item_id,
+               count(*) FILTER (a.sale_strict) AS strict_sales,
+               count(*) FILTER (a.sale_8h) AS sales_8h,
+               count(*) FILTER (a.is_new) AS new_listings,
+               count(DISTINCT a.bonus) FILTER (a.sale_strict) AS sold_suffixes,
+               median(a.unit_price / exp({SUFFIX_PREMIUM_116} * coalesce(p.prem, 0))) FILTER (a.sale_strict) AS sale_med,
+               min(a.unit_price / exp({SUFFIX_PREMIUM_116} * coalesce(p.prem, 0))) FILTER (a.sale_strict) AS sale_min,
+               max(a.unit_price / exp({SUFFIX_PREMIUM_116} * coalesce(p.prem, 0))) FILTER (a.sale_strict) AS sale_max,
+               quantile_cont(a.unit_price / exp({SUFFIX_PREMIUM_116} * coalesce(p.prem, 0)), 0.25)
+                 FILTER (a.sale_strict) AS sale_p25
+        FROM auctions a LEFT JOIN prem_df p USING (bonus)
+        WHERE a.house = 116 AND a.bonus <> 0 GROUP BY ALL""").df().set_index('item_id')
     # second cheapest on each house now, and the item's auction count
     second = con.sql("""
         WITH l AS (SELECT g.house, m.vid, a.unit_price FROM auctions a JOIN vmap m USING (item_id, bonus)
@@ -1080,12 +1106,24 @@ def candidates(a, con, var, U, pops, specs, R):
         v = vv.loc[vid]
         buy = float(r.min_price)
         for route in ('110->116', '110->110'):
+            hist_src = 'variant'
             if route == '110->116':
-                if vid not in h116.index or h116.loc[vid].strict_sales < 3:
+                if vid in h116.index and h116.loc[vid].strict_sales >= 3:
+                    h = h116.loc[vid]
+                    price = float(h.sale_p25)
+                elif v.bonus != 0 and v.item_id in hist_item.index and hist_item.loc[v.item_id].strict_sales >= 3:
+                    # too few sales of this suffix: the item's 116 history over all its suffixes,
+                    # priced for this suffix with its premium
+                    scale = math.exp(SUFFIX_PREMIUM_116 * prem.get(int(v.bonus), 0.0))
+                    hi = hist_item.loc[v.item_id]
+                    h = hi.copy()
+                    for col in ('sale_med', 'sale_min', 'sale_max', 'sale_p25'):
+                        h[col] = hi[col] * scale
+                    price = float(h.sale_p25)
+                    hist_src = f'item ({int(hi.sold_suffixes)} suffixes, x{scale:.2f})'
+                else:
                     continue
-                h = h116.loc[vid]
                 cur = float(l116.loc[vid].min_price) if vid in l116.index and not pd.isna(l116.loc[vid].min_price) else None
-                price = float(h.sale_p25)
                 if cur is not None:
                     price = min(price, cur - 1)
                 cut, dep_rate, house, n_now = 0.15, 1.0, 116, (l116.loc[vid].n_auctions if vid in l116.index else 0)
@@ -1128,7 +1166,7 @@ def candidates(a, con, var, U, pops, specs, R):
                          'exp_profit': p * net - (1 - p) * deposit, 'd_any': v.d_any_default, 'd_top_at_price': dt,
                          'top_spec': ('unscored' if not v.scored else v.top_spec if isinstance(v.top_spec, str) else 'no upgrade'),
                          'emp_8h': h.sales_8h / max(1, h.new_listings), 'strict_sales': int(h.strict_sales), 'sales_8h': int(h.sales_8h),
-                         'new_listings': int(h.new_listings), 'sale_min': h.sale_min, 'sale_p25': h.sale_p25,
+                         'new_listings': int(h.new_listings), 'hist_source': hist_src, 'sale_min': h.sale_min, 'sale_p25': h.sale_p25,
                          'sale_med': h.sale_med, 'sale_max': h.sale_max, 'n_now_dest': int(n_now)})
     c = pd.DataFrame(rows)
     if c.empty:
@@ -1178,6 +1216,8 @@ def write_outputs(a, R, cands, var, specs, pops, suffix_info):
              f'{a.margin:.2f} and the destination\'s own 8h sell-through for the item+bonus is >= break-even. '
              'List price = 25th percentile of the strict-sale prices on the destination, capped 1c under the '
              'cheapest one listed there now (110 relists: under the second cheapest). '
+             'A suffix with under 3 sales on 116 uses its item\'s 116 history over all suffixes ("item (n suffixes, '
+             'xS)"): sell-through pooled, prices normalised and scaled by the suffix\'s market premium S. '
              '"*" = deposit from an estimated vendor price (no game-client, Wowhead or Battle.net record).', '',
              f'Budget {g(a.budget_min)}–{g(a.budget_max)}; picked {len(pick)} items for '
              f'{g(pick.buy.sum() if len(pick) else 0)}.', '',
@@ -1188,7 +1228,8 @@ def write_outputs(a, R, cands, var, specs, pops, suffix_info):
     for r in pick.itertuples() if len(pick) else []:
         lines.append(f'| {r.route} | {r.name} ({r.item_id}) | {r.suffix} | {int(r.req) if not pd.isna(r.req) else "?"} | '
                      f'{g(r.buy)} | {g(r.list_price)} | {g(r.net)} | {g(r.deposit)}{"*" if r.deposit_est else ""} | '
-                     f'{r.p_sell_8h:.2f} | {r.break_even:.2f} | {g(r.exp_profit)} | {r.emp_8h:.2f} ({r.sales_8h}/{r.new_listings}) | '
+                     f'{r.p_sell_8h:.2f} | {r.break_even:.2f} | {g(r.exp_profit)} | {r.emp_8h:.2f} ({r.sales_8h}/{r.new_listings})'
+                     f'{"" if r.hist_source == "variant" else " " + r.hist_source} | '
                      f'{r.strict_sales} | '
                      f'{g(r.sale_min)} / {g(r.sale_p25)} / {g(r.sale_med)} / {g(r.sale_max)} | {r.n_now_dest} | {r.top_spec} |')
     lines += ['', f'All {len(allc)} candidates that pass the break-even margin: candidates_all.csv.']

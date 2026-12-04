@@ -449,6 +449,19 @@ on 2026-12-02 over 2026-11-29 to 12-03:
   AUC). Price, the number of listings of the same item and quality matter
   more. Being an upgrade for some players at all adds little. Without the
   suffix stats the features added nothing.
+- **Suffixes set the price, and the market agrees on which.** Within an
+  item, the suffix explains 55-64 % of the spread in sale prices. The same
+  suffixes command a premium on every item: of Shadow Wrath 3.8x the
+  item's average, of Frozen Wrath 2.0x, of the Tiger 1.4x, of Agility 1.4x;
+  of Stamina, of the Owl and the Protection suffixes sell at about 0.6x.
+  Learned before 12-02 and tested after, this per-suffix premium predicts
+  prices on 110 (r 0.48) and, at half strength, on 116 (r 0.32). The gear
+  model's own value of a suffix explains about 1 %.
+- **Suffixed sales are spread thin.** On 116, suffixed gear is 40 % of
+  gear sales but spread over about 20,000 item+suffix variants; only 118
+  had 3 or more sales over 2026-11-29 to 12-04. The model pools a suffix's
+  history over its item for 110->116 picks (gear-model README, "Suffixed
+  items on 116").
 - **Price moves:** the model barely helps (24h R² 0.145 to 0.160 on 116).
   A price reverting toward its own median does most of the work.
 
