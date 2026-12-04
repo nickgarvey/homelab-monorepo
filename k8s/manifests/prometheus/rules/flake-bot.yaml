@@ -13,8 +13,8 @@ spec:
         # The flake-bot worker on wabbajack (packages/flake-bot, ait
         # nix-b77Zn), pushed by Vector. The metrics are the state of each
         # workflow's newest runs, read from Temporal (namespace flake-bot):
-        # UpdateRun (daily flake update onto dev), DevBuild (each dev
-        # commit, published for hosts to pull) and UpdaterRun (the daily
+        # FlakeLockUpdate (daily flake update onto dev), DevBuild (each dev
+        # commit, published for hosts to pull) and WowAddonUpdate (the daily
         # updater apps, such as update-wow-addons, landing their pins on dev). alertmanager-config.yaml
         # repeats these once a day.
         #
@@ -43,7 +43,7 @@ spec:
         # litellm refused the fixer: its flake-fixer key spent its $20 for
         # the 30 days (k8s/manifests/litellm/register-keys-job.yaml).
         - alert: FlakeBotFixerBudget
-          expr: homelab_flake_bot_last_run_failed{workflow="UpdateRun", reason="FixerBudget"} == 1
+          expr: homelab_flake_bot_last_run_failed{workflow="FlakeLockUpdate", reason="FixerBudget"} == 1
           for: 5m
           labels:
             severity: warning
@@ -55,7 +55,7 @@ spec:
         # Anthropic key (ANTHROPIC_API_KEY), was rejected. Every fixer attempt
         # fails until a person replaces it.
         - alert: FlakeBotFixerUnavailable
-          expr: homelab_flake_bot_last_run_failed{workflow="UpdateRun", reason="FixerUnavailable"} == 1
+          expr: homelab_flake_bot_last_run_failed{workflow="FlakeLockUpdate", reason="FixerUnavailable"} == 1
           for: 5m
           labels:
             severity: warning
@@ -70,26 +70,26 @@ spec:
         # CurseForge/GitHub not answering). Failures shorter than that do not
         # alert; the updater tracks them itself.
         - alert: FlakeBotUpdaterStuck
-          expr: homelab_flake_bot_last_run_failed{workflow="UpdaterRun", reason="UpdaterStuck"} == 1
+          expr: homelab_flake_bot_last_run_failed{workflow="WowAddonUpdate", reason="UpdaterStuck"} == 1
           for: 5m
           labels:
             severity: warning
           annotations:
             summary: "A flake-bot updater has been stuck for a while"
-            description: "The newest UpdaterRun's output in the Temporal UI (namespace flake-bot) names the updater and what keeps failing. For WoW addons: `wow-addon-pin list` shows failingSince; the wow-addon-update skill covers an Auctionator that fails the compatibility check; `wow-addon-pin hold` stops one being tried."
+            description: "The newest WowAddonUpdate's output in the Temporal UI (namespace flake-bot) names the updater and what keeps failing. For WoW addons: `wow-addon-pin list` shows failingSince; the wow-addon-update skill covers an Auctionator that fails the compatibility check; `wow-addon-pin hold` stops one being tried."
 
         # A daily run, so three days means at least two runs that did not
         # succeed: the bot not running, or updates that do not build even
         # after the fixer (no pull request comes then). A run that finds
         # nothing new, or opens a pull request, counts as success.
         - alert: FlakeBotUpdateStale
-          expr: time() - homelab_flake_bot_last_success_timestamp_seconds{workflow="UpdateRun"} > 3 * 86400
+          expr: time() - homelab_flake_bot_last_success_timestamp_seconds{workflow="FlakeLockUpdate"} > 3 * 86400
           for: 30m
           labels:
             severity: warning
           annotations:
             summary: "No successful flake update for {{ $value | humanizeDuration }}"
-            description: "Schedule flake-bot-update and its runs in the Temporal UI (namespace flake-bot): a run that failed with FixFailed or BuildFailed has the failed targets, the build log tail and each fixer attempt in its result. `journalctl -u flake-bot` on wabbajack."
+            description: "Schedule flake-lock-update and its runs in the Temporal UI (namespace flake-bot): a run that failed with FixFailed or BuildFailed has the failed targets, the build log tail and each fixer attempt in its result. `journalctl -u flake-bot` on wabbajack."
 
         # DevBuild runs every 15 minutes and skips commits it has built, so a
         # success is normally minutes old; a full rebuild after a nixpkgs
@@ -103,7 +103,7 @@ spec:
             severity: warning
           annotations:
             summary: "No successful dev build for {{ $value | humanizeDuration }}"
-            description: "Hosts are offered no new updates. Schedule flake-bot-dev and its runs in the Temporal UI (namespace flake-bot); `journalctl -u flake-bot` on wabbajack."
+            description: "Hosts are offered no new updates. Schedule dev-build and its runs in the Temporal UI (namespace flake-bot); `journalctl -u flake-bot` on wabbajack."
 
         # The worker is down or Vector on wabbajack cannot scrape it (its
         # process metric, there before any run has closed). Silence would

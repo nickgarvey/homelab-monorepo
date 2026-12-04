@@ -30,21 +30,21 @@ func appErrType(t *testing.T, err error) string {
 	return ae.Type()
 }
 
-func TestUpdateRunLands(t *testing.T) {
+func TestFlakeLockUpdateLands(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", OldBranch: "old", Head: "head", Inputs: []string{"nixpkgs"}}, nil)
 	env.OnActivity(a.Build, mock.Anything, BuildRequest{Worktree: UpdateWorktree, Rev: "head"}).Return(okBuild("head"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, []string{"/nix/store/t"}).Return(nil)
 	env.OnActivity(a.MakeReview, mock.Anything, ReviewRequest{Base: "base", Head: "head"}).Return(Review{Base: "base", Head: "head"}, nil)
 	env.OnActivity(a.Land, mock.Anything, LandRequest{Base: "base", Head: "head"}).Return(LandResult{Landed: true}, nil)
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	require.NoError(t, env.GetWorkflowError())
 	var res UpdateResult
 	require.NoError(t, env.GetWorkflowResult(&res))
 	require.True(t, res.Land.Landed)
 }
 
-func TestUpdateRunBuildFailureDoesNotLand(t *testing.T) {
+func TestFlakeLockUpdateBuildFailureDoesNotLand(t *testing.T) {
 	env := newEnv(t)
 	b := BuildResult{Rev: "head", Targets: []TargetResult{
 		{Kind: KindHost, Name: "talos", OutPath: "/nix/store/t"},
@@ -53,7 +53,7 @@ func TestUpdateRunBuildFailureDoesNotLand(t *testing.T) {
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "head"}, nil)
 	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(b, nil)
 	env.OnActivity(a.PushCeller, mock.Anything, []string{"/nix/store/t"}).Return(nil)
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	err := env.GetWorkflowError()
 	require.Error(t, err)
 	require.Equal(t, ErrTypeBuildFailed, appErrType(t, err))
@@ -61,19 +61,19 @@ func TestUpdateRunBuildFailureDoesNotLand(t *testing.T) {
 	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)
 }
 
-func TestUpdateRunConflictPushesNothing(t *testing.T) {
+func TestFlakeLockUpdateConflictPushesNothing(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", OldBranch: "old", Head: "partial", Conflict: "patch does not apply: abc fix"}, nil)
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	err := env.GetWorkflowError()
 	require.Equal(t, ErrTypeConflict, appErrType(t, err))
 	env.AssertNotCalled(t, "Build", mock.Anything, mock.Anything)
 }
 
-func TestUpdateRunNothingNew(t *testing.T) {
+func TestFlakeLockUpdateNothingNew(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", OldBranch: "old", Head: "base"}, nil)
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	require.NoError(t, env.GetWorkflowError())
 	env.AssertNotCalled(t, "Build", mock.Anything, mock.Anything)
 	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)

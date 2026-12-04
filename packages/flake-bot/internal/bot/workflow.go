@@ -1,5 +1,5 @@
 // Package bot is the flake-bot: Temporal workflows that keep dev current
-// with `nix flake update` (UpdateRun) and publish each dev commit's builds
+// with `nix flake update` (FlakeLockUpdate) and publish each dev commit's builds
 // for hosts to pull (DevBuild), with the activities they run on wabbajack.
 package bot
 
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	enumspb "go.temporal.io/api/enums/v1"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
@@ -21,8 +22,8 @@ const TaskQueue = "flake-bot"
 
 // Schedule IDs; their runs get workflow IDs starting with them.
 const (
-	UpdateScheduleID = "flake-bot-update"
-	DevScheduleID    = "flake-bot-dev"
+	FlakeLockScheduleID = "flake-lock-update"
+	DevScheduleID       = "dev-build"
 )
 
 // Error types of failed runs.
@@ -64,7 +65,7 @@ var fixOptions = workflow.ActivityOptions{
 // make it build.
 const ErrTypeFixFailed = "FixFailed"
 
-// UpdateResult is what an UpdateRun did, shown in the Temporal UI.
+// UpdateResult is what an FlakeLockUpdate did, shown in the Temporal UI.
 type UpdateResult struct {
 	Prepare PrepareResult
 	// Build is the newest build: of Prepare.Head, or of the last fix.
@@ -80,7 +81,7 @@ type UpdateResult struct {
 	Closed int        `json:",omitempty"`
 }
 
-// UpdateRun rebuilds flake-update (dev + a fresh lock update + the carried
+// FlakeLockUpdate rebuilds flake-update (dev + a fresh lock update + the carried
 // patches; a branch on the worker's host only), builds every target and
 // pushes what built to celler. When everything built and dev would get only
 // the lock update, it fast-forwards dev on GitHub; with any other commit on
@@ -95,7 +96,7 @@ type UpdateResult struct {
 // are carried on flake-update, nothing lands, and the run ends; it is not a
 // failure of the bot. When every try fails without that, the run fails and
 // flake-update stays as PrepareUpdate left it.
-func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
+func FlakeLockUpdate(ctx workflow.Context) (UpdateResult, error) {
 	step := workflow.WithActivityOptions(ctx, stepOptions)
 	long := workflow.WithActivityOptions(ctx, buildOptions)
 	fixCtx := workflow.WithActivityOptions(ctx, fixOptions)
@@ -325,40 +326,60 @@ func failedSummary(b BuildResult) string {
 	return fmt.Sprintf("%d of %d targets failed at %s: %s", len(names), len(b.Targets), short(b.Rev), strings.Join(names, ", "))
 }
 
-// EnsureSchedules creates the Schedules if they do not exist: UpdaterRun
-// daily at 09:00 UTC, UpdateRun daily at 10:00 UTC, DevBuild every 15
-// minutes. Existing ones are left as they are. The worker calls it at start.
+// EnsureSchedules creates the Schedules if they do not exist: WowAddonUpdate
+// daily at 09:00 UTC, FlakeLockUpdate daily at 10:00 UTC, DevBuild every 15
+// minutes. Existing ones are left as they are. Each one's Note says what it
+// does, for the Temporal UI. The worker calls it at start.
 func EnsureSchedules(ctx context.Context, c client.ScheduleClient) error {
+	if err := deleteRenamedSchedules(ctx, c); err != nil {
+		return err
+	}
 	for _, s := range []client.ScheduleOptions{
 		{
-			ID: UpdaterScheduleID,
+			ID:   WowAddonScheduleID,
+			Note: "Daily 09:00 UTC: re-pin outdated WoW Forever addons (update-wow-addons), build everything, land on dev.",
 			Spec: client.ScheduleSpec{
 				Calendars:    []client.ScheduleCalendarSpec{{Hour: []client.ScheduleRange{{Start: 9}}}},
 				TimeZoneName: "UTC",
 			},
-			Action: &client.ScheduleWorkflowAction{ID: UpdaterScheduleID, Workflow: UpdaterRun,
+			Action: &client.ScheduleWorkflowAction{ID: WowAddonScheduleID, Workflow: WowAddonUpdate,
 				TaskQueue: TaskQueue, WorkflowExecutionTimeout: 20 * time.Hour},
 		},
 		{
-			ID: UpdateScheduleID,
+			ID:   FlakeLockScheduleID,
+			Note: "Daily 10:00 UTC: nix flake update on dev, build everything, land on dev (or open a PR with fixes); the fixer runs if it does not build.",
 			Spec: client.ScheduleSpec{
 				Calendars:    []client.ScheduleCalendarSpec{{Hour: []client.ScheduleRange{{Start: 10}}}},
 				TimeZoneName: "UTC",
 			},
-			Action: &client.ScheduleWorkflowAction{ID: UpdateScheduleID, Workflow: UpdateRun,
+			Action: &client.ScheduleWorkflowAction{ID: FlakeLockScheduleID, Workflow: FlakeLockUpdate,
 				TaskQueue: TaskQueue, WorkflowExecutionTimeout: 20 * time.Hour},
 		},
 		{
 			ID:   DevScheduleID,
+			Note: "Every 15 minutes: build dev's head, push it to celler and publish it in manifest.json for hosts to pull.",
 			Spec: client.ScheduleSpec{Intervals: []client.ScheduleIntervalSpec{{Every: 15 * time.Minute}}},
 			Action: &client.ScheduleWorkflowAction{ID: DevScheduleID, Workflow: DevBuild,
 				TaskQueue: TaskQueue, WorkflowExecutionTimeout: 20 * time.Hour},
 		},
 	} {
 		s.Overlap = enumspb.SCHEDULE_OVERLAP_POLICY_SKIP
-		s.Note = "created by flake-bot"
 		if _, err := c.Create(ctx, s); err != nil && !errors.Is(err, temporal.ErrScheduleAlreadyRunning) {
 			return fmt.Errorf("schedule %s: %w", s.ID, err)
+		}
+	}
+	return nil
+}
+
+// deleteRenamedSchedules deletes the Schedules under their old names
+// (flake-bot-updaters, flake-bot-update, flake-bot-dev), which would otherwise
+// keep starting the old workflow types beside the renamed ones.
+func deleteRenamedSchedules(ctx context.Context, c client.ScheduleClient) error {
+	for _, id := range []string{"flake-bot-updaters", "flake-bot-update", "flake-bot-dev"} {
+		err := c.GetHandle(ctx, id).Delete(ctx)
+		var nf *serviceerror.NotFound
+		if err != nil && !errors.As(err, &nf) {
+			return fmt.Errorf("delete schedule %s: %w", id, err)
 		}
 	}
 	return nil

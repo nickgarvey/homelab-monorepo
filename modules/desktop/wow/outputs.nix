@@ -1,4 +1,4 @@
-# wow outputs: the update-wow-addons app, which flake-bot's UpdaterRun runs on dev daily to re-pin outdated addons in ./addons.json. Imported by the root flake.nix.
+# wow outputs: the update-wow-addons app, which flake-bot's WowAddonUpdate runs on dev daily to re-pin outdated addons in ./addons.json. Imported by the root flake.nix.
 { self, nixpkgs, ... }:
 let
   system = "x86_64-linux";

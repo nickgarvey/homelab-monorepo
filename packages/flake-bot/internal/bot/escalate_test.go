@@ -39,7 +39,7 @@ func (f *fakeIssues) Close(_ context.Context, n int, _ string) error {
 	return nil
 }
 
-func TestUpdateRunEscalates(t *testing.T) {
+func TestFlakeLockUpdateEscalates(t *testing.T) {
 	env := newEnv(t)
 	esc := Escalation{Key: "openscad-unstable-tests", Title: "openscad-unstable fails its tests", Rule: "disabling tests"}
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "head", Inputs: []string{"nixpkgs"}}, nil)
@@ -52,7 +52,7 @@ func TestUpdateRunEscalates(t *testing.T) {
 	env.OnActivity(a.Escalate, mock.Anything, mock.MatchedBy(func(r EscalateRequest) bool {
 		return len(r.Escalations) == 1 && len(r.Allowed) == 1 && r.Allowed[0].Subject == "talos: rename foo"
 	})).Return([]IssueRef{{Key: esc.Key, Number: 12, Created: true}}, nil)
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	require.NoError(t, env.GetWorkflowError(), "an escalation is not a failure of the bot")
 	var res UpdateResult
 	require.NoError(t, env.GetWorkflowResult(&res))
@@ -70,7 +70,7 @@ func TestLandClosesEscalations(t *testing.T) {
 	env.OnActivity(a.MakeReview, mock.Anything, mock.Anything).Return(Review{}, nil)
 	env.OnActivity(a.Land, mock.Anything, mock.Anything).Return(LandResult{Landed: true}, nil)
 	env.OnActivity(a.CloseEscalations, mock.Anything, mock.Anything).Return(2, nil)
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	require.NoError(t, env.GetWorkflowError())
 	var res UpdateResult
 	require.NoError(t, env.GetWorkflowResult(&res))

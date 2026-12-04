@@ -10,9 +10,9 @@ systems for hosts to switch to without building (ait nix-b77Zn). It runs on wabb
 
 | Workflow | Schedule | What it does |
 |---|---|---|
-| `UpdateRun` | `flake-bot-update`, daily 10:00 UTC | Rebuilds `flake-update` (a local branch) as `origin/dev` + one fresh `nix flake update` commit + the patches it carried, builds every target and pushes what built to celler. If every target built: a lock update alone fast-forwards `dev` on GitHub; with anything else on top, it opens or updates a pull request (see "Pull requests"). A failed run pushes nothing to GitHub |
-| `DevBuild` | `flake-bot-dev`, every 15 minutes | Builds `origin/dev`'s head if `manifest.json` does not cover it yet, pushes what built to celler and merges it into `manifest.json` |
-| `UpdaterRun` | `flake-bot-updaters`, daily 09:00 UTC | Runs every updater app (see "Updaters") on `origin/dev`, one commit each for what they changed, builds every target (anything the commits did not change is already built) and pushes what built to celler, and fast-forwards `dev`. A build failure pushes nothing. An updater that says something is stuck (exit 1) still lands its changes; the run then fails with `UpdaterStuck` |
+| `FlakeLockUpdate` | `flake-lock-update`, daily 10:00 UTC | Rebuilds `flake-update` (a local branch) as `origin/dev` + one fresh `nix flake update` commit + the patches it carried, builds every target and pushes what built to celler. If every target built: a lock update alone fast-forwards `dev` on GitHub; with anything else on top, it opens or updates a pull request (see "Pull requests"). A failed run pushes nothing to GitHub |
+| `DevBuild` | `dev-build`, every 15 minutes | Builds `origin/dev`'s head if `manifest.json` does not cover it yet, pushes what built to celler and merges it into `manifest.json` |
+| `WowAddonUpdate` | `wow-addon-update`, daily 09:00 UTC | Runs every updater app (see "Updaters") on `origin/dev`, one commit each for what they changed, builds every target (anything the commits did not change is already built) and pushes what built to celler, and fast-forwards `dev`. A build failure pushes nothing. An updater that says something is stuck (exit 1) still lands its changes; the run then fails with `UpdaterStuck` |
 
 Targets are every `nixosConfiguration` (its toplevel) and every `checks.x86_64-linux`
 entry. Each is evaluated on its own; all that evaluate are built in one
@@ -38,7 +38,7 @@ lock on top of it (and drops any carried patch the fix makes empty).
 
 ## The fixer
 
-When the update does not build, or a carried patch no longer applies, `UpdateRun`
+When the update does not build, or a carried patch no longer applies, `FlakeLockUpdate`
 has the fixer try, up to three times, each attempt followed by a full build:
 
 1. The worker checks out the current head in `work/fix` and writes the job to
@@ -127,7 +127,7 @@ It opens pull requests with the App's Pull requests permission.
 
 An updater is a flake app named `update-<something>` (`apps.x86_64-linux`) that keeps
 pins in the repo current itself; the bot knows nothing about what it updates.
-`UpdaterRun` finds them on `dev` and runs each with `nix run .#update-<something>` in
+`WowAddonUpdate` finds them on `dev` and runs each with `nix run .#update-<something>` in
 its worktree, with `GITHUB_TOKEN` set to the App's token for GitHub's API. The
 contract:
 
@@ -142,7 +142,9 @@ contract:
 
 To add one, define the app in the flake; the next run picks it up. Today:
 `update-wow-addons` (modules/desktop/wow/outputs.nix), which re-pins the WoW Forever
-addons in `modules/desktop/wow/addons.json`.
+addons in `modules/desktop/wow/addons.json`. It is the only one, so the workflow and its
+schedule are named for it (`WowAddonUpdate`, `wow-addon-update`); adding an updater for
+something else means renaming both.
 
 ## Manifest
 
@@ -176,10 +178,10 @@ A host that failed to build keeps its previous entry.
 ## Running a workflow now
 
 ```sh
-temporal schedule trigger --schedule-id flake-bot-update --namespace flake-bot ...
+temporal schedule trigger --schedule-id flake-lock-update --namespace flake-bot ...
 ```
 
-(`flake-bot-updaters` for `UpdaterRun`, `flake-bot-dev` for `DevBuild`)
+(`wow-addon-update` for `WowAddonUpdate`, `dev-build` for `DevBuild`)
 
 with the connection flags of an identity that may write to the namespace, or from the
 Temporal UI.
@@ -203,10 +205,10 @@ while they last. They are about the bot failing to run, not about what it found:
 | Alert | When |
 |---|---|
 | `FlakeBotRunErrored` | the newest run of any workflow failed for a reason of the bot's own (a step that kept failing, a timeout); not `BuildFailed`, `PatchConflict`, `FixFailed`, `UpdaterStuck`, `FixerBudget`, `FixerUnavailable`, or a run someone stopped |
-| `FlakeBotUpdaterStuck` | the newest `UpdaterRun` failed with `UpdaterStuck`: an updater says something has been stuck long enough to need a person |
+| `FlakeBotUpdaterStuck` | the newest `WowAddonUpdate` failed with `UpdaterStuck`: an updater says something has been stuck long enough to need a person |
 | `FlakeBotFixerBudget` | litellm refused the fixer for its budget |
 | `FlakeBotFixerUnavailable` | a fixer model call failed to authenticate: the flake-fixer key or litellm's provider key was rejected |
-| `FlakeBotUpdateStale` | no successful `UpdateRun` for 3 days; this is also how an update that does not build even after the fixer shows |
+| `FlakeBotUpdateStale` | no successful `FlakeLockUpdate` for 3 days; this is also how an update that does not build even after the fixer shows |
 | `FlakeBotDevBuildStale` | no successful `DevBuild` for 12 hours |
 | `FlakeBotMetricsMissing` | no metrics from the worker for an hour |
 

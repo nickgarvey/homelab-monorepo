@@ -17,7 +17,7 @@ import (
 
 // Updaters are flake apps named update-<something>: programs that keep pins
 // in the repo current themselves, such as modules/desktop/wow/addons.json.
-// UpdaterRun runs every one on dev daily and lands what they changed. The bot
+// WowAddonUpdate runs every one on dev daily and lands what they changed. The bot
 // knows nothing about what they update; an updater's contract is:
 //
 //   - it runs with the repo's top as its working directory and edits files;
@@ -29,16 +29,16 @@ import (
 //     been going on long enough is exit 0.
 const UpdaterPrefix = "update-"
 
-// UpdaterScheduleID is UpdaterRun's Schedule, daily at 09:00 UTC.
-const UpdaterScheduleID = "flake-bot-updaters"
+// WowAddonScheduleID is WowAddonUpdate's Schedule, daily at 09:00 UTC.
+const WowAddonScheduleID = "wow-addon-update"
 
 // UpdaterWorktree is where the updaters run and their commits are built.
 const UpdaterWorktree = "updaters"
 
-// UpdaterTrailer marks the commits UpdaterRun makes for an updater.
+// UpdaterTrailer marks the commits WowAddonUpdate makes for an updater.
 const UpdaterTrailer = "Flake-Bot: updater"
 
-// Error types of failed UpdaterRuns.
+// Error types of failed WowAddonUpdate runs.
 const (
 	ErrTypeStuck    = "UpdaterStuck"
 	ErrTypeDevMoved = "DevMoved"
@@ -223,8 +223,8 @@ func UpdaterCommitMessage(app, output string) string {
 	return subject + "\n\nHuman Text:\nNone\n\nLLM Text:\n" + strings.TrimSpace(body) + "\n\n" + UpdaterTrailer + "\n"
 }
 
-// UpdaterRunResult is what an UpdaterRun did, shown in the Temporal UI.
-type UpdaterRunResult struct {
+// WowAddonUpdateResult is what an WowAddonUpdate did, shown in the Temporal UI.
+type WowAddonUpdateResult struct {
 	Prepare  UpdatersPrep
 	Updaters []UpdaterResult `json:",omitempty"`
 	// Build is of every target at the updaters' last commit.
@@ -236,14 +236,14 @@ type UpdaterRunResult struct {
 // new dev.
 const updaterAttempts = 2
 
-// UpdaterRun runs every updater on origin/dev, each committing what it
+// WowAddonUpdate runs every updater on origin/dev, each committing what it
 // changed, builds every target (what the commits did not change is already
 // built, so only theirs cost anything), pushes them to celler and
 // fast-forwards dev. A build failure lands nothing. An updater that says
 // something is stuck (exit 1) still lands what it did change; the run then
 // fails with UpdaterStuck, so it shows.
-func UpdaterRun(ctx workflow.Context) (UpdaterRunResult, error) {
-	var res UpdaterRunResult
+func WowAddonUpdate(ctx workflow.Context) (WowAddonUpdateResult, error) {
+	var res WowAddonUpdateResult
 	var err error
 	for attempt := 1; attempt <= updaterAttempts; attempt++ {
 		res, err = updaterAttempt(ctx)
@@ -270,12 +270,12 @@ func UpdaterRun(ctx workflow.Context) (UpdaterRunResult, error) {
 	return res, nil
 }
 
-func updaterAttempt(ctx workflow.Context) (UpdaterRunResult, error) {
+func updaterAttempt(ctx workflow.Context) (WowAddonUpdateResult, error) {
 	step := workflow.WithActivityOptions(ctx, stepOptions)
 	long := workflow.WithActivityOptions(ctx, buildOptions)
 	upd := workflow.WithActivityOptions(ctx, updaterOptions)
 	var a *Activities
-	var res UpdaterRunResult
+	var res WowAddonUpdateResult
 
 	if err := workflow.ExecuteActivity(step, a.PrepareUpdaters).Get(ctx, &res.Prepare); err != nil {
 		return res, err

@@ -1,4 +1,4 @@
-# The flake-bot Go module (cmd/flake-bot): the UpdateRun and DevBuild
+# The flake-bot Go module (cmd/flake-bot): the FlakeLockUpdate and DevBuild
 # Temporal workflows and their activities (ait nix-b77Zn). buildGoModule runs
 # `go test ./...`, so the tests gate the build; one of them drives real git
 # against a local repo. Built by ./outputs.nix.

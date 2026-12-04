@@ -70,7 +70,7 @@ it is a GitHub release pinned with
 
 ## Updates arrive by themselves
 
-flake-bot's `UpdaterRun` (Temporal, wabbajack, daily 09:00 UTC) runs the
+flake-bot's `WowAddonUpdate` (Temporal, wabbajack, daily 09:00 UTC) runs the
 `update-wow-addons` app (`modules/desktop/wow/outputs.nix`, i.e. `wow-addon-pin
 update`) on `dev`, builds every host with the new pins and fast-forwards `dev` with a
 "wow: update …" commit. The next talos deploy installs them. An addon that
@@ -80,7 +80,7 @@ where it is while the others land; the lock records `failingSince` (shown by
 7 days straight: then the run fails with `UpdaterStuck` and the
 `FlakeBotUpdaterStuck` alert fires; its output in the Temporal UI says which
 and why. Run it now:
-`temporal schedule trigger --schedule-id flake-bot-updaters --namespace flake-bot`.
+`temporal schedule trigger --schedule-id wow-addon-update --namespace flake-bot`.
 
 ## Install, pin by hand, or remove
 

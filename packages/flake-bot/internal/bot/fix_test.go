@@ -21,7 +21,7 @@ func failedBuild(rev string) BuildResult {
 	}}
 }
 
-func TestUpdateRunFixerFixes(t *testing.T) {
+func TestFlakeLockUpdateFixerFixes(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "head", Inputs: []string{"nixpkgs"}}, nil)
 	env.OnActivity(a.Build, mock.Anything, BuildRequest{Worktree: UpdateWorktree, Rev: "head"}).Return(failedBuild("head"), nil)
@@ -35,7 +35,7 @@ func TestUpdateRunFixerFixes(t *testing.T) {
 	env.OnActivity(a.PublishPR, mock.Anything, mock.MatchedBy(func(r PRRequest) bool {
 		return r.Head == "fixed" && len(r.Fixes) == 1 && r.FirstBuild != nil && r.FirstBuild.Rev == "head"
 	})).Return(PRResult{Number: 7, Created: true}, nil)
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	require.NoError(t, env.GetWorkflowError())
 	var res UpdateResult
 	require.NoError(t, env.GetWorkflowResult(&res))
@@ -45,7 +45,7 @@ func TestUpdateRunFixerFixes(t *testing.T) {
 	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)
 }
 
-func TestUpdateRunFixerGivesUp(t *testing.T) {
+func TestFlakeLockUpdateFixerGivesUp(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "h0"}, nil)
 	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(
@@ -55,7 +55,7 @@ func TestUpdateRunFixerGivesUp(t *testing.T) {
 		func(_ context.Context, r FixRequest) (FixResult, error) {
 			return FixResult{Head: fmt.Sprintf("h%d", r.Attempt)}, nil
 		})
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	err := env.GetWorkflowError()
 	require.Equal(t, ErrTypeFixFailed, appErrType(t, err))
 	require.Contains(t, err.Error(), "after 3 attempts")
@@ -63,41 +63,41 @@ func TestUpdateRunFixerGivesUp(t *testing.T) {
 	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)
 }
 
-func TestUpdateRunFixerMakesNoCommit(t *testing.T) {
+func TestFlakeLockUpdateFixerMakesNoCommit(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "head"}, nil)
 	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(failedBuild("head"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(a.Fix, mock.Anything, mock.Anything).Return(FixResult{Head: "head", Output: "not confident"}, nil).Once()
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	err := env.GetWorkflowError()
 	require.Equal(t, ErrTypeFixFailed, appErrType(t, err))
 	require.Contains(t, err.Error(), "after 1 attempts")
 }
 
-func TestUpdateRunFixerBudget(t *testing.T) {
+func TestFlakeLockUpdateFixerBudget(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "head"}, nil)
 	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(failedBuild("head"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(a.Fix, mock.Anything, mock.Anything).Return(FixResult{},
 		temporal.NewNonRetryableApplicationError("budget spent", ErrTypeBudget, nil))
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	require.Equal(t, ErrTypeBudget, appErrType(t, env.GetWorkflowError()))
 }
 
-func TestUpdateRunFixerUnavailable(t *testing.T) {
+func TestFlakeLockUpdateFixerUnavailable(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "head"}, nil)
 	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(failedBuild("head"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(a.Fix, mock.Anything, mock.Anything).Return(FixResult{},
 		temporal.NewNonRetryableApplicationError("auth failed", ErrTypeFixerUnavailable, nil)).Once()
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	require.Equal(t, ErrTypeFixerUnavailable, appErrType(t, env.GetWorkflowError()))
 }
 
-func TestUpdateRunFixerRedoesConflict(t *testing.T) {
+func TestFlakeLockUpdateFixerRedoesConflict(t *testing.T) {
 	env := newEnv(t)
 	unapplied := []Commit{{"abc", "fix a"}}
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "partial",
@@ -110,7 +110,7 @@ func TestUpdateRunFixerRedoesConflict(t *testing.T) {
 	env.OnActivity(a.SetBranch, mock.Anything, "redone").Return(nil)
 	env.OnActivity(a.MakeReview, mock.Anything, mock.Anything).Return(Review{Commits: []Commit{{"redone", "redo fix a"}}}, nil)
 	env.OnActivity(a.PublishPR, mock.Anything, mock.Anything).Return(PRResult{Number: 8}, nil)
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	require.NoError(t, env.GetWorkflowError())
 }
 

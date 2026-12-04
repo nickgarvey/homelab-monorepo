@@ -5,7 +5,7 @@
 #   addons.json     the lock: one entry per zip (CurseForge, a GitHub release,
 #                   or a fixed URL), edited with `wow-addon-pin`
 #                   (./pin.nix, ./pin.bash; installed here)
-#   outputs.nix     the update-wow-addons app: flake-bot's UpdaterRun runs it
+#   outputs.nix     the update-wow-addons app: flake-bot's WowAddonUpdate runs it
 #                   on dev daily and lands the re-pinned addons.json there
 #   addon-data.nix  the hourly timer that writes the collector-price data addon
 #

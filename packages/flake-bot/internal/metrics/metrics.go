@@ -20,7 +20,7 @@ import (
 )
 
 // Workflows are the workflow types exported, by their Temporal type names.
-var Workflows = []string{"UpdateRun", "DevBuild", "UpdaterRun"}
+var Workflows = []string{"FlakeLockUpdate", "DevBuild", "WowAddonUpdate"}
 
 // Run is one closed run as the metrics see it.
 type Run struct {
@@ -168,7 +168,7 @@ func Failure(err error, workflow, fallback string) (reason string, failedTargets
 	if ae.HasDetails() {
 		var build *bot.BuildResult
 		switch workflow {
-		case "UpdateRun":
+		case "FlakeLockUpdate":
 			var res bot.UpdateResult
 			if ae.Details(&res) == nil {
 				build = res.Build

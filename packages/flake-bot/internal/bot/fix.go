@@ -19,7 +19,7 @@ import (
 // FixWorktree is where the fixer works.
 const FixWorktree = "fix"
 
-// MaxFixAttempts is how many times UpdateRun has the fixer try before it
+// MaxFixAttempts is how many times FlakeLockUpdate has the fixer try before it
 // gives up and the run fails.
 const MaxFixAttempts = 3
 

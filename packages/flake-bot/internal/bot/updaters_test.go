@@ -12,16 +12,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUpdaterRunNoUpdaters(t *testing.T) {
+func TestWowAddonUpdateNoUpdaters(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdaters, mock.Anything).Return(UpdatersPrep{Base: "base"}, nil)
-	env.ExecuteWorkflow(UpdaterRun)
+	env.ExecuteWorkflow(WowAddonUpdate)
 	require.NoError(t, env.GetWorkflowError())
 	env.AssertNotCalled(t, "Build", mock.Anything, mock.Anything)
 	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)
 }
 
-func TestUpdaterRunLands(t *testing.T) {
+func TestWowAddonUpdateLands(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdaters, mock.Anything).Return(UpdatersPrep{Base: "base", Apps: []string{"update-a", "update-b"}}, nil)
 	env.OnActivity(a.RunUpdater, mock.Anything, UpdaterRequest{App: "update-a", Rev: "base"}).Return(UpdaterResult{App: "update-a", Commit: "c1"}, nil)
@@ -29,59 +29,59 @@ func TestUpdaterRunLands(t *testing.T) {
 	env.OnActivity(a.Build, mock.Anything, BuildRequest{Worktree: UpdaterWorktree, Rev: "c1"}).Return(okBuild("c1"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, []string{"/nix/store/t"}).Return(nil)
 	env.OnActivity(a.Land, mock.Anything, LandRequest{Base: "base", Head: "c1"}).Return(LandResult{Landed: true}, nil)
-	env.ExecuteWorkflow(UpdaterRun)
+	env.ExecuteWorkflow(WowAddonUpdate)
 	require.NoError(t, env.GetWorkflowError())
-	var res UpdaterRunResult
+	var res WowAddonUpdateResult
 	require.NoError(t, env.GetWorkflowResult(&res))
 	require.True(t, res.Land.Landed)
 	require.Len(t, res.Updaters, 2)
 }
 
-func TestUpdaterRunNothingChangedLandsNothing(t *testing.T) {
+func TestWowAddonUpdateNothingChangedLandsNothing(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdaters, mock.Anything).Return(UpdatersPrep{Base: "base", Apps: []string{"update-a"}}, nil)
 	env.OnActivity(a.RunUpdater, mock.Anything, mock.Anything).Return(UpdaterResult{App: "update-a"}, nil)
-	env.ExecuteWorkflow(UpdaterRun)
+	env.ExecuteWorkflow(WowAddonUpdate)
 	require.NoError(t, env.GetWorkflowError())
 	env.AssertNotCalled(t, "Build", mock.Anything, mock.Anything)
 	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)
 }
 
-func TestUpdaterRunBuildFailureLandsNothing(t *testing.T) {
+func TestWowAddonUpdateBuildFailureLandsNothing(t *testing.T) {
 	env := newEnv(t)
 	b := BuildResult{Rev: "c1", Targets: []TargetResult{{Kind: KindHost, Name: "talos", Error: "build failed"}}}
 	env.OnActivity(a.PrepareUpdaters, mock.Anything).Return(UpdatersPrep{Base: "base", Apps: []string{"update-a"}}, nil)
 	env.OnActivity(a.RunUpdater, mock.Anything, mock.Anything).Return(UpdaterResult{App: "update-a", Commit: "c1"}, nil)
 	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(b, nil)
 	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
-	env.ExecuteWorkflow(UpdaterRun)
+	env.ExecuteWorkflow(WowAddonUpdate)
 	err := env.GetWorkflowError()
 	require.Equal(t, ErrTypeBuildFailed, appErrType(t, err))
 	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)
 }
 
-func TestUpdaterRunStuckLandsThenFails(t *testing.T) {
+func TestWowAddonUpdateStuckLandsThenFails(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdaters, mock.Anything).Return(UpdatersPrep{Base: "base", Apps: []string{"update-a"}}, nil)
 	env.OnActivity(a.RunUpdater, mock.Anything, mock.Anything).Return(UpdaterResult{App: "update-a", Commit: "c1", Stuck: true}, nil)
 	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(okBuild("c1"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(a.Land, mock.Anything, LandRequest{Base: "base", Head: "c1"}).Return(LandResult{Landed: true}, nil)
-	env.ExecuteWorkflow(UpdaterRun)
+	env.ExecuteWorkflow(WowAddonUpdate)
 	err := env.GetWorkflowError()
 	require.Equal(t, ErrTypeStuck, appErrType(t, err))
 	require.Contains(t, err.Error(), "update-a")
 	env.AssertCalled(t, "Land", mock.Anything, LandRequest{Base: "base", Head: "c1"})
 }
 
-func TestUpdaterRunRetriesOnceWhenDevMoves(t *testing.T) {
+func TestWowAddonUpdateRetriesOnceWhenDevMoves(t *testing.T) {
 	env := newEnv(t)
 	env.OnActivity(a.PrepareUpdaters, mock.Anything).Return(UpdatersPrep{Base: "base", Apps: []string{"update-a"}}, nil)
 	env.OnActivity(a.RunUpdater, mock.Anything, mock.Anything).Return(UpdaterResult{App: "update-a", Commit: "c1"}, nil)
 	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(okBuild("c1"), nil)
 	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(a.Land, mock.Anything, mock.Anything).Return(LandResult{Reason: "dev moved to abc during the run"}, nil)
-	env.ExecuteWorkflow(UpdaterRun)
+	env.ExecuteWorkflow(WowAddonUpdate)
 	err := env.GetWorkflowError()
 	require.Equal(t, ErrTypeDevMoved, appErrType(t, err))
 	env.AssertNumberOfCalls(t, "Land", updaterAttempts)

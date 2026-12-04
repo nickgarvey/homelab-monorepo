@@ -43,7 +43,7 @@ func (f *fakePulls) Update(_ context.Context, number int, title, body string) (g
 	return f.prs[number-1], nil
 }
 
-func TestUpdateRunCarriedPatchesOpenPR(t *testing.T) {
+func TestFlakeLockUpdateCarriedPatchesOpenPR(t *testing.T) {
 	env := newEnv(t)
 	carried := []Commit{{"p1", "talos: drop foo"}}
 	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "head", Patches: carried, Inputs: []string{"nixpkgs"}}, nil)
@@ -53,7 +53,7 @@ func TestUpdateRunCarriedPatchesOpenPR(t *testing.T) {
 	env.OnActivity(a.PublishPR, mock.Anything, mock.MatchedBy(func(r PRRequest) bool {
 		return r.Head == "head" && r.FirstBuild == nil && len(r.Fixes) == 0 && r.Inputs[0] == "nixpkgs"
 	})).Return(PRResult{Number: 3}, nil)
-	env.ExecuteWorkflow(UpdateRun)
+	env.ExecuteWorkflow(FlakeLockUpdate)
 	require.NoError(t, env.GetWorkflowError())
 	env.AssertNotCalled(t, "Land", mock.Anything, mock.Anything)
 }

@@ -1,7 +1,7 @@
 # wow-addon-pin: edit modules/desktop/wow/addons.json, the lock of the WoW
 # Forever addons that home-manager installs on talos
 # (modules/desktop/wow/addons.nix). Run it anywhere in a checkout of
-# homelab-monorepo. flake-bot's UpdaterRun runs `update` on dev daily (through
+# homelab-monorepo. flake-bot's WowAddonUpdate runs `update` on dev daily (through
 # the flake app update-wow-addons); by hand, commit and deploy talos after.
 #
 #   list                               the pinned addons

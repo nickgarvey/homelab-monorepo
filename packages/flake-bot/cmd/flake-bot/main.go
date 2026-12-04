@@ -1,7 +1,7 @@
 // flake-bot keeps homelab-monorepo's dev branch current with
 // `nix flake update` and publishes each dev commit's host systems, built
 // here and pushed to celler, for hosts to switch to without building (ait
-// nix-b77Zn). It runs the UpdateRun and DevBuild workflows on task queue
+// nix-b77Zn). It runs the FlakeLockUpdate and DevBuild workflows on task queue
 // flake-bot in Temporal namespace flake-bot, keeps their Schedules, and
 // gets its identity (Temporal client certificate, RGW JWT) from the host's
 // SPIRE agent, which knows it by its systemd unit, flake-bot.service.
@@ -186,9 +186,9 @@ func run(c *config) error {
 		// two jobs' git steps share one clone.
 		MaxConcurrentActivityExecutionSize: 1,
 	})
-	w.RegisterWorkflow(bot.UpdateRun)
+	w.RegisterWorkflow(bot.FlakeLockUpdate)
 	w.RegisterWorkflow(bot.DevBuild)
-	w.RegisterWorkflow(bot.UpdaterRun)
+	w.RegisterWorkflow(bot.WowAddonUpdate)
 	w.RegisterActivity(acts)
 	return w.Run(worker.InterruptCh())
 }

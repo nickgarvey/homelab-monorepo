@@ -22,7 +22,7 @@ type Identity struct {
 }
 
 // Git works in one clone under the state directory, with a worktree per job
-// ("update" for UpdateRun, "dev" for DevBuild), so the two never share a
+// ("update" for FlakeLockUpdate, "dev" for DevBuild), so the two never share a
 // checkout.
 type Git struct {
 	Run       Runner

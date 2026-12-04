@@ -40,7 +40,7 @@ Tool: `nix run .#wow-addons -- <cmd>` (run from the repo; `packages/wow-addons/`
 
 Home-manager installs every addon, ours included, from the pins in
 `modules/desktop/wow/addons.json` (`wow-addon-pin`; see the `wow-addon`
-skill). Auctionator is CurseForge project 6124. flake-bot's `UpdaterRun`
+skill). Auctionator is CurseForge project 6124. flake-bot's `WowAddonUpdate`
 re-pins every addon on `dev` daily, Auctionator only when the compatibility
 check below passes against the AuctionatorNeutralHouse on `dev`; otherwise Auctionator
 stays where it is and its pin gets `failingSince` (`wow-addon-pin list`); the
@@ -107,7 +107,7 @@ on `dev` and a deploy of talos; a rollback is `git revert` of that commit, a
      (price and minutes old), and no separate Auction Age line.
 7. **Keep or roll back**. On "roll back": in a worktree, `git revert` the
    update's commit (flake-bot's "wow: update …" or yours) and
-   `wow-addon-pin hold <name> "<why>"` so the next `UpdaterRun` leaves it, commit,
+   `wow-addon-pin hold <name> "<why>"` so the next `WowAddonUpdate` leaves it, commit,
    ff-merge onto `dev` and deploy talos; then, with WoW closed,
    `restore <snapshot>` to put the saved variables back. `unhold <name>` once
    the user wants updates again.
