@@ -94,7 +94,7 @@ price goes ahead of you.
 | The forever-ah MCP (forever-ah.com) | 14-day hourly or daily lowest and median per house (`us-110`, `us-116`, …); `sold_per_day_estimate`; 14-day `market_value`; lowest price on every house | Its sales estimate probably counts cancellations as sales |
 | Game data: the WoW Forever MCP's game tools, plus DuckDB over `s3://wow-gamedata` | What items are for: recipes, quests, drops, vendors (see "Game data") | forever-db has no reagents; vendor prices are rare |
 | The user's Auctionator scans: `journalator auctionator`, on talos | Per item, the minimum price and units available at the user's last in-game scan, and the low and high minimum for each day of the last few weeks | Only the house the user scanned, which the file does not record; saved only after /reload or logout |
-| Item data from the game client: our addon's `ItemData.lua` (`AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA`), on talos; `nix run .#wow-addons -- item-data status`, and `item-data export DIR` for Parquet | Per item, the vendor sell price (what deposits are a share of), item level, required level, quality, class and slot; per gear item and random suffix, the suffixed name, `GetItemStats` and the tooltip lines | Gathered once per game build: the user types `/nh itemscan` at the Stormwind auctioneer (a full scan, `C_AuctionHouse.ReplicateItems`, which works only with the auction house open and once per 15 minutes), and gaps are filled with `nix run .#wow-addons -- item-requests FILE.tsv` (item id, bonus id). Login shows a pop-up on a new build, and a chat line counts listed items still without data. Saved only after /reload or logout |
+| Item data from the game client: our addon's `ItemData.lua` (`AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA`), on talos; `nix run .#wow-addons -- item-data status`, and `item-data export DIR` for Parquet | Per item, the vendor sell price (what deposits are a share of), item level, required level, quality, class and slot; per gear item and random suffix, the suffixed name, `GetItemStats` and the tooltip lines | Gathered once per game build, whenever a full scan runs (`C_AuctionHouse.ReplicateItems`, which works only with the auction house open and once per 15 minutes): the user runs Auctionator's Full Scan at an auctioneer, then `/reload`. `item-data status` says "full scan: read on this build" or "not read on this build yet", and a chat line at login and after each full scan counts listed items still without data. Saved only after /reload or logout |
 
 Use ours for everything: what is listed now, listing-level behaviour,
 whether a price gap is normal or a spike (the hourly floor over the days we
@@ -411,9 +411,9 @@ Gear buyers on our houses look like players using the CheapUpgrades addon:
 upgrades for their spec and level, ranked by gain per gold.
 `packages/wow-ah/gear-model/` re-implements that scoring for the popular
 levelling specs, gives every listed gear item and suffix demand features,
-and backtests them. Its README has the data, how a gear sale is counted,
-the suffix premiums, what the backtest found and how to re-run it after a
-patch.
+and fits a sell model per house on them. Its README has the data, how a
+gear sale is counted, the suffix premiums, what the research found and how
+to re-run it after a patch.
 
 So gear flips are a small, selective trade. Take items with their own
 history of sales on the destination, list just under the cheapest, and

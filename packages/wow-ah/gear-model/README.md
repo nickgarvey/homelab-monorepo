@@ -2,9 +2,11 @@
 
 Simulates how levelling players pick auction-house gear with the CheapUpgrades
 addon, turns that into demand features for every gear item+suffix listed on
-houses 110 (Alliance) and 116 (Blackwater, neutral), backtests the features
-against sales and price moves, and lists gear flips (buy on 110, sell on 116 or
-relist on 110). Tracked in ait epic nix-iBNDf.
+houses 110 (Alliance) and 116 (Blackwater, neutral), fits one logistic sell
+model per house on them, and lists gear flips (buy on 110, sell on 116 or
+relist on 110) for `wow-trade plan`'s gear screen. Tracked in ait epic
+nix-iBNDf. The research version, with the backtests and studies behind
+"What the research found", is the local git tag `gear-model-research-2026-12`.
 
 | File | What |
 |---|---|
@@ -12,7 +14,7 @@ relist on 110). Tracked in ait epic nix-iBNDf.
 | `tools/gearquest_dump.lua` | Dumps GearQuest Forever's item-stat and random-suffix-roll tables as JSONL. |
 | `inputs.sql` | Builds `gear_items.parquet`, `gear_sources.parquet`, `gq_item_rolls.parquet` from the collector's items, forever-db and the GearQuest dump. |
 | `auctions.sql` | Per-auction outcomes (strict sale, sale within 8h) and per-snapshot cheapest prices on 110 and 116; run by the script. |
-| `gear_model.py` | Scoring, demand features, backtest, candidates. |
+| `gear_model.py` | Scoring, demand features, the sell model, candidates. |
 | `itemdata/wowhead-missing.jsonl` | Wowhead tooltips of the listed items the game client never loaded (see "Item data"). |
 | `suffix/whitems.py` | Parses cached Wowhead tooltips into that file's records. |
 
@@ -46,12 +48,12 @@ the data (step 1).
        WOWAH_ROOT=~/wow-ah WOWGD_ROOT=~/wow-gamedata nix shell .#gear-model -c gear-model-inputs $G
 
 4. The game client's item data, `$G/itemdata/` (see "Item data" below), once per
-   patch after a `/nh itemscan` and `/reload` in game:
+   patch after Auctionator's Full Scan at an auctioneer and a `/reload` in game:
 
        nix run .#wow-addons -- item-data export $G/itemdata
 
    Without it the script falls back to Battle.net sell prices and the suffix
-   rule, as before.
+   rule.
 
 5. Random-suffix stats, `$G/suffix_stats.parquet` (see "Random suffixes"
    below). Without it, a suffixed listing is scored with GearQuest's
@@ -65,18 +67,14 @@ the data (step 1).
        nix run .#gear-model -- --gear-dir $G --out $OUT \
          --since '2026-11-29 00:00:00+00' --split '2026-12-01 16:00:00+00'
 
-   `--split` is the train/test boundary (train before it); put it about 60% into
-   the window you synced. `--help` lists the other knobs (owned-gear window and
-   quantile, drop-chance cut-off for free gear, level window, budget, margin).
+   The sell model trains on listings first seen before `--split`; put it about
+   60% into the window you synced. `--help` lists the other knobs (owned-gear
+   window and quantile, drop-chance cut-off for free gear, level window,
+   margin).
 
 ## What it writes to `$OUT`
 
-- `candidates.md`: the picked flips; `candidates_all.csv`: every candidate that passed the break-even margin.
-- `backtest.json`: all backtest numbers (per-listing AUC and top-decile sale rates, single-feature
-  rank correlations, calibration, prior sensitivity, item-level Poisson, 24h price moves, model coefficients).
-- `variants.parquet`: per item+bonus: stats source, `d_any_<prior>`, `n_classes`, `gain_pct`, `top_spec`.
-- `owned_baseline.parquet`: the assumed owned score per spec, level and slot.
-- `listing_features.parquet`: one row per new auction with its features and outcomes.
+- `candidates_all.csv`: every candidate that passed the break-even margin (what `wow-trade` reads).
 - `work.duckdb`: the intermediate tables (`auctions`, `snap_var`, `U` upgrade rows, `dtop`, `cell_best`).
 
 ## Model in short
@@ -95,9 +93,11 @@ the data (step 1).
 - An item+suffix is an upgrade for (spec, L), L from its required level to +10, when gain > 0 and gain >= 2 %
   of the owned score (or the slot is empty).
 - Population weight = class share × spec share(level) × level prior (`CLASS_SHARE`, `spec_share`,
-  `level_prior` at the top of `gear_model.py`; edit them after a patch or a new census).
-  Priors tested: `default` (median level 22 among level 10+, 5 % at 60, exponential fall-off),
-  `flat`, `steep`, `shallow`, `at60_15`.
+  `level_prior` at the top of `gear_model.py`; edit them after a patch or a new census). The level
+  prior has a median of level 22 among level 10+, 5 % at 60, and an exponential fall-off.
+- Sell model, per house: logistic regression for a strict sale within 8h of listing, on price,
+  levels, quality, slot, listing counts, the price against the cheapest copy (`price_rel`) and the
+  demand features below.
 - `d_any` = population share for which the item is an upgrade; `d_top` = share for which it is the
   headline pick (best gain per gold, CheapUpgrades' ranking, price <= 50g) among what is listed on that house
   at that snapshot. A listing only gets its item's `d_top` if it is the cheapest of that item+suffix.
@@ -125,9 +125,10 @@ all suffixes instead (`hist_source` "item (n suffixes, xS)"):
   gives r 0.48 (R² 0.23) on 110 and r 0.32 with slope 0.5 on 116, so 116
   uses half of it (`SUFFIX_PREMIUM_116`).
 
-## What the backtest found
+## What the research found
 
-Measured on 2026-12-02 over 2026-11-29 to 12-03 (the numbers are in
+Measured on 2026-12-02 over 2026-11-29 to 12-03 with the research version
+(tag `gear-model-research-2026-12`, which also writes the full numbers to
 `backtest.json`):
 
 - **Data:** Battle.net has records for about a third of the gear ids that
@@ -158,8 +159,8 @@ Measured on 2026-12-02 over 2026-11-29 to 12-03 (the numbers are in
 ## Item data
 
 `wow-addons item-data export DIR` writes what our AuctionatorNeutralHouse
-addon recorded from the game client (`/nh itemscan` at an auctioneer, once per
-patch; nix-iBNDf.4) as `items.parquet` (vendor sell price, item level,
+addon recorded from the game client (during any full scan at an auctioneer,
+such as Auctionator's Full Scan, once per patch; nix-iBNDf.4) as `items.parquet` (vendor sell price, item level,
 required level, quality, class, bind) and `variants.parquet` (one row per
 item+bonus with the client's own stats, `ITEM_MOD_*_SHORT` keys, ratings as
 ratings, and tooltip lines). The script reads it from `<gear-dir>/itemdata`
@@ -259,5 +260,5 @@ gearquest or scaled_rule).
 
 ## After a game patch
 
-Re-sync the data (`wow-trade sync`), run `/nh itemscan` in game, re-run steps 2-6 (with the suffix rebuild in step 5), and check `spec_share`/`CLASS_SHARE` against current census numbers.
+Re-sync the data (`wow-trade sync`), run Auctionator's Full Scan at an auctioneer and `/reload` in game (`wow-addons item-data status` then says "full scan: read on this build"), re-run steps 2-6 (with the suffix rebuild in step 5), and check `spec_share`/`CLASS_SHARE` against current census numbers.
 If the addon adds stat keys, `map_stats` in `gear_model.py` needs the new Battle.net/GearQuest names.
