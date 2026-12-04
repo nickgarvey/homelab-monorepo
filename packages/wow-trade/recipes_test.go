@@ -29,8 +29,8 @@ func TestEvalRecipe(t *testing.T) {
 		pick.ListPrice != 50000 || pick.NetUnit != 17500 || pick.DepositUnit != 1000 {
 		t.Errorf("pick: %+v", pick)
 	}
-	// The most to pay: net 50s (4g25s − 50s = 3g75s) and deposit ≤ net/3 (4g25s − 30s).
-	if pick.BuyLimit != 37500 {
+	// The most to pay: net 35s (4g25s − 35s = 3g90s) and deposit ≤ net/3 (4g25s − 30s).
+	if pick.BuyLimit != 39000 {
 		t.Errorf("buy limit %d", pick.BuyLimit)
 	}
 	if pick.Evidence.SrcAvail != 2 || pick.Evidence.Ahead != 0 || d.Sales != 10 {
@@ -52,7 +52,7 @@ func TestEvalRecipe(t *testing.T) {
 		{"one day", func(r *RecipeRow) { r.Days = 1 }, nil, 0, "1 day only"},
 		{"none on 110", func(r *RecipeRow) { r.SrcPrices = nil }, nil, 0, "none on 110"},
 		{"over 10g", func(r *RecipeRow) { r.SrcPrices = []int64{120000} }, nil, 0, "over 10g"},
-		{"net", func(r *RecipeRow) { r.SrcPrices = []int64{40000} }, nil, 0, "under 50s"},
+		{"net", func(r *RecipeRow) { r.SrcPrices = []int64{40000} }, nil, 0, "under 35s"},
 		{"deposit", func(r *RecipeRow) { s := int64(7000); r.VendorSell = &s }, nil, 0, "over a third"},
 		{"no vendor price", func(r *RecipeRow) { r.VendorSell = nil }, nil, 0, "deposit is unknown"},
 		{"reposts", func(r *RecipeRow) { r.RepostLike = 3 }, nil, 0, "look like reposts"},

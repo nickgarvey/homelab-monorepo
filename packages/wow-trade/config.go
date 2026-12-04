@@ -151,10 +151,10 @@ const (
 )
 
 // The user's click-worth rule (2026-12-04): every line of a plan must flow
-// at least 50s if it all sells. An item that doesn't stack (gear, recipes)
+// at least 35s if it all sells. An item that doesn't stack (gear, recipes)
 // must net that per unit; a stacking one (a carry) over its whole stack.
 // Vars so `plan --min-net` can set both, to measure what the rule costs.
 var (
-	MinNetSale int64 = 5000 // per sale of a non-stacking item
-	MinLineNet int64 = 5000 // per line of a stacking item, all units sold
+	MinNetSale int64 = 3500 // per sale of a non-stacking item
+	MinLineNet int64 = 3500 // per line of a stacking item, all units sold
 )

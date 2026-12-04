@@ -591,13 +591,14 @@ check that the predicted sell-through beats the 8h deposit's break-even.
 rules; `--reuse` re-checks its last output after a new scan. The rules so
 far, and why:
 
-- **At least 50s net per sale.** The user's minimum (2026-12-03): smaller
-  gear flips are not worth the trips and the attention.
+- **At least 35s net per sale.** The user's minimum: 50s from 2026-12-03
+  (smaller gear flips are not worth the trips and the attention), lowered
+  to 35s on 2026-12-04 with the click-worth rule below.
 - **Expected profit at least 10% of the gold at stake per listing**
   (expected ÷ (buy + deposit)). On 2026-12-04 the plan offered one gear
   pick, Stonerender Gauntlets: 27g90s to buy, a 36% sell chance, 60s
   expected per 8h listing (2%), and 42% of the bankroll on one auction.
-  It cleared 50s net and break-even, so only this rule drops it.
+  It cleared the minimum net and break-even, so only this rule drops it.
 - **Check the buy price against a fresh scan.** On 2026-12-03, about an
   hour after the model ran, 4 of its 7 picks had moved. Horizon Choker's
   1g55s copy had sold, leaving 4g38s (7g38s at the user's scan). Three
@@ -630,6 +631,7 @@ The deposit column is what the game charged for the 8h listing on 116.
 | 2026-12-04 ~01:30 (planned) | Ogre Magi's Mantle | 110→116 | ≤1g45s | 5g25s | 59s45c | 18% (own history 30%) | 16% | 3g01s | pending |
 | 2026-12-04 ~01:30 (planned) | Feet of the Lynx | 110→116 | ≤5g00s | 7g94s | 10s75c | 17% (own history 21%) | 6% | 1g75s | pending |
 | 2026-12-04 ~01:30 (planned) | Magefist Gloves | 110→116 | ≤1g20s | 3g00s | 3s55c | 22% (own history 22%) | 3% | 1g35s | pending |
+| 2026-12-04 17:40 | Selenium Chain of the Boar | 110→116 | 99s | 3g29s (plan said 2g79s08c, the 25th percentile; the user took about the median, 3g27s) | 52s82c | 41% at 2g79s (model; sales pooled over 8 suffixes, none listed on 116) | 23% at 3g29s | 1g81s | pending |
 
 What the first listings taught (2026-12-03):
 
@@ -694,7 +696,8 @@ A rule that worked, backtested with a split at 2026-12-01 20:00 UTC:
   on 2+ days;
 - buy the cheapest copy on 110 (at most 10g); list on 116 at the median of
   those sales;
-- require net (list × 0.85 − buy) ≥ 50s, and the 8h deposit ≤ a third of it.
+- require net (list × 0.85 − buy) ≥ 50s (35s since 2026-12-04), and the 8h
+  deposit ≤ a third of it.
 
 15 items qualified. 9 sold within 24h and 11 within 48h, at or above 95% of
 the list price: 13.7g net on 23.7g invested, less 3.5g of deposits lost on
@@ -754,8 +757,8 @@ in `packages/wow-trade/portfolio.go`.
 | Method | Command | Rule | Status |
 |---|---|---|---|
 | carry | `wow-trade carry` | Commodities bought on one house and sold on the other, both directions: the [Arbitrage method](#arbitrage-method) | enabled; experimental until it graduates |
-| gear | `wow-trade gear` | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110; net at least 50s; expected profit at least 10% of buy plus deposit; enough real sales of the exact key (3 for 116, 5 for a 110 resale); the buy price checked per suffix against the latest Auctionator scan: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental; every trade logged in the [experiment log](#experiment-log) |
-| recipes | `wow-trade recipes` | Recipes, pets and bags: one copy bought on 110 (at most 10g), listed on 116 at the median of its cheapest-copy sales; 8+ sale hours on 2+ days, net at least 50s, deposit at most a third of net: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
+| gear | `wow-trade gear` | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110; net at least 35s; expected profit at least 10% of buy plus deposit; enough real sales of the exact key (3 for 116, 5 for a 110 resale); the buy price checked per suffix against the latest Auctionator scan: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental; every trade logged in the [experiment log](#experiment-log) |
+| recipes | `wow-trade recipes` | Recipes, pets and bags: one copy bought on 110 (at most 10g), listed on 116 at the median of its cheapest-copy sales; 8+ sale hours on 2+ days, net at least 35s, deposit at most a third of net: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
 | crafts | none yet | [Crafting margins](#crafting-margins) | registered without a screen; needs the characters' professions |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
 
@@ -794,13 +797,14 @@ describe its rule here. It starts in the experiment slice.
   unlisted in bags, bank or mail (the user's rule; held stock counts so a
   plan run after a buy doesn't buy the same units again).
 - **Click-worth (the user's rule, 2026-12-04):** every line must flow at
-  least 50s if it all sells: per unit for items that don't stack (gear,
-  recipes), per stack for carries. A cut-down line under 50s is skipped.
-  The user keeps it while it costs under 30% of the expected return. On
-  2026-12-04 (Alliance-only plan, 8h) it dropped 11 lines, 1g15s of
-  4g88s expected (23.5%): recipes, bags and gear at 1-25s each, Fish
-  Bowl ×6 (8s), Waylaid Crate ×2 (42s), Frost Oil (5s). `plan --min-net 0`
-  measures it again.
+  least 35s if it all sells: per unit for items that don't stack (gear,
+  recipes), per stack for carries. A cut-down line under 35s is skipped.
+  The user keeps it while it costs under 30% of the expected return.
+  Measured on 2026-12-04 (Alliance-only plan, 8h), against 4g88s
+  expected with no minimum: 50s gave up 1g15s (23.5%, 11 lines dropped:
+  recipes, bags and gear at 1-25s each, Fish Bowl ×6 8s, Waylaid Crate ×2
+  42s, Frost Oil 5s); 35s gave up 47s (9.6%). The user chose 35s.
+  `plan --min-net 0` measures it again.
 - **Buy limit:** the most a unit may cost and still clear the minimum net
   (1s 50c), 10% ROI, the 35% break-even and the jump guard, not the price
   seen. On 2026-12-04 limits set at the snapshot price missed Enchanted

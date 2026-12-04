@@ -1,6 +1,6 @@
 // The gear screen: runs the gear demand model (packages/wow-ah/gear-model)
 // on refreshed inputs, then applies the rules of the doc's "How gear picks
-// are made": 50s net, the exact suffix checked against the latest Auctionator
+// are made": 35s net, the exact suffix checked against the latest Auctionator
 // scan, sales that look like one seller's reposts thrown out, nothing the
 // user already has listed.
 package main
@@ -328,7 +328,7 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		return drop(fmt.Sprintf("model sell chance %s under break-even %s + %s", pct(c.PSell), pct(be), pct(GearMargin)))
 	}
 
-	// The most to pay: net still 50s, ROI MinROI, and the model's sell chance
+	// The most to pay: net still MinNetSale, ROI MinROI, and the model's sell chance
 	// still clears break-even by the margin.
 	listNet := int64(math.Floor(float64(list) * (1 - ct)))
 	needNet := float64(MinNetSale)

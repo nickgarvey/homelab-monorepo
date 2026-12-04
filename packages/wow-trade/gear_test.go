@@ -106,7 +106,7 @@ func TestEvalGear(t *testing.T) {
 	if p, _, drop := evalGear(lynx, to116, fake, scan, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "0 of 3 sales look real") {
 		t.Errorf("reposts: %v %+v", p, drop)
 	}
-	// Under 50s at the 25th percentile, so list at the median.
+	// Under 35s at the 25th percentile, so list at the median.
 	cheap := lynx
 	cheap.List, cheap.PSell = 60000, 0.35
 	if p, _, _ := evalGear(cheap, to116, real(46950, 60000, 95598, 120000), scan, info, OwnSellThrough{}, 0); p == nil || p.ListPrice != 77799 ||

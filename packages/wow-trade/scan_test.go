@@ -73,7 +73,7 @@ func TestRecipeWithScan(t *testing.T) {
 		t.Fatalf("scan buy: %+v %+v", pick, drop)
 	}
 	r.Scan = &RowScan{Min: 40000, Available: 1}
-	if _, _, drop := evalRecipe(r, p, nil, OwnSellThrough{}, 0); drop == nil || drop.Reason != "scan price 4g over the buy limit 3g 75s" {
+	if _, _, drop := evalRecipe(r, p, nil, OwnSellThrough{}, 0); drop == nil || drop.Reason != "scan price 4g over the buy limit 3g 90s" {
 		t.Errorf("over the limit: %+v", drop)
 	}
 	r.Scan = &RowScan{Missing: true}

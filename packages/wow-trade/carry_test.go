@@ -134,7 +134,7 @@ func TestEvalCarryTonight(t *testing.T) {
 	if p, _ := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 15); p == nil || p.Qty != 8 {
 		t.Errorf("15 held: %+v", p)
 	}
-	// With 20 held, 3 more net 19s 17c: under the 50s a line must flow.
+	// With 20 held, 3 more net 19s 17c: under the 35s a line must flow.
 	if _, d := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 20); d == nil || !strings.Contains(d.Reason, "the line nets") {
 		t.Errorf("20 held: %+v", d)
 	}

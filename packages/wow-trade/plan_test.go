@@ -219,7 +219,7 @@ func TestFromHouse(t *testing.T) {
 	}
 }
 
-// noLineMin turns the 50s line rule off for tests on copper-sized fixtures.
+// noLineMin turns the 35s line rule off for tests on copper-sized fixtures.
 func noLineMin(t *testing.T) {
 	old := MinLineNet
 	MinLineNet = 0
@@ -234,7 +234,7 @@ func TestAllocatePlanLineMin(t *testing.T) {
 	if it := plans[0].Items; len(it) != 1 || it[0].ItemID != 2 {
 		t.Errorf("items: %+v", it)
 	}
-	// Cut down to fit a small budget, a line under 50s is skipped too.
+	// Cut down to fit a small budget, a line under 35s is skipped too.
 	plans, _ = allocatePlan(stats, map[string][]*Pick{"carry": {big}}, 10_000)
 	if it := plans[0].Items; len(it) != 0 {
 		t.Errorf("cut-down line kept: %+v", it)

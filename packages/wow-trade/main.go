@@ -56,7 +56,7 @@ conservative), each a complete plan for the budget. JSON unless --md.`,
 bought on 110, listed on 116 at the median of its cheapest-copy sales
 there. JSON unless --md.`,
 	"gear": `Runs the gear model on refreshed inputs (~/.cache/wow-trade/gear, or
-WOW_TRADE_GEAR_DIR), then keeps picks netting 50s+ whose exact suffix the
+WOW_TRADE_GEAR_DIR), then keeps picks netting 35s+ whose exact suffix the
 latest Auctionator scan shows under the buy limit. JSON unless --md.`,
 	"status": `The bank alt's portfolio by method: gold at cost by location, deposits
 out, 7-day realised return per gold-day, finished listings and days,
@@ -273,7 +273,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		tier := fs.String("tier", "", "`conservative|balanced|high`: carry picks only from that carry table (the tier and safer ones); other methods are unaffected")
 		source := fs.Int("source", 0, "`110|116`: only picks bought on that house (the auctioneer the user is going to)")
 		noScan := fs.Bool("no-scan", false, "write the plan without a fresh Auctionator scan of the houses bought from, when the user asks to: buy prices from the collector")
-		minNet := fs.Float64("min-net", 0.5, "`GOLD` each line must net if it all sells: per unit for gear and recipes, per stack for carries (the user's click-worth rule); 0 to measure what the rule costs")
+		minNet := fs.Float64("min-net", 0.35, "`GOLD` each line must net if it all sells: per unit for gear and recipes, per stack for carries (the user's click-worth rule); 0 to measure what the rule costs")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {
 			return exitFor(err), err
