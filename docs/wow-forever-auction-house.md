@@ -651,6 +651,67 @@ What the first listings taught (2026-12-03):
   gear sightings on 110 and 83% on 116 in 2026-11-29 to 12-03; the suffix
   rule they replace was exact on every stat for 83% of 19,142 variants.
 
+## What our models cover
+
+Measured on 2026-12-04 over 2026-11-29 08:00 to 12-04 02:04 UTC, with the
+sale counting of "How sales were counted". Of 116's sales by gold:
+
+| Kind | g/day on 116 | Our model |
+|---|---|---|
+| Gear (with the gear ids Battle.net has no record of) | ~10.5k | the gear model |
+| Commodities whose 116 median floor × 0.85 beats 110's by 1.5s+, with fills in 4+ hours | ~13.9k | the carry query |
+| Commodities without that gap, raw (herbs, cloth, leather, cooking meat) | ~9.3k | none |
+| Commodities without that gap, crafted (bars, cured hide, bolts, transmutes) | ~6.8k | `crafting_cost`, one recipe at a time |
+| Recipes, pets, bags | ~3.5k (110: ~20k) | none |
+
+### Recipes, pets and bags
+
+Recipes sell steadily on both houses (on 110 about 15.7k g a day; on 116
+about 2.6k), and 116 pays a median 2–5× 110's sale price for the same recipe.
+The user's own recipe posts sold 0 of 34 because they were priced above
+what the item sold for on 116, or the item hardly sold there: Pattern:
+Mender's Leather Shoes was posted at 1.9–4.9g where 116's 3 sales went at a
+median 1g; Prairie Wolf Pup Carrier at 4.2–5.7g against a 2g median;
+Recipe: Redridge Goulash (an Alliance recipe) at 44s against 30s.
+
+A rule that worked, backtested with a split at 2026-12-01 20:00 UTC:
+
+- take items with at least 8 cheapest-copy sales on 116 in the ~60h before,
+  on 2+ days;
+- buy the cheapest copy on 110 (at most 10g); list on 116 at the median of
+  those sales;
+- require net (list × 0.85 − buy) ≥ 50s, and the 8h deposit ≤ a third of it.
+
+15 items qualified. 9 sold within 24h and 11 within 48h, at or above 95% of
+the list price: 13.7g net on 23.7g invested, less 3.5g of deposits lost on
+8h listings, 43% over 48h. A looser rule (3+ sales) picked 55 items and
+returned 6%: thin recipes rarely sell twice. Each pick is one unit; the next
+unit of the same recipe waits for the next buyer.
+
+### Crafting margins
+
+`crafting_cost` prices one recipe at the latest snapshot. Screening every
+recipe by day (reagents at 110's daily median floor or a recorded vendor
+price, the product at the destination's daily 25th-percentile floor, after
+the cut), with margins positive on all 6 days and fills in 6+ hours, finds
+steady crafts. Almost all need skill 200–315:
+
+| Craft | Sell on | Cost | Net | Real buys/day |
+|---|---|---|---|---|
+| Delicate Arcanite Converter (Eng 305) | 116 | 34.8g | 4.76g | 20 |
+| Enchanted Leather (Enchanting) | 116 | 1.42g | 1.11g | 65 |
+| Smelt Dark Iron (Mining, Black Forge) | 116 | 1.37g | 1.17g | 30 |
+| Powerful Seaforium Charge (Eng 275) | 110 | 1.36g | 0.99g | 31 |
+| Greater Arcane Elixir (Alch 300) | 116 | 1.44g | 1.11g | 14 |
+| Steel Weapon Chain (BS 190) | 116 | 1.01g | 1.01g | 14 |
+| Advanced Target Dummy (Eng 185) | 116 | 0.38g | 0.61g | 40 |
+| SAF-T Tube (Eng 275) | 110 | 0.50g | 0.58g | 60 |
+| Accurate Scope (Eng 200) | 116 | 0.29g | 0.47g | 23 |
+
+Mooncloth and the transmutes show larger margins (Mooncloth 1.6g of
+Felcloth into a 59g sale) but are cooldown-capped; check Forever's cooldowns
+before trusting them.
+
 ## Arbitrage method
 
 This method chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit for
