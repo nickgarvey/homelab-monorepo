@@ -255,8 +255,11 @@ fire("PLAYER_LOGIN")
 check(c.gold.copper == 99, "login read of 0 ignored")
 fire("PLAYER_MONEY")
 check(c.gold.copper == 0, "money event of 0 believed")
+-- A stored 0 (saved by an earlier version's logout read) is corrected by
+-- the next non-zero read on any event.
 money = 99
-fire("PLAYER_MONEY")
+fire("BAG_UPDATE_DELAYED"); runTimers()
+check(c.gold.copper == 99, "bag event corrects a stored 0")
 
 -- A second character is kept apart.
 UnitName = function() return "Bankalt" end

@@ -411,6 +411,11 @@ for _, event in ipairs({
 end
 
 frame:SetScript("OnEvent", function(_, event)
+  -- Every event re-reads gold: a 0 read at login or logout is ignored once
+  -- a balance is known, and any later non-zero read corrects a stored 0.
+  if event ~= "PLAYER_MONEY" and event ~= "PLAYER_LOGIN" and event ~= "PLAYER_LOGOUT" then
+    UpdateGold()
+  end
   if event == "PLAYER_LOGIN" then
     UpdateGold()
     UpdateBags()
