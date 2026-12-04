@@ -1,0 +1,399 @@
+-- AuctionatorNeutralHouse holdings: a snapshot of what each character owns
+-- (gold, bags, bank, mailbox, auctions on both houses) in
+-- AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS (account-wide), read by
+-- `nix run .#wow-addons -- holdings`.
+--
+--   [character "Name-Realm"] = {
+--     faction  = "Alliance",
+--     gold     = {copper, updated},
+--     bags     = {updated, items},  backpack and equipped bags; refreshed at
+--                                   login, after bag changes (debounced) and
+--                                   at logout
+--     bank     = {updated, items},  bank and bank bags, refreshed while the bank
+--                                   is open; kept from the last visit otherwise
+--     mail     = {updated, money, cod, letters, items}: inbox money and COD
+--                                   totals, letter count, and attachments
+--                                   (items also carry daysLeft, the soonest of
+--                                   their letters, and cod, the COD of the
+--                                   letters they are in); kept from the last
+--                                   visit otherwise
+--     auctions = {faction = {updated, auctions}, neutral = {updated, auctions}}:
+--                each house's owned auctions as of the last OWNED_AUCTIONS_UPDATED
+--                there, replaced whole on each update. An auction is {id,
+--                itemID, key, name, link, quantity, unitBuyout, unitBid,
+--                status ("active" or "sold"), timeLeft (seconds)}, plus
+--                deposit (copper, for the whole post), postedQuantity, duration
+--                (seconds) and posted (epoch) when Deposits.lua recorded the
+--                post in AUCTIONATOR_NEUTRAL_HOUSE_DEPOSITS. unitBuyout and
+--                unitBid are the owned-auction info's buyoutAmount and
+--                bidAmount, which Auctionator's Cancelling tab treats as per
+--                unit.
+--   }
+--
+-- An item is {itemID, key, name, link, count, bound}: key is
+-- "<itemID>:<bonus ids, comma-separated>" as in ItemData.lua, and bound says
+-- it is soulbound (nil when the client can't tell). Identical keys are summed
+-- per location, bound and unbound apart. Every time is epoch seconds.
+--
+-- Forever runs a Classic-era game on the modern client, so every API is
+-- looked up before use; whatever is missing is named in one chat line at
+-- login and that part of the snapshot is not recorded.
+
+if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForever) then
+  return
+end
+
+local BAG_DEBOUNCE = 1 -- seconds after the last bag change before a rescan
+local STATUS_SOLD = 1  -- Enum.AuctionStatus.Sold
+
+local function Message(text)
+  Auctionator.Utilities.Message("Neutral House: " .. text)
+end
+
+-- APIs this client lacks, named in one line at login; one found missing later
+-- gets its own line, once.
+local missing, loggedIn = {}, false
+local function Missing(name)
+  for _, m in ipairs(missing) do
+    if m == name then
+      return
+    end
+  end
+  missing[#missing + 1] = name
+  if loggedIn then
+    Message("holdings: not in this client, so not recorded: " .. name)
+  end
+end
+
+local function Has(t, ...)
+  if type(t) ~= "table" then
+    return false
+  end
+  for i = 1, select("#", ...) do
+    if type(t[select(i, ...)]) ~= "function" then
+      return false
+    end
+  end
+  return true
+end
+
+local canBags = Has(C_Container, "GetContainerNumSlots", "GetContainerItemInfo")
+local canMail = type(GetInboxNumItems) == "function" and type(GetInboxHeaderInfo) == "function"
+  and type(GetInboxItem) == "function" and type(GetInboxItemLink) == "function"
+local canAuctions = Has(C_AuctionHouse, "QueryOwnedAuctions", "GetNumOwnedAuctions", "GetOwnedAuctionInfo")
+if not canBags then Missing("C_Container (bags, bank)") end
+if not canMail then Missing("inbox functions (mail)") end
+if not canAuctions then Missing("C_AuctionHouse owned auctions") end
+if type(GetMoney) ~= "function" then Missing("GetMoney") end
+
+-- The same "<itemID>:<bonus ids>" key as ItemData.lua's ParseLink and Key.
+-- Fields after "item:": 1 id, 2-8 enchant/gems/suffix/unique, 9 level,
+-- 10 spec, 11 modifier mask, 12 context, 13 number of bonus ids, then those.
+local function ParseLink(link)
+  local body = type(link) == "string" and link:match("item:([%-%d:]*)")
+  if not body then
+    return nil
+  end
+  local fields = {}
+  for field in (body .. ":"):gmatch("([^:]*):") do
+    fields[#fields + 1] = field
+  end
+  local id = tonumber(fields[1])
+  if not id then
+    return nil
+  end
+  local bonuses = {}
+  for i = 1, tonumber(fields[13]) or 0 do
+    local b = tonumber(fields[13 + i])
+    if b then
+      bonuses[#bonuses + 1] = b
+    end
+  end
+  return id, id .. ":" .. table.concat(bonuses, ",")
+end
+
+local function LinkName(link)
+  return type(link) == "string" and link:match("|h%[(.-)%]|h") or nil
+end
+
+-- Saved variables load after this file runs, so read the global on each use.
+local function Store()
+  local store = AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS
+  if type(store) ~= "table" then
+    store = {}
+    AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS = store
+  end
+  return store
+end
+
+local characterKey
+local function Character()
+  if characterKey == nil then
+    local realm = (GetNormalizedRealmName and GetNormalizedRealmName())
+      or (GetRealmName and GetRealmName() or "?"):gsub("[%s%-]", "")
+    characterKey = (UnitName("player") or "?") .. "-" .. realm
+  end
+  local store = Store()
+  local c = store[characterKey]
+  if type(c) ~= "table" then
+    c = {}
+    store[characterKey] = c
+  end
+  c.faction = UnitFactionGroup("player")
+  return c
+end
+
+-- Sums items into a list, one entry per key and bound state.
+local function Aggregator()
+  local list, index = {}, {}
+  return list, function(link, itemID, count, bound, extra)
+    local id, key = ParseLink(link)
+    id = id or itemID
+    if not id then
+      return
+    end
+    key = key or (id .. ":")
+    local slot = key .. "|" .. tostring(bound)
+    local entry = index[slot]
+    if entry == nil then
+      entry = {itemID = id, key = key, name = LinkName(link), link = link, count = 0, bound = bound}
+      index[slot] = entry
+      list[#list + 1] = entry
+    end
+    entry.count = entry.count + (count or 1)
+    if extra then
+      extra(entry)
+    end
+  end
+end
+
+local function SlotBound(info, bag, slot)
+  if info.isBound ~= nil then
+    return info.isBound and true or false
+  end
+  if C_Item and C_Item.IsBound and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+    local ok, bound = pcall(C_Item.IsBound, ItemLocation:CreateFromBagAndSlot(bag, slot))
+    if ok and bound ~= nil then
+      return bound and true or false
+    end
+  end
+  Missing("soulbound state of bag items")
+  return nil
+end
+
+local function ReadContainers(bags)
+  local list, add = Aggregator()
+  for _, bag in ipairs(bags) do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      if info and (info.hyperlink or info.itemID) then
+        add(info.hyperlink, info.itemID, info.stackCount, SlotBound(info, bag, slot))
+      end
+    end
+  end
+  return {updated = time(), items = list}
+end
+
+local function LastBag()
+  return NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+end
+
+local function BagIDs()
+  local ids = {}
+  for bag = 0, LastBag() do
+    ids[#ids + 1] = bag
+  end
+  return ids
+end
+
+-- The bank's containers, from Enum.BagIndex where the client has it.
+local function BankIDs()
+  local ids = {}
+  local e = Enum and Enum.BagIndex
+  if e and e.Bank then
+    ids[1] = e.Bank
+    if e.Reagentbank then
+      ids[#ids + 1] = e.Reagentbank
+    end
+    if e.BankBag_1 then
+      for i = 1, 12 do
+        local bag = e["BankBag_" .. i]
+        if bag == nil then
+          break
+        end
+        ids[#ids + 1] = bag
+      end
+      return ids
+    end
+  else
+    ids[1] = BANK_CONTAINER or -1
+  end
+  for bag = LastBag() + 1, LastBag() + (NUM_BANKBAGSLOTS or 7) do
+    ids[#ids + 1] = bag
+  end
+  return ids
+end
+
+local function UpdateGold()
+  if type(GetMoney) == "function" then
+    Character().gold = {copper = GetMoney(), updated = time()}
+  end
+end
+
+local function UpdateBags()
+  if canBags then
+    Character().bags = ReadContainers(BagIDs())
+  end
+end
+
+local function UpdateBank()
+  if canBags then
+    Character().bank = ReadContainers(BankIDs())
+  end
+end
+
+local function UpdateMail()
+  if not canMail then
+    return
+  end
+  local list, add = Aggregator()
+  local money, cod, letters = 0, 0, GetInboxNumItems() or 0
+  local maxAttachments = ATTACHMENTS_MAX_RECEIVE or 16
+  for i = 1, letters do
+    local _, _, _, _, letterMoney, letterCOD, daysLeft, hasItem = GetInboxHeaderInfo(i)
+    money = money + (letterMoney or 0)
+    cod = cod + (letterCOD or 0)
+    if hasItem then
+      for a = 1, maxAttachments do
+        local _, itemID, _, count = GetInboxItem(i, a)
+        if itemID then
+          add(GetInboxItemLink(i, a), itemID, count, false, function(entry)
+            if daysLeft and (entry.daysLeft == nil or daysLeft < entry.daysLeft) then
+              entry.daysLeft = daysLeft
+            end
+            if letterCOD and letterCOD > 0 then
+              entry.cod = (entry.cod or 0) + letterCOD
+            end
+          end)
+        end
+      end
+    end
+  end
+  Character().mail = {updated = time(), money = money, cod = cod, letters = letters, items = list}
+end
+
+-- "faction" or "neutral", set while an auctioneer is open.
+local house
+
+local function UpdateAuctions()
+  if not (canAuctions and house) then
+    return
+  end
+  local deposits = type(AUCTIONATOR_NEUTRAL_HOUSE_DEPOSITS) == "table"
+    and type(AUCTIONATOR_NEUTRAL_HOUSE_DEPOSITS.auctions) == "table"
+    and AUCTIONATOR_NEUTRAL_HOUSE_DEPOSITS.auctions or {}
+  local list = {}
+  for i = 1, C_AuctionHouse.GetNumOwnedAuctions() or 0 do
+    local info = C_AuctionHouse.GetOwnedAuctionInfo(i)
+    if info then
+      local link = info.itemLink
+      local id, key = ParseLink(link)
+      id = id or (info.itemKey and info.itemKey.itemID)
+      local auction = {
+        id = info.auctionID, itemID = id, key = key or (id and (id .. ":")), name = LinkName(link), link = link,
+        quantity = info.quantity, unitBuyout = info.buyoutAmount, unitBid = info.bidAmount,
+        status = info.status == STATUS_SOLD and "sold" or "active", timeLeft = info.timeLeftSeconds,
+      }
+      local post = info.auctionID ~= nil and deposits[info.auctionID]
+      if type(post) == "table" then
+        auction.deposit, auction.postedQuantity = post.deposit, post.quantity
+        auction.duration, auction.posted = post.duration, post.posted
+      end
+      list[#list + 1] = auction
+    end
+  end
+  local c = Character()
+  if type(c.auctions) ~= "table" then
+    c.auctions = {}
+  end
+  c.auctions[house] = {updated = time(), auctions = list}
+end
+
+local function QueryAuctions()
+  if not canAuctions then
+    return
+  end
+  if not pcall(C_AuctionHouse.QueryOwnedAuctions, {}) then
+    pcall(C_AuctionHouse.QueryOwnedAuctions, {{sortOrder = 1, reverseSort = false}})
+  end
+end
+
+local bankOpen, bagsPending = false, false
+local function OnBagsChanged()
+  bagsPending = false
+  UpdateBags()
+  if bankOpen then
+    UpdateBank()
+  end
+end
+
+local function ScheduleBags()
+  if bagsPending then
+    return
+  end
+  if C_Timer and C_Timer.After then
+    bagsPending = true
+    C_Timer.After(BAG_DEBOUNCE, OnBagsChanged)
+  else
+    OnBagsChanged()
+  end
+end
+
+local frame = CreateFrame("Frame")
+for _, event in ipairs({
+  "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_MONEY", "BAG_UPDATE_DELAYED",
+  "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
+  "MAIL_INBOX_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "OWNED_AUCTIONS_UPDATED",
+}) do
+  -- Registering an event this client doesn't have is an error.
+  if not pcall(frame.RegisterEvent, frame, event) then
+    Missing(event)
+  end
+end
+
+frame:SetScript("OnEvent", function(_, event)
+  if event == "PLAYER_LOGIN" then
+    UpdateGold()
+    UpdateBags()
+    if #missing > 0 then
+      Message("holdings: not in this client, so not recorded: " .. table.concat(missing, ", "))
+    end
+    loggedIn = true
+  elseif event == "PLAYER_LOGOUT" then
+    UpdateGold()
+    UpdateBags()
+  elseif event == "PLAYER_MONEY" then
+    UpdateGold()
+  elseif event == "BAG_UPDATE_DELAYED" then
+    ScheduleBags()
+  elseif event == "BANKFRAME_OPENED" then
+    bankOpen = true
+    UpdateBank()
+  elseif event == "BANKFRAME_CLOSED" then
+    bankOpen = false
+  elseif event == "PLAYERBANKSLOTS_CHANGED" then
+    if bankOpen then
+      UpdateBank()
+    end
+  elseif event == "MAIL_INBOX_UPDATE" then
+    UpdateMail()
+  elseif event == "AUCTION_HOUSE_SHOW" then
+    local npc = UnitFactionGroup("npc")
+    house = (npc == "Alliance" or npc == "Horde") and "faction" or "neutral"
+    QueryAuctions()
+  elseif event == "AUCTION_HOUSE_CLOSED" then
+    house = nil
+  elseif event == "OWNED_AUCTIONS_UPDATED" then
+    UpdateAuctions()
+  end
+end)

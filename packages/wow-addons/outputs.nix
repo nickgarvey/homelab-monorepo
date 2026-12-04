@@ -21,6 +21,7 @@ let
       ./deposit-test.lua
       ./buylist-test.lua
       ./itemdata-test.lua
+      ./holdings-test.lua
       ./s3-setup.sql
     ];
   };
@@ -46,7 +47,9 @@ in
     done
     lua ${share}/buylist-test.lua ${share}/AuctionatorNeutralHouse/BuyList.lua
     lua ${share}/itemdata-test.lua ${share}/AuctionatorNeutralHouse/ItemData.lua
-    luac -p ${share}/AuctionatorNeutralHouse/*.lua ${share}/compat-test.lua
+    lua ${share}/holdings-test.lua ${share}/AuctionatorNeutralHouse/Holdings.lua
+    lua ${share}/holdings-test.lua ${share}/AuctionatorNeutralHouse/Holdings.lua missing
+    luac -p ${share}/AuctionatorNeutralHouse/*.lua ${share}/compat-test.lua ${share}/holdings-test.lua
 
     # Two houses; 110 has an older and a newer commodities snapshot (only the
     # newer counts) and an auctions one; 116 only auctions.
@@ -163,6 +166,35 @@ in
       SELECT bonus, stats['ITEM_MOD_STAMINA_SHORT'], len(lines) FROM '$TMPDIR/ix/variants.parquet' ORDER BY bonus;
     " > $TMPDIR/ix.csv
     printf '%s\n' '"Infiltrator ""Cloak""",129,26,2' '0,NULL,1' '12731,6.0,0' | diff - $TMPDIR/ix.csv
+
+    # holdings: one character with gold, a bag, mail and an auction on each
+    # house; the gold line first, then holdings by location.
+    cat > $TMPDIR/sv3.lua <<'EOF2'
+    AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS = {["Fug-Gur"] = {faction = "Alliance",
+      gold = {copper = 123456, updated = 1800000000},
+      bags = {updated = 1800000001, items = {{itemID = 2589, key = "2589:", name = 'Linen "Cloth"', count = 27, bound = false},
+        {itemID = 2488, key = "2488:", name = "Gladius", count = 1, bound = true}}},
+      mail = {updated = 1800000002, money = 5000, cod = 10000, letters = 2,
+        items = {{itemID = 9756, key = "9756:12719", name = "Nomad Trousers of the Whale", count = 1, bound = false, daysLeft = 1.5, cod = 10000}}},
+      auctions = {faction = {updated = 1800000003, auctions = {{id = 501, itemID = 2589, key = "2589:", name = "Linen Cloth",
+          quantity = 20, unitBuyout = 150, status = "active", timeLeft = 25200, deposit = 240, postedQuantity = 20,
+          duration = 28800, posted = 1799996400}}},
+        neutral = {updated = 1800000004, auctions = {{id = 601, itemID = 2488, key = "2488:", quantity = 1,
+          unitBuyout = 999, status = "sold"}}}}}}
+    EOF2
+    WOW_DIR=$TMPDIR/wow ${lib.getExe package} holdings $TMPDIR/sv3.lua > $TMPDIR/h.jsonl
+    duckdb -csv -noheader -c "
+      SELECT location, house, key, name, count, bound, unit_buyout, status, time_left_s, deposit, duration_s, days_left,
+             cod, gold, mail_money, updated
+      FROM read_json('$TMPDIR/h.jsonl', format = 'newline_delimited')
+    " > $TMPDIR/h.csv
+    printf '%s\n' \
+      'gold,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,123456,5000,1800000000' \
+      'bags,NULL,2488:,Gladius,1,true,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1800000001' \
+      'bags,NULL,2589:,"Linen ""Cloth""",27,false,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1800000001' \
+      'mail,NULL,9756:12719,Nomad Trousers of the Whale,1,false,NULL,NULL,NULL,NULL,NULL,1.5,10000,NULL,NULL,1800000002' \
+      'auction,110,2589:,Linen Cloth,20,false,150,active,25200,240,28800,NULL,NULL,NULL,NULL,1800000003' \
+      'auction,116,2488:,NULL,1,false,999,sold,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1800000004' | diff - $TMPDIR/h.csv
     touch $out
   '';
 }

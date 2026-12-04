@@ -1,7 +1,7 @@
 # wow-addons: snapshots of talos's WoW Forever addons and saved variables, our
 # AuctionatorNeutralHouse addon (neutral-house prices, buy lists as shopping
-# lists, a Deposit column in the Cancelling tab), and its compatibility check
-# against an Auctionator version.
+# lists, a Deposit column in the Cancelling tab, item data, holdings), and its
+# compatibility check against an Auctionator version.
 #
 #   snapshot [LABEL]       copy AddOns and WTF into ~/.local/share/wow-addon-backups
 #   snapshots              list snapshots, with their Auctionator version
@@ -26,6 +26,21 @@
 #                          instrumentation of its last runs (after a /reload)
 #   item-data export DIR [FILE]  those items and gear variants as Parquet
 #                          (items.parquet, variants.parquet), for the gear model
+#   holdings [FILE]        every character's holdings as Holdings.lua last saw
+#                          them (after a /reload or logout), as JSON lines. Every
+#                          line has every field, null where it doesn't apply:
+#                          character, faction, location (gold|bags|bank|mail|
+#                          auction), house (110/116 for auctions), item_id, key
+#                          ("<id>:<bonus ids>"), name, count, bound (soulbound:
+#                          not tradable stock; null if unknown), unit_buyout and
+#                          unit_bid (copper per unit), status (active|sold),
+#                          time_left_s, auction_id, deposit (copper, the whole
+#                          post's), posted_quantity, duration_s, posted (epoch),
+#                          days_left and cod (mail), and updated (epoch, when
+#                          that location was read). One "gold" line per
+#                          character carries gold, mail_money and mail_cod
+#                          (copper; updated is the gold's). Bank, mail and each
+#                          house's auctions are as of the last visit there.
 #
 # Home-manager installs the addons, ours included, as symlinks into the Nix
 # store (modules/desktop/wow/addons.nix); snapshots keep those links as links.
@@ -569,6 +584,93 @@ LUA
   rm -rf "$tmp"
 }
 
+# holdings [FILE]: Holdings.lua's snapshot of every character's holdings as
+# JSON lines (see the header comment).
+holdings() {
+  local sv="${1:-}"
+  if [[ -z "$sv" ]]; then
+    sv=$(find "$wow/WTF/Account" -path '*/SavedVariables/AuctionatorNeutralHouse.lua' -not -path '*/WTF/Account/*/*/*/SavedVariables/*' | head -1)
+  fi
+  [[ -n "$sv" && -f "$sv" ]] || die "no AuctionatorNeutralHouse saved variables found"
+  if running; then
+    echo "note: WoW is running; saved variables on disk are from its last /reload or logout" >&2
+  fi
+  lua - "$sv" <<'LUA'
+    dofile(arg[1])
+    local h = AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS
+    if type(h) ~= "table" then error("no holdings in " .. arg[1] .. " (log in with AuctionatorNeutralHouse 1.9.0 or later, then /reload)") end
+    local FIELDS = {"character", "faction", "location", "house", "item_id", "key", "name", "count", "bound",
+      "unit_buyout", "unit_bid", "status", "time_left_s", "auction_id", "deposit", "posted_quantity", "duration_s",
+      "posted", "days_left", "cod", "gold", "mail_money", "mail_cod", "updated"}
+    local function str(s)
+      return '"' .. tostring(s):gsub('[%c"\\]', function(c)
+        if c == '"' then return '\\"' elseif c == "\\" then return "\\\\" end
+        return string.format("\\u%04x", c:byte())
+      end) .. '"'
+    end
+    local function json(v)
+      if v == nil then return "null"
+      elseif type(v) == "boolean" then return tostring(v)
+      elseif type(v) == "number" then return string.format("%.14g", v)
+      end
+      return str(v)
+    end
+    local function emit(row)
+      local parts = {}
+      for i, f in ipairs(FIELDS) do parts[i] = str(f) .. ":" .. json(row[f]) end
+      print("{" .. table.concat(parts, ",") .. "}")
+    end
+    local function sorted(t, by)
+      local list = {}
+      for _, v in ipairs(t or {}) do list[#list + 1] = v end
+      table.sort(list, by or function(a, b)
+        if a.key ~= b.key then return tostring(a.key) < tostring(b.key) end
+        return tostring(a.bound) < tostring(b.bound)
+      end)
+      return list
+    end
+    local names = {}
+    for name in pairs(h) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local c = h[name]
+      local base = {character = name, faction = c.faction}
+      local function row(location, it, extra, updated)
+        local r = {location = location, item_id = it.itemID, key = it.key, name = it.name, count = it.count,
+          bound = it.bound, updated = updated}
+        for k, v in pairs(base) do r[k] = v end
+        for k, v in pairs(extra or {}) do r[k] = v end
+        emit(r)
+      end
+      local gold, mail = c.gold or {}, c.mail or {}
+      emit({character = name, faction = c.faction, location = "gold", gold = gold.copper,
+        mail_money = mail.money, mail_cod = mail.cod, updated = gold.updated})
+      for _, location in ipairs({"bags", "bank"}) do
+        local l = c[location]
+        if type(l) == "table" then
+          for _, it in ipairs(sorted(l.items)) do row(location, it, nil, l.updated) end
+        end
+      end
+      for _, it in ipairs(sorted(mail.items)) do
+        row("mail", it, {days_left = it.daysLeft, cod = it.cod}, mail.updated)
+      end
+      local HOUSE = {faction = c.faction == "Alliance" and 110 or nil, neutral = 116}
+      for _, key in ipairs({"faction", "neutral"}) do
+        local l = type(c.auctions) == "table" and c.auctions[key]
+        if type(l) == "table" then
+          for _, a in ipairs(sorted(l.auctions, function(x, y) return (x.id or 0) < (y.id or 0) end)) do
+            row("auction", {itemID = a.itemID, key = a.key, name = a.name, count = a.quantity, bound = false}, {
+              house = HOUSE[key], unit_buyout = a.unitBuyout, unit_bid = a.unitBid, status = a.status,
+              time_left_s = a.timeLeft, auction_id = a.id, deposit = a.deposit, posted_quantity = a.postedQuantity,
+              duration_s = a.duration, posted = a.posted,
+            }, l.updated)
+          end
+        end
+      end
+    end
+LUA
+}
+
 cmd="${1:-}"
 shift || true
 # `check DIR` needs only DIR: flake-bot runs it on wabbajack, which has no game.
@@ -585,6 +687,7 @@ users) users ;;
 collector-data) collector_data "$@" ;;
 buy-list) buy_list "$@" ;;
 item-requests) item_requests "$@" ;;
+holdings) holdings "$@" ;;
 item-data)
   case "${1:-}" in
   export) shift; item_data_export "$@" ;;
