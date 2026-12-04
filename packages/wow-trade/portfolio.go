@@ -32,7 +32,14 @@ type Method struct {
 type ScreenCtx struct {
 	Now       time.Time
 	IntervalH int
-	NoGear    bool // plan --no-gear: skip the gear model
+	NoGear    bool   // plan --no-gear: skip the gear model
+	Tier      string // plan --tier: carry picks only from this table (conservative, balanced, high); "" all
+	Out       *ScreenOut
+}
+
+// ScreenOut is what a screen hands back to plan beyond its picks.
+type ScreenOut struct {
+	Carry *CarryReport // the carry screen's whole report, for the tier tables
 }
 
 // methods is the registry, in report order. A new method is one line here.
@@ -54,7 +61,29 @@ func carryScreen(c ScreenCtx) ([]*Pick, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return r.Picks, r.Notes, nil
+	if c.Out != nil {
+		c.Out.Carry = r
+	}
+	picks, notes := tierPicks(r.Picks, c.Tier), r.Notes
+	if c.Tier != "" {
+		notes = append(notes, fmt.Sprintf("only picks in the %s table (--tier): %d of %d", c.Tier, len(picks), len(r.Picks)))
+	}
+	return picks, notes, nil
+}
+
+// tierPicks keeps the picks a tier's table may hold: that tier and the
+// safer ones, as planTier does. "" keeps all.
+func tierPicks(picks []*Pick, tier string) []*Pick {
+	if tier == "" {
+		return picks
+	}
+	var out []*Pick
+	for _, p := range picks {
+		if tierRank[p.Tier] >= tierRank[tier] {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // GearReuseAge: plan reuses the gear model's last output when it is younger

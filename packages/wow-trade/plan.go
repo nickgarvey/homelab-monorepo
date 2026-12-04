@@ -74,8 +74,9 @@ type PlanReport struct {
 	GateProblems  []string      `json:"gate_problems"`
 	FreeGold      *int64        `json:"free_gold"`
 	Deployable    *int64        `json:"deployable"`
-	Cap           int64         `json:"cap"`    // --cap; 0: none
-	Budget        int64         `json:"budget"` // what the plan may spend; -1: no limit
+	Cap           int64         `json:"cap"`            // --cap; 0: none
+	Tier          string        `json:"tier,omitempty"` // --tier: the carry table the carry picks come from
+	Budget        int64         `json:"budget"`         // what the plan may spend; -1: no limit
 	NoneGraduated bool          `json:"none_graduated"`
 	Methods       []*MethodPlan `json:"methods"`
 	Spent         int64         `json:"spent"`
@@ -85,8 +86,11 @@ type PlanReport struct {
 	TotalNet      int64         `json:"total_net"`
 	Unspent       int64         `json:"unspent"` // left as cash; -1 with no limit
 	Notes         []string      `json:"notes"`
-	Record        string        `json:"record,omitempty"`
-	BuyList       string        `json:"buy_list,omitempty"`
+	// CarryTiers are carry's three tables, each sized to the plan's budget:
+	// alternatives for the carry part, as `carry --md --budget` prints them.
+	CarryTiers []TierPlan `json:"carry_tiers,omitempty"`
+	Record     string     `json:"record,omitempty"`
+	BuyList    string     `json:"buy_list,omitempty"`
 }
 
 // planItemFromPick sizes a pick to qty units (cheapest first on its ladder
@@ -285,9 +289,9 @@ func planName(now time.Time) string {
 // runPlan gathers everything, allocates and (unless dry) writes the record
 // and the buy list. The second value is the exit code: 1 when the
 // freshness gate stops the plan.
-func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear bool) (*PlanReport, int, error) {
+func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear bool, tier string) (*PlanReport, int, error) {
 	r := &PlanReport{Generated: now.UTC(), Name: planName(now), IntervalH: intervalH, DryRun: dry, Forced: force,
-		Cap: capGold, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
+		Cap: capGold, Tier: tier, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
 	in, err := gatherFresh(now, intervalH, false)
 	if err != nil {
 		return nil, 2, err
@@ -328,11 +332,12 @@ func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear boo
 	r.Budget = max(r.Budget, -1)
 
 	picks := map[string][]*Pick{}
+	out := &ScreenOut{}
 	for _, m := range methods {
 		if !m.Enabled || m.Screen == nil {
 			continue
 		}
-		ps, notes, err := m.Screen(ScreenCtx{Now: now, IntervalH: intervalH, NoGear: noGear})
+		ps, notes, err := m.Screen(ScreenCtx{Now: now, IntervalH: intervalH, NoGear: noGear, Tier: tier, Out: out})
 		if err != nil {
 			// One method failing leaves it without picks; the others still plan.
 			r.Notes = append(r.Notes, fmt.Sprintf("%s: screen failed, no picks: %v", m.ID, err))
@@ -342,6 +347,12 @@ func runPlan(now time.Time, intervalH int, capGold int64, dry, force, noGear boo
 			r.Notes = append(r.Notes, m.ID+": "+n)
 		}
 		picks[m.ID] = ps
+	}
+	if out.Carry != nil {
+		b := max(r.Budget, 0)
+		for _, t := range []string{"high", "balanced", "conservative"} {
+			r.CarryTiers = append(r.CarryTiers, planTier(out.Carry.Picks, t, b))
+		}
 	}
 
 	stats := port.Methods
@@ -552,6 +563,22 @@ func writePlanMarkdown(w io.Writer, r *PlanReport) {
 		fmt.Fprintf(w, "| Cash (unspent) | | %s | | |\n", money(r.Unspent))
 	}
 	fmt.Fprintln(w)
+	if len(r.CarryTiers) > 0 {
+		size := "with no budget, every qualifying pick at its full size"
+		flag := ""
+		if r.Budget > 0 {
+			size = "each a complete plan for the " + money(r.Budget) + " budget on its own"
+			flag = fmt.Sprintf(" --budget %.4g", float64(r.Budget)/10000)
+		}
+		fmt.Fprintf(w, "## Carry tier tables\n\nAlternatives for the carry part, %s: the tables `wow-trade carry --interval %dh%s --md` prints. ",
+			size, r.IntervalH, flag)
+		if r.Tier != "" {
+			fmt.Fprintf(w, "The plan took carry picks from the %s table only (--tier).\n\n", r.Tier)
+		} else {
+			fmt.Fprint(w, "The plan took carry picks from every table; `--tier` limits it to one.\n\n")
+		}
+		writeTierTables(w, r.CarryTiers, r.IntervalH, r.Tier)
+	}
 }
 
 func ratio(a, b int64) float64 {

@@ -782,7 +782,10 @@ describe its rule here. It starts in the experiment slice.
 - **Sizing:** at most 30% of the destination's real buys over the listing
   window, minus what is already listed (the user's rule).
 - The user confirms the check interval (2h, 8h or 24h) and may cap a run
-  (`--cap`). There is no budget question.
+  (`--cap`). There is no budget question. They may also pick a carry tier
+  (`plan --tier conservative|balanced|high`): carry's picks then come only
+  from that table; the other methods are unchanged. `plan --md` ends with
+  the three carry tables at the plan's budget.
 
 ### Plan records and attribution
 

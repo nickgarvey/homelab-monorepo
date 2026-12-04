@@ -104,8 +104,19 @@ func writeCarryMarkdown(w io.Writer, r *CarryReport) {
 		fmt.Fprintf(w, "- %s\n", n)
 	}
 	fmt.Fprintln(w)
-	for _, t := range r.Tiers {
-		fmt.Fprintf(w, "### %s\n\n", tierTitle[t.Tier])
+	writeTierTables(w, r.Tiers, r.IntervalH, "")
+	writeCarryDropped(w, r.Dropped)
+}
+
+// writeTierTables prints the three carry tables; mark names the table a
+// plan was made from.
+func writeTierTables(w io.Writer, tiers []TierPlan, intervalH int, mark string) {
+	for _, t := range tiers {
+		title := tierTitle[t.Tier]
+		if t.Tier == mark {
+			title += " (the plan's carry picks come from this table)"
+		}
+		fmt.Fprintf(w, "### %s\n\n", title)
 		if len(t.Rows) == 0 {
 			fmt.Fprintf(w, "Nothing qualifies.\n\n")
 			continue
@@ -117,16 +128,19 @@ func writeCarryMarkdown(w io.Writer, r *CarryReport) {
 			fmt.Fprintf(w, "| %s (%d) | %d→%d | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s |\n",
 				p.Name, p.ItemID, p.BuyHouse, p.SellHouse, money(row.BuyLimit), row.Qty, money(row.Cost),
 				money(p.ListPrice), money(row.TotalNet/int64(row.Qty)), money(row.TotalNet), pct(row.ROI),
-				money(p.DepositUnit), pct(p.BreakEven), evidenceText(p, r.IntervalH))
+				money(p.DepositUnit), pct(p.BreakEven), evidenceText(p, intervalH))
 		}
 		fmt.Fprintf(w, "| **Total** | | | | **%s** | | | **%s** | **%s** | | | investment incl. deposits%s |\n\n",
 			money(t.Investment), money(t.TotalNet), pct(t.ROI), budgetSuffix(t))
 	}
-	if len(r.Dropped) > 0 {
+}
+
+func writeCarryDropped(w io.Writer, dropped []Dropped) {
+	if len(dropped) > 0 {
 		fmt.Fprintln(w, "### Dropped (most demand first)")
 		fmt.Fprintln(w)
 		n := 0
-		for _, d := range r.Dropped {
+		for _, d := range dropped {
 			if d.WindowBuys == 0 {
 				continue
 			}

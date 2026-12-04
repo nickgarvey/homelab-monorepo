@@ -258,6 +258,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		dry := fs.Bool("dry-run", false, "write no plan record and no buy list")
 		force := fs.Bool("force", false, "plan even when the freshness gate fails (never for the user's report)")
 		noGear := fs.Bool("no-gear", false, "leave gear out (the model takes about a minute; its output is reused when under 1h old)")
+		tier := fs.String("tier", "", "`conservative|balanced|high`: carry picks only from that carry table (the tier and safer ones); other methods are unaffected")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {
 			return exitFor(err), err
@@ -271,7 +272,10 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if err != nil {
 			return 2, err
 		}
-		r, code, err := runPlan(now, h, int64(math.Round(*capGold*10000)), *dry, *force, *noGear)
+		if _, ok := tierRank[*tier]; *tier != "" && !ok {
+			return 2, fmt.Errorf("--tier must be conservative, balanced or high, not %q", *tier)
+		}
+		r, code, err := runPlan(now, h, int64(math.Round(*capGold*10000)), *dry, *force, *noGear, *tier)
 		if err != nil {
 			return 2, err
 		}

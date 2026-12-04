@@ -61,8 +61,8 @@ interval without asking.
 5. **Plan**: `wow-trade plan --interval <i> --dry-run --md [--cap GOLD]`.
    Spends the deployable gold on the methods' picks, most underweight method
    first. `--no-gear` skips the gear model (about a minute; its output is
-   reused for an hour). Then run `wow-trade carry --interval <i> --md` for
-   the three tier tables (see "Report"). Present both, with your checks.
+   reused for an hour). Its markdown ends with carry's three tier tables
+   sized to the same budget (see "Report"). Present both, with your checks.
 6. **Write it** once the user agrees: the same `plan` command without
    `--dry-run`. It writes the plan record (`~/.local/share/wow-trade/plans/`,
    which the ledger uses to tag buys by method) and loads the buy list named
@@ -86,12 +86,10 @@ interval without asking.
 9. **Gear picks** they buy go into the doc's experiment log with the
    prediction; fill in the outcome from the ledger at the next check.
 
-If the user picks a carry tier instead of the plan, there is no `plan` flag
-for it: write the buy list from that tier with `nix run .#wow-addons --
-buy-list FILE.tsv --name "Carry: <Mon D>, <h:mmam/pm>"` (TSV: item id, exact
-name, quantity, buy limit and list price per unit in copper) and a plan
-record by hand in the format `journalator ledger --help` gives, with method
-`carry`, so the buys are not counted as unmanaged.
+If the user picks a carry tier, plan again with `--tier
+conservative|balanced|high`: carry's picks then come only from that table
+(the tier and the safer ones), other methods are unchanged, and the plan
+record and buy list are written as usual.
 
 ## Judgment checklist
 
@@ -192,7 +190,8 @@ item are usually other suffixes, so check the exact one.
    deposits at the interval, list price, total net, p and its source,
    expected profit; totals and cash left. Explain the picks and anything
    you doubted or dropped.
-4. **Three tiers** for carries, from `carry --md`: high risk, balanced,
+4. **Three tiers** for carries, from the end of `plan --md` (the same
+   tables as `carry --md` at the plan's budget): high risk, balanced,
    conservative, each a complete alternative (not added together), with
    buy limit, quantity, cost, list price, net per unit, total net, ROI,
    deposit and break-even at the interval, evidence, and a totals row. If a

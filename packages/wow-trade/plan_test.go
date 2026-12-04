@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -160,5 +161,44 @@ func TestBuyListTSV(t *testing.T) {
 	want := "# item id\tname\tqty\tmax buy\tlist (copper)\n1\tOdd name, x\t5\t120\t300\n2\tB\t1\t50\t90\n"
 	if got != want {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestPlanTierPicksAndTables(t *testing.T) {
+	a, _ := evalCarry(row(1, "A", 2399, 1400, 0), params, nil, 0) // conservative
+	b := row(2, "B", 5000, 1000, 0)
+	b.Fills, b.FillHours = 2, 2
+	bp, _ := evalCarry(b, params, nil, 0) // high
+	c := row(3, "C", 2399, 1400, 0)
+	c.SettledMax = c.SettledMin * 13 / 10 // spread 1.3: balanced
+	cp, _ := evalCarry(c, params, nil, 0)
+	if a.Tier != "conservative" || bp.Tier != "high" || cp.Tier != "balanced" {
+		t.Fatalf("tiers %s %s %s", a.Tier, bp.Tier, cp.Tier)
+	}
+	all := []*Pick{a, bp, cp}
+	ids := func(ps []*Pick) (out []int) {
+		for _, p := range ps {
+			out = append(out, p.ItemID)
+		}
+		return out
+	}
+	for tier, want := range map[string]string{"": "[1 2 3]", "high": "[1 2 3]", "balanced": "[1 3]", "conservative": "[1]"} {
+		if got := fmt.Sprint(ids(tierPicks(all, tier))); got != want {
+			t.Errorf("tier %q: %s, want %s", tier, got, want)
+		}
+	}
+
+	r := &PlanReport{Name: "Plan: Dec 3, 10:45pm", IntervalH: 8, Budget: 100000, Tier: "balanced", Methods: []*MethodPlan{}}
+	for _, tier := range []string{"high", "balanced", "conservative"} {
+		r.CarryTiers = append(r.CarryTiers, planTier(all, tier, r.Budget))
+	}
+	var out strings.Builder
+	writePlanMarkdown(&out, r)
+	s := out.String()
+	for _, want := range []string{"## Carry tier tables", "`wow-trade carry --interval 8h --budget 10 --md`",
+		"### Balanced (the plan's carry picks come from this table)", "### Conservative\n", "| A (1) |"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("no %q in:\n%s", want, s)
+		}
 	}
 }
