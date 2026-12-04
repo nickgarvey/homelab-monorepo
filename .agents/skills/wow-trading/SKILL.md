@@ -174,7 +174,10 @@ method", steps 1–9:
    TSV to the scratchpad, one item per line: item id, exact item name, quantity,
    buy limit per unit and list price per unit at the destination (copper;
    tab-separated; lines starting with # are skipped). Then run
-   `nix run .#wow-addons -- buy-list <file> --name "Carry <date>"`. After a
+   `nix run .#wow-addons -- buy-list <file> --name "<Type>: <Date>, <Time>"`,
+   named by the kind of plan and the user's local time (US Pacific), never
+   UTC: e.g. `"Recipes: Dec 3, 8:01pm"`, `"Carry: Dec 4, 6:15pm"` (the user's
+   rule). A rewritten list gets the new time, so it imports again. After a
    `/reload`, the next auctioneer the user opens turns it into an
    Auctionator shopping list: an exact-name search per item, capped at the
    buy limit, with the quantity filled in the buy dialog. Tooltips get a

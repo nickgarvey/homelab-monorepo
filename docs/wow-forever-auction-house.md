@@ -166,8 +166,10 @@ from the newest 110 and 116 snapshots: the lowest unit price per item, and
 `nix run .#wow-addons -- collector-data status` shows how fresh the file is.
 
 A buy list from an analysis goes into the game the same way:
-`nix run .#wow-addons -- buy-list FILE.tsv` writes the
-AuctionatorNeutralHouse_BuyList addon. After a /reload, the first
+`nix run .#wow-addons -- buy-list FILE.tsv --name "<Type>: <Date>, <Time>"`
+writes the AuctionatorNeutralHouse_BuyList addon. Name each list by its kind
+and the user's local (US Pacific) time, never UTC, e.g. "Recipes: Dec 3,
+8:01pm". After a /reload, the first
 auctioneer opened turns it into an Auctionator shopping list, once per
 list. Each item is an exact-name search, capped at the buy limit, and the
 quantity is filled in Auctionator's commodity buy dialog. Item tooltips
