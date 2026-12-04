@@ -172,6 +172,20 @@ assert(tip(2) == "garvey.sh=900  40 min;  Auction (Alliance) x2=1000  today;"
   .. "garvey.sh=none listed  3 h;  Auction (Booty Bay) x2=200  1 day", tip(2))
 AUCTIONATOR_NEUTRAL_HOUSE_DATA.houses[110].time = 1800000000 - 3 * 86400
 assert(tip(1):find("garvey.sh=450  3 days", 1, true), tip(1))
+-- gear with a random suffix: each suffix (bonus id) has its own price, and a
+-- suffix with no listing is "none listed", not the cheapest other suffix
+AUCTIONATOR_NEUTRAL_HOUSE_DATA.houses[110].time = 1800000000 - 40 * 60
+AUCTIONATOR_NEUTRAL_HOUSE_DATA.houses[110].items["9849:12761"] = {30000, 1}
+AUCTIONATOR_NEUTRAL_HOUSE_DATA.houses[110].items["9849:12719"] = {2400, 4}
+local function suffixTip(bonus)
+  tipLines = {}
+  Auctionator.Tooltip.ShowTipWithPricingDBKey(tipFrame, {"7"},
+    "|cff1eff00|Hitem:9849::::::::30:1491:::1:" .. bonus .. "::::::|h[Conjurer's Hood]|h|r", 1)
+  return tipLines[1]
+end
+assert(suffixTip(12761) == "garvey.sh=30000  40 min", suffixTip(12761))
+assert(suffixTip(12719) == "garvey.sh=2400  40 min", suffixTip(12719))
+assert(suffixTip(12720) == "garvey.sh=none listed  40 min", suffixTip(12720))
 AUCTIONATOR_NEUTRAL_HOUSE_DATA = nil
 
 -- AuctionTip from elsewhere (no ShowTipWithPricingDBKey) is left alone

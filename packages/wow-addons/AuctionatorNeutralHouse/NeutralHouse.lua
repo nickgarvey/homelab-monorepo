@@ -265,14 +265,44 @@ local function MinutesText(seconds)
   return math.floor(minutes / 1440) .. " days"
 end
 
+-- The collector's key for an item link: the item id, or "<id>:<bonus ids>"
+-- (comma-separated) when the link has bonus ids, such as gear with a random
+-- suffix, whose price depends on the suffix. Fields after "item:": 1 id,
+-- 2-12 enchant, gems, level, spec, modifiers and context, 13 the number of
+-- bonus ids, then those. Also returns the plain item id.
+local function CollectorKey(link)
+  local id = C_Item.GetItemInfoInstant(link)
+  local body = link:match("item:([%-%d:]*)")
+  if not (id and body) then
+    return id, id
+  end
+  local fields = {}
+  for field in (body .. ":"):gmatch("([^:]*):") do
+    fields[#fields + 1] = field
+  end
+  local bonuses = {}
+  for i = 1, tonumber(fields[13]) or 0 do
+    local bonus = tonumber(fields[13 + i])
+    if bonus then
+      bonuses[#bonuses + 1] = bonus
+    end
+  end
+  if #bonuses > 0 then
+    return id .. ":" .. table.concat(bonuses, ","), id
+  end
+  return id, id
+end
+
 local function AddCollectorLine(tooltipFrame, houseID, multiplier)
   local data = AUCTIONATOR_NEUTRAL_HOUSE_DATA
   local house = houseID and data and data.houses and data.houses[houseID]
   if house == nil or tipContext.itemLink == nil then
     return
   end
-  local itemID = C_Item.GetItemInfoInstant(tipContext.itemLink)
-  local entry = itemID and house.items[itemID]
+  -- A suffix with no listing shows "none listed", not another suffix's
+  -- price: the plain id has an entry only for items listed without bonus ids.
+  local key, itemID = CollectorKey(tipContext.itemLink)
+  local entry = key and (house.items[key] or house.items[itemID])
   local value
   if entry then
     value = Auctionator.Utilities.CreatePaddedMoneyString(entry[1] * multiplier)

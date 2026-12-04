@@ -54,11 +54,12 @@ in
     d110=$root/listings/house=110/date=2026-11-30
     d116=$root/listings/house=116/date=2026-11-30
     mkdir -p $d110 $d116 $TMPDIR/wow/Interface/AddOns
-    snap() { duckdb -c "COPY (SELECT * FROM (VALUES $2) t(item_id, quantity, unit_price)) TO '$1' (FORMAT parquet)"; }
-    snap $d110/commodities-20261130T001000Z.parquet "(10620, 1, 999::BIGINT)"
-    snap $d110/commodities-20261130T002645Z.parquet "(10620, 3, 1500::BIGINT), (10620, 2, 1400), (2589, 10, NULL)"
-    snap $d110/auctions-20261130T002645Z.parquet "(15520, 1, 70000::BIGINT)"
-    snap $d116/auctions-20261130T002611Z.parquet "(10620, 4, 2970::BIGINT)"
+    snap() { duckdb -c "COPY (SELECT * FROM (VALUES $2) t(item_id, quantity, unit_price, bonus_lists)) TO '$1' (FORMAT parquet)"; }
+    snap $d110/commodities-20261130T001000Z.parquet "(10620, 1, 999::BIGINT, []::INTEGER[])"
+    snap $d110/commodities-20261130T002645Z.parquet "(10620, 3, 1500::BIGINT, []::INTEGER[]), (10620, 2, 1400, []), (2589, 10, NULL, [])"
+    # 9849 in two suffixes: each keeps its own lowest price
+    snap $d110/auctions-20261130T002645Z.parquet "(15520, 1, 70000::BIGINT, []::INTEGER[]), (9849, 1, 30000, [12761]), (9849, 1, 2400, [12719]), (9849, 1, 2500, [12719])"
+    snap $d116/auctions-20261130T002611Z.parquet "(10620, 4, 2970::BIGINT, []::INTEGER[])"
 
     run() { WOW_DIR=$TMPDIR/wow WOWAH_ROOT=$root WOW_DATES=2026-11-30 ${lib.getExe package} collector-data --out $TMPDIR/out; }
     run
@@ -71,6 +72,9 @@ in
       assert(h[110].items[10620][1] == 1400 and h[110].items[10620][2] == 5, 'lowest price, units of the newest snapshot')
       assert(h[110].items[15520][1] == 70000, 'auctions snapshot read too')
       assert(h[110].items[2589] == nil, 'no buyout, no entry')
+      assert(h[110].items['9849:12761'][1] == 30000, 'suffix 12761')
+      assert(h[110].items['9849:12719'][1] == 2400 and h[110].items['9849:12719'][2] == 2, 'suffix 12719')
+      assert(h[110].items[9849] == nil, 'suffixed gear has no plain entry')
       assert(h[116].items[10620][1] == 2970 and h[116].items[10620][2] == 4, 'house 116')
     "
     test -f $TMPDIR/out/AuctionatorNeutralHouse_Data.toc
