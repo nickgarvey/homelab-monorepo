@@ -1,0 +1,142 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// pick makes a carry-shaped pick of qty units at unit cost, listed at list
+// on 116 (15% cut), with a deposit and a chance to sell.
+func pick(method string, id, qty int, unit, list, dep int64, p float64) *Pick {
+	net := int64(float64(list)*0.85) - unit
+	return &Pick{Method: method, ItemID: id, Key: itoa(id), Name: "item " + itoa(id), BuyHouse: 110, SellHouse: 116,
+		BuyLimit: unit, Qty: qty, Cost: unit * int64(qty), ListPrice: list, NetUnit: net, TotalNet: net * int64(qty),
+		DepositUnit: dep, PSell: p, PSellSource: "market",
+		ExpectedUnit: int64(p*float64(net) - (1-p)*float64(dep))}
+}
+
+func TestAllocatePlanOrderAndBudget(t *testing.T) {
+	stats := []*MethodStat{
+		{Method: "carry", Enabled: true, Gap: 3000},
+		{Method: "gear", Enabled: true, Gap: 8000}, // most underweight: first
+		{Method: "crafts", Enabled: true, Gap: 5000},
+		{Method: "recipes", Enabled: false, Gap: 9000}, // disabled: never planned
+	}
+	picks := map[string][]*Pick{
+		"carry": {
+			pick("carry", 1, 10, 100, 200, 0, 1),   // 70 net on 100: 0.70/gold
+			pick("carry", 2, 10, 100, 300, 0, 1),   // 155 on 100: 1.55/gold, first
+			pick("carry", 3, 5, 100, 100, 50, 0.1), // loses in expectation: skipped
+		},
+		"gear": {pick("gear", 9, 1, 6000, 10000, 100, 0.5)},
+	}
+	plans, left := allocatePlan(stats, picks, 10000)
+	if len(plans) != 3 || plans[0].Method != "gear" || plans[1].Method != "crafts" || plans[2].Method != "carry" {
+		t.Fatalf("order: %+v", plans)
+	}
+	gear, crafts, carry := plans[0], plans[1], plans[2]
+	if gear.Budget != 8000 || gear.Spent != 6100 || len(gear.Items) != 1 {
+		t.Errorf("gear: %+v", gear)
+	}
+	if crafts.Note != "no picks" || crafts.Budget != 3900 {
+		t.Errorf("crafts: %+v", crafts)
+	}
+	// carry is offered min(gap 3000, left 3900) and takes the better pick
+	// first, then fills the rest from the other.
+	if carry.Budget != 3000 || len(carry.Items) != 2 || carry.Items[0].ItemID != 2 || carry.Items[0].Qty != 10 ||
+		carry.Items[1].ItemID != 1 || carry.Items[1].Qty != 10 {
+		t.Errorf("carry: %+v", carry)
+	}
+	if left != 10000-6100-2000 {
+		t.Errorf("left %d", left)
+	}
+}
+
+func TestAllocatePlanCutsToFit(t *testing.T) {
+	stats := []*MethodStat{{Method: "carry", Enabled: true, Gap: 1_000_000}}
+	p := pick("carry", 1, 10, 100, 300, 10, 0.9)
+	p.ladder = []Level{{100, 4}, {120, 20}}
+	p.Cost, p.BuyLimit = 4*100+6*120, 120
+	plans, left := allocatePlan(stats, map[string][]*Pick{"carry": {p}}, 690)
+	it := plans[0].Items
+	// 5 units: 4 at 1s + 1 at 1s 20c = 520, deposits 50 → 570 ≤ 690; 6 would be 640 + 60.
+	if len(it) != 1 || it[0].Qty != 5 || it[0].Cost != 520 || it[0].Deposits != 50 || !it[0].ReducedByCap || it[0].MaxUnit != 120 {
+		t.Fatalf("items: %+v", it)
+	}
+	if left != 690-570 || !strings.Contains(plans[0].Note, "stays cash") {
+		t.Errorf("left %d note %q", left, plans[0].Note)
+	}
+}
+
+func TestAllocatePlanCapsAndGaps(t *testing.T) {
+	// A method at or over its target gets nothing; an item goes to one method.
+	stats := []*MethodStat{
+		{Method: "carry", Enabled: true, Gap: 5000},
+		{Method: "gear", Enabled: true, Gap: -10},
+		{Method: "recipes", Enabled: true, Gap: 4000},
+	}
+	picks := map[string][]*Pick{
+		"carry":   {pick("carry", 1, 10, 100, 300, 0, 1)},
+		"gear":    {pick("gear", 2, 1, 100, 300, 0, 1)},
+		"recipes": {pick("recipes", 1, 10, 100, 300, 0, 1), pick("recipes", 3, 2, 100, 300, 0, 1)},
+	}
+	plans, _ := allocatePlan(stats, picks, 100000)
+	byID := map[string]*MethodPlan{}
+	for _, mp := range plans {
+		byID[mp.Method] = mp
+	}
+	if len(byID["gear"].Items) != 0 || byID["gear"].Note != "at or over its target" {
+		t.Errorf("gear: %+v", byID["gear"])
+	}
+	if r := byID["recipes"]; len(r.Items) != 1 || r.Items[0].ItemID != 3 {
+		t.Errorf("recipes should skip item 1 taken by carry: %+v", r)
+	}
+	// A pick is never bought beyond its size cap, even with gold to spare.
+	if c := byID["carry"]; c.Items[0].Qty != 10 || c.Spent != 1000 {
+		t.Errorf("carry: %+v", c)
+	}
+}
+
+func TestAllocatePlanNoLimit(t *testing.T) {
+	stats := []*MethodStat{{Method: "carry", Enabled: true, Gap: 1 << 50}}
+	plans, left := allocatePlan(stats, map[string][]*Pick{"carry": {pick("carry", 1, 10, 100, 300, 5, 1)}}, -1)
+	if plans[0].Budget != -1 || plans[0].Items[0].Qty != 10 || left != -1 {
+		t.Errorf("%+v left %d", plans[0], left)
+	}
+}
+
+func TestApplyOwnPSell(t *testing.T) {
+	l := &Ledger{Items: []ItemHouse{
+		{ItemID: ref(1), Key: ref("1"), House: ref(116), Listings: 3, SellThrough: ref(0.25)},
+		{ItemID: ref(2), Key: ref("2"), House: ref(116), Listings: 2, SellThrough: ref(0.0)},
+	}}
+	a, b := pick("carry", 1, 1, 100, 300, 20, 0.9), pick("carry", 2, 1, 100, 300, 20, 0.9)
+	applyOwnPSell(a, l)
+	applyOwnPSell(b, l)
+	if a.PSell != 0.25 || a.PSellSource != "own" || a.ExpectedUnit != 24 {
+		t.Errorf("own: %+v", a)
+	}
+	if b.PSell != 0.9 || b.PSellSource != "market" {
+		t.Errorf("under 3 listings keeps the market p: %+v", b)
+	}
+}
+
+func TestPlanName(t *testing.T) {
+	now := time.Date(2026, 12, 4, 6, 45, 0, 0, time.UTC) // 10:45pm PST on Dec 3
+	if got := planName(now); got != "Plan: Dec 3, 10:45pm" {
+		t.Errorf("planName = %q", got)
+	}
+}
+
+func TestBuyListTSV(t *testing.T) {
+	got := buyListTSV([]PlanItem{
+		{ItemID: 1, Name: `Odd "name"; x`, Qty: 2, MaxUnit: 100, ListUnit: 300},
+		{ItemID: 2, Name: "B", Qty: 1, MaxUnit: 50, ListUnit: 90},
+		{ItemID: 1, Name: "A", Qty: 3, MaxUnit: 120, ListUnit: 300},
+	})
+	want := "# item id\tname\tqty\tmax buy\tlist (copper)\n1\tOdd name, x\t5\t120\t300\n2\tB\t1\t50\t90\n"
+	if got != want {
+		t.Errorf("got %q", got)
+	}
+}

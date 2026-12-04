@@ -42,6 +42,26 @@ Commands:
           or WOW_TRADE_GEAR_DIR), checks picks against the Auctionator scan
             --interval 2h|8h|24h  --md
             --reuse               re-check the last model output (after a scan)
+  status  the bank alt's portfolio by method: gold at cost by location,
+          deposits out, 7-day realised return per gold-day, graduation,
+          target share, gap; unmanaged holdings; free gold, buffer,
+          deployable
+            --interval 2h|8h|24h  for the freshness verdict (default 8h)
+            --md                  markdown instead of JSON
+  flags   wrong-house flags (move, stop, draining) for every item the bank
+          alt holds or has listed, with the gold per day each costs
+            --interval 2h|8h|24h  listing length (default 8h)
+            --md                  markdown instead of JSON
+  plan    spend the deployable gold on the methods' picks, most underweight
+          method first; write the plan record ($WOW_TRADE_PLANS, default
+          ~/.local/share/wow-trade/plans/<UTC>.json) and the buy list
+          ("Plan: <Mon D>, <h:mmam>" Pacific). Stops (exit 1) when the
+          freshness gate fails.
+            --interval 2h|8h|24h  required: the check interval
+            --cap GOLD            spend at most this
+            --dry-run             write nothing
+            --force               plan even when the gate fails
+            --md                  markdown instead of JSON
 
 Environment: WOWAH_ROOT, WOWGD_ROOT (local copies; default ~/wow-ah,
 ~/wow-gamedata), WOW_DIR (the WoW Forever directory), DUCKDB, JOURNALATOR,
@@ -123,6 +143,62 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		return 0, enc.Encode(r)
 	case "recipes", "gear":
 		return runMethod(cmd, fs, args, interval, w, now)
+	case "status", "flags":
+		md := fs.Bool("md", false, "")
+		if err := fs.Parse(args); err != nil {
+			return 2, err
+		}
+		h, err := parseInterval(*interval)
+		if err != nil {
+			return 2, err
+		}
+		if cmd == "status" {
+			p, _, _, _, err := gatherPortfolio(now, h, nil)
+			if err != nil {
+				return 2, err
+			}
+			if *md {
+				writeStatusMarkdown(w, p)
+				return 0, nil
+			}
+			return 0, encodeJSON(w, p)
+		}
+		r, err := runFlags(now, h)
+		if err != nil {
+			return 2, err
+		}
+		if *md {
+			writeFlagsMarkdown(w, r)
+			return 0, nil
+		}
+		return 0, encodeJSON(w, r)
+	case "plan":
+		capGold := fs.Float64("cap", 0, "")
+		dry := fs.Bool("dry-run", false, "")
+		force := fs.Bool("force", false, "")
+		md := fs.Bool("md", false, "")
+		if err := fs.Parse(args); err != nil {
+			return 2, err
+		}
+		set := false
+		fs.Visit(func(f *flag.Flag) { set = set || f.Name == "interval" })
+		if !set {
+			return 2, errors.New("plan needs --interval 2h|8h|24h (the check interval the user confirmed)")
+		}
+		h, err := parseInterval(*interval)
+		if err != nil {
+			return 2, err
+		}
+		r, code, err := runPlan(now, h, int64(math.Round(*capGold*10000)), *dry, *force)
+		if err != nil {
+			return 2, err
+		}
+		if *md {
+			writePlanMarkdown(w, r)
+		} else if err := encodeJSON(w, r); err != nil {
+			return 2, err
+		}
+		return code, nil
 	}
 	return 2, fmt.Errorf("unknown command %q (see --help)", cmd)
 }
@@ -252,4 +328,10 @@ func runCarry(now time.Time, intervalH int, dir string, budget int64) (*CarryRep
 		return nil, errors.New("no directions")
 	}
 	return r, nil
+}
+
+func encodeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
 }

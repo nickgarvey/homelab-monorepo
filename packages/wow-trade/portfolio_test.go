@@ -1,0 +1,216 @@
+package main
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func ref[T any](v T) *T { return &v }
+
+var tnow = time.Date(2026, 12, 10, 6, 0, 0, 0, time.UTC)
+
+// lot makes a finished-or-open lot: n units at unit cost, bought days ago,
+// last event lastDays ago.
+func lot(method string, id int, units int64, unit float64, days, lastDays float64) Lot {
+	b := tnow.Add(-time.Duration(days * 24 * float64(time.Hour)))
+	return Lot{
+		Character: BankAlt, Method: method, Item: "item", ItemID: ref(id), Key: ref(itoa(id)), Bought: b.Unix(),
+		Units: units, UnitCost: unit, Cost: int64(unit * float64(units)),
+		LastEventUTC: tnow.Add(-time.Duration(lastDays * 24 * float64(time.Hour))).Format(time.RFC3339),
+	}
+}
+
+func itoa(i int) string { return strconv.Itoa(i) }
+
+// sold makes a lot whose units all sold over listings posts.
+func sold(method string, id int, listings int, realised int64, goldDays, days, lastDays float64) Lot {
+	l := lot(method, id, int64(listings), 10000, days, lastDays)
+	l.Listings, l.Sold, l.Realised, l.GoldDays, l.Status = listings, int64(listings), realised, goldDays, "sold"
+	return l
+}
+
+func withMethods(t *testing.T, ms []Method) {
+	old := methods
+	methods = ms
+	t.Cleanup(func() { methods = old })
+}
+
+func gold(g int64) []Holding {
+	c := g * 10000
+	return []Holding{{Character: "Bankalt-Gur", Location: "gold", Gold: &c, MailMoney: ref(int64(0))}}
+}
+
+func stat(p *Portfolio, id string) *MethodStat {
+	for _, s := range p.Methods {
+		if s.Method == id {
+			return s
+		}
+	}
+	return nil
+}
+
+func TestGraduation(t *testing.T) {
+	cases := []struct {
+		name string
+		s    MethodStat
+		want bool
+	}{
+		{"proven", MethodStat{Finished: 20, Days: 3, RealisedAll: 1}, true},
+		{"too few listings", MethodStat{Finished: 19, Days: 5, RealisedAll: 1000}, false},
+		{"too short", MethodStat{Finished: 40, Days: 2.9, RealisedAll: 1000}, false},
+		{"losing", MethodStat{Finished: 40, Days: 5, RealisedAll: 0}, false},
+	}
+	for _, c := range cases {
+		if got := graduated(&c.s); got != c.want {
+			t.Errorf("%s: graduated = %v", c.name, got)
+		}
+	}
+}
+
+func TestPortfolioNoneGraduated(t *testing.T) {
+	withMethods(t, []Method{{ID: "carry", Enabled: true}, {ID: "gear", Enabled: true}, {ID: "crafts"}})
+	// 100g free; carry holds 10 units at 1g listed with 1s of deposits out.
+	open := lot("carry", 1, 10, 10000, 1, 0.5)
+	open.Listed, open.DepositsOut, open.Listings = 10, 100, 1
+	p := computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: []Lot{open}}, Holdings: gold(100), Market: Market{}})
+	if !p.NoneGraduated {
+		t.Fatal("expected none graduated")
+	}
+	if *p.Deployable != 90*10000 || p.Buffer != 10*10000 {
+		t.Errorf("buffer %d deployable %d", p.Buffer, *p.Deployable)
+	}
+	carry, gear, crafts := stat(p, "carry"), stat(p, "gear"), stat(p, "crafts")
+	if carry.AtCost["auction"] != 100000 || carry.Current != 100100 {
+		t.Errorf("carry at cost %+v current %d", carry.AtCost, carry.Current)
+	}
+	if p.Bankroll != 1000000+100100 {
+		t.Errorf("bankroll %d", p.Bankroll)
+	}
+	// Two enabled methods, even split: 50% each (the cap), crafts disabled.
+	if carry.TargetShare != 0.5 || gear.TargetShare != 0.5 || crafts.TargetShare != 0 || crafts.State != "inactive" {
+		t.Errorf("shares carry %v gear %v crafts %v (%s)", carry.TargetShare, gear.TargetShare, crafts.TargetShare, crafts.State)
+	}
+	if carry.Gap != carry.Target-carry.Current || gear.Gap != gear.Target {
+		t.Errorf("gaps carry %d gear %d", carry.Gap, gear.Gap)
+	}
+
+	// One enabled method alone is still held to the 50% cap; the rest is cash.
+	withMethods(t, []Method{{ID: "carry", Enabled: true}})
+	p = computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{}, Holdings: gold(100), Market: Market{}})
+	if s := stat(p, "carry"); s.TargetShare != 0.5 || s.Target != 500000 {
+		t.Errorf("lone method: %v %d", s.TargetShare, s.Target)
+	}
+	if !strings.Contains(strings.Join(p.Notes, "\n"), "stays cash") {
+		t.Errorf("notes: %v", p.Notes)
+	}
+}
+
+func TestPortfolioGraduatedSplit(t *testing.T) {
+	withMethods(t, []Method{{ID: "carry", Enabled: true}, {ID: "gear", Enabled: true}, {ID: "recipes", Enabled: true}, {ID: "crafts", Enabled: true}})
+	var lots []Lot
+	// carry: 25 finished listings over 5 days, +10g on 100 gold-days (0.1/day), recent.
+	lots = append(lots, sold("carry", 1, 25, 100000, 100, 5, 1))
+	// gear: proven, +3g on 100 gold-days (0.03/day).
+	lots = append(lots, sold("gear", 2, 30, 30000, 100, 6, 2))
+	// recipes: proven, but lost money in the last 7 days → demoted.
+	lots = append(lots, sold("recipes", 3, 30, 50000, 50, 20, 15)) // old profit, outside the window
+	lots = append(lots, sold("recipes", 4, 5, -20000, 10, 2, 1))   // recent loss
+	// crafts: unproven.
+	lots = append(lots, sold("crafts", 5, 5, 1000, 1, 1, 0.5))
+	p := computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: lots}, Holdings: gold(1000), Market: Market{}})
+	if p.NoneGraduated {
+		t.Fatal("carry and gear graduated")
+	}
+	carry, gear, rec, crafts := stat(p, "carry"), stat(p, "gear"), stat(p, "recipes"), stat(p, "crafts")
+	if carry.State != "graduated" || gear.State != "graduated" || rec.State != "demoted" || crafts.State != "experimental" {
+		t.Fatalf("states %s %s %s %s", carry.State, gear.State, rec.State, crafts.State)
+	}
+	if rec.Return7d == nil || *rec.Return7d >= 0 {
+		t.Errorf("recipes 7-day return %v", rec.Return7d)
+	}
+	// Experiments (recipes demoted + crafts) share 15%.
+	if rec.TargetShare != 0.075 || crafts.TargetShare != 0.075 {
+		t.Errorf("experiment shares %v %v", rec.TargetShare, crafts.TargetShare)
+	}
+	// Proven split 85% by return 0.1 : 0.03 → carry 65.4% capped at 50%, gear
+	// gets the rest of the proven slice, 35%.
+	if carry.TargetShare != 0.5 || math.Abs(gear.TargetShare-0.35) > 0.001 {
+		t.Errorf("proven shares carry %v gear %v", carry.TargetShare, gear.TargetShare)
+	}
+}
+
+func TestWaterFill(t *testing.T) {
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	got := waterFill([]float64{1, 1, 1}, 0.85, 0.5)
+	for _, g := range got {
+		if !near(g, 0.85/3) {
+			t.Errorf("even: %v", got)
+		}
+	}
+	got = waterFill([]float64{0.9, 0.1}, 0.85, 0.5)
+	if !near(got[0], 0.5) || !near(got[1], 0.35) {
+		t.Errorf("capped: %v", got)
+	}
+	// One proven method: capped, the rest is cash.
+	got = waterFill([]float64{0.2}, 0.85, 0.5)
+	if !near(got[0], 0.5) {
+		t.Errorf("single: %v", got)
+	}
+	got = waterFill([]float64{0, 0}, 0.85, 0.5)
+	if !near(got[0], 0.425) || !near(got[1], 0.425) {
+		t.Errorf("zero weights split evenly: %v", got)
+	}
+}
+
+func TestPortfolioLocationsAndUnmanaged(t *testing.T) {
+	withMethods(t, []Method{{ID: "carry", Enabled: true}})
+	// carry bought 10 at 50c: 4 listed, 6 held. The snapshot has 3 in bags,
+	// 2 in the bank, 4 listed, and 5 more in mail no lot accounts for, plus
+	// an own-stock lot valued at the floor.
+	l := lot("carry", 7, 10, 50, 1, 0.1)
+	l.Listed, l.Held, l.Listings = 4, 6, 1
+	own := lot(unmanaged, 8, 2, 0, 1, 0.1)
+	own.OwnStock, own.Held = true, 2
+	hs := gold(10)
+	add := func(loc string, id, n int, house *int) {
+		hs = append(hs, Holding{Character: BankAlt, Location: loc, ItemID: ref(id), Key: ref(itoa(id) + ":"), Count: ref(n), House: house, Status: ref("active")})
+	}
+	add("bags", 7, 3, nil)
+	add("bank", 7, 2, nil)
+	add("auction", 7, 4, ref(116))
+	add("mail", 7, 5, nil)
+	add("bags", 8, 2, nil)
+	mkt := Market{7: {116: {Floor: 80}}, 8: {110: {Floor: 300}, 116: {Floor: 200}}}
+	p := computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: []Lot{l, own}}, Holdings: hs, Market: mkt})
+	c := stat(p, "carry")
+	want := map[string]int64{"auction": 200, "bags": 150, "bank": 100, "mail": 50}
+	for k, v := range want {
+		if c.AtCost[k] != v {
+			t.Errorf("carry %s = %d, want %d (%+v)", k, c.AtCost[k], v, c.AtCost)
+		}
+	}
+	u := p.Unmanaged
+	// Own stock: 2 at the lower floor 200; the 4 mail units left over at 80.
+	if u.AtCost["bags"] != 400 || u.AtCost["mail"] != 4*80 || u.ValuedAtMkt != 400+320 {
+		t.Errorf("unmanaged %+v (market %d)", u.AtCost, u.ValuedAtMkt)
+	}
+}
+
+func TestPortfolioNoHoldings(t *testing.T) {
+	withMethods(t, []Method{{ID: "carry", Enabled: true}})
+	p := computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{}, Market: Market{}})
+	if p.FreeGold != nil || p.Deployable != nil || p.HoldingsKnown {
+		t.Errorf("free %v deployable %v", p.FreeGold, p.Deployable)
+	}
+	if s := stat(p, "carry"); s.TargetShare != 0.5 || s.Target != 0 || s.Gap != 0 {
+		t.Errorf("shares without gold: %+v", s)
+	}
+	// --cap stands in for the gold.
+	p = computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{}, Market: Market{}, AssumeGold: ref(int64(100000))})
+	if p.FreeGold == nil || *p.Deployable != 90000 || stat(p, "carry").Gap != 50000 {
+		t.Errorf("assumed gold: %+v", p)
+	}
+}

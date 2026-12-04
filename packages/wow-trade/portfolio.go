@@ -1,0 +1,813 @@
+// The method portfolio (`wow-trade status`): the bank alt's gold by trading
+// method at cost, each method's realised return and graduation, and the
+// target share each should hold (epic nix-g01HJ, "Allocation").
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os/exec"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Method is one asset class: a way of picking trades. Screen returns its
+// picks for the run (the shape `carry` prints); a method with no screen yet
+// (crafts) has no picks, and a disabled one gets no target.
+type Method struct {
+	ID      string
+	Enabled bool
+	Screen  func(ScreenCtx) ([]*Pick, []string, error) // picks, notes
+}
+
+// ScreenCtx is what a screen gets from `wow-trade plan`.
+type ScreenCtx struct {
+	Now       time.Time
+	IntervalH int
+}
+
+// methods is the registry, in report order. A new method is one line here.
+var methods = []Method{
+	{ID: "carry", Enabled: true, Screen: carryScreen},
+	{ID: "gear"},    // Screen: gearScreen once gear.go lands
+	{ID: "recipes"}, // Screen: recipesScreen once recipes.go lands
+	{ID: "crafts"},  // needs professions
+}
+
+func carryScreen(c ScreenCtx) ([]*Pick, []string, error) {
+	r, err := runCarry(c.Now, c.IntervalH, "both", 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	return r.Picks, r.Notes, nil
+}
+
+func methodByID(id string) (Method, bool) {
+	for _, m := range methods {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return Method{}, false
+}
+
+const unmanaged = "unmanaged"
+
+// Graduation: a method is proven after this many finished listings over
+// this many days with a positive realised return after deposits.
+const (
+	GraduateListings = 20
+	GraduateDays     = 3.0
+	ReturnWindow     = 7 * 24 * time.Hour
+	ProvenSlice      = 1 - ExperimentSlice
+)
+
+// Lot is one `journalator ledger` lot line.
+type Lot struct {
+	Character    string  `json:"character"`
+	Method       string  `json:"method"`
+	Plan         *string `json:"plan"`
+	OwnStock     bool    `json:"own_stock"`
+	Item         string  `json:"item"`
+	ItemID       *int    `json:"item_id"`
+	Key          *string `json:"key"`
+	Bought       int64   `json:"bought"`
+	Units        int64   `json:"units"`
+	UnitCost     float64 `json:"unit_cost"`
+	Cost         int64   `json:"cost"`
+	Houses       []int   `json:"houses"`
+	Listings     int     `json:"listings"`
+	Sold         int64   `json:"sold"`
+	Expired      int64   `json:"expired"`
+	Cancelled    int64   `json:"cancelled"`
+	Vendored     int64   `json:"vendored"`
+	Listed       int64   `json:"listed"`
+	Held         int64   `json:"held"`
+	Net          int64   `json:"net"`
+	DepositsLost int64   `json:"deposits_lost"`
+	DepositsOut  int64   `json:"deposits_out"`
+	Realised     int64   `json:"realised"`
+	GoldDays     float64 `json:"gold_days"` // gold (not copper) × days
+	Status       string  `json:"status"`
+	LastEventUTC string  `json:"last_event_utc"`
+}
+
+// ItemHouse is one `journalator ledger` item_house line.
+type ItemHouse struct {
+	Item         string   `json:"item"`
+	ItemID       *int     `json:"item_id"`
+	Key          *string  `json:"key"`
+	House        *int     `json:"house"`
+	Listings     int      `json:"listings"`
+	Sold         int64    `json:"sold"`
+	Expired      int64    `json:"expired"`
+	SellThrough  *float64 `json:"sell_through"`
+	Net          int64    `json:"net"`
+	DepositsLost int64    `json:"deposits_lost"`
+}
+
+// Ledger is the bank alt's ledger.
+type Ledger struct {
+	Lots  []Lot
+	Items []ItemHouse
+}
+
+func (l Lot) key() string {
+	if l.Key != nil {
+		return normKey(*l.Key)
+	}
+	if l.ItemID != nil {
+		return strconv.Itoa(*l.ItemID)
+	}
+	return "name:" + strings.ToLower(l.Item)
+}
+
+func (l Lot) lastEvent() time.Time {
+	t, err := time.Parse(time.RFC3339, l.LastEventUTC)
+	if err != nil {
+		return time.Unix(l.Bought, 0)
+	}
+	return t
+}
+
+// normKey makes holdings' "<id>:" for a plain item the ledger's "<id>".
+func normKey(k string) string { return strings.TrimSuffix(k, ":") }
+
+// keyItemID is the item id at the front of a key, 0 if none.
+func keyItemID(k string) int {
+	if i := strings.IndexByte(k, ':'); i >= 0 {
+		k = k[:i]
+	}
+	n, _ := strconv.Atoi(k)
+	return n
+}
+
+// readLedger runs `journalator ledger --character <bank alt>`; the plan
+// records come from $WOW_TRADE_PLANS or journalator's default, as plan writes.
+func readLedger() (*Ledger, error) {
+	cmd := exec.Command(envOr("JOURNALATOR", "journalator"), "ledger", "--character", BankAlt, "--plans", plansDir())
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("journalator ledger: %v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return parseLedger(&stdout)
+}
+
+func parseLedger(r io.Reader) (*Ledger, error) {
+	out := &Ledger{}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 1<<20), 1<<24)
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var t struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(line, &t); err != nil {
+			return nil, fmt.Errorf("journalator ledger: %v", err)
+		}
+		switch t.Type {
+		case "lot":
+			var l Lot
+			if err := json.Unmarshal(line, &l); err != nil {
+				return nil, fmt.Errorf("journalator ledger: %v", err)
+			}
+			out.Lots = append(out.Lots, l)
+		case "item_house":
+			var ih ItemHouse
+			if err := json.Unmarshal(line, &ih); err != nil {
+				return nil, fmt.Errorf("journalator ledger: %v", err)
+			}
+			out.Items = append(out.Items, ih)
+		}
+	}
+	return out, sc.Err()
+}
+
+// ownSellThrough is the user's sell-through of an item on a house from the
+// ledger, when it rests on at least 3 listings there.
+func (l *Ledger) ownSellThrough(key string, house int) (float64, bool) {
+	if l == nil {
+		return 0, false
+	}
+	for _, ih := range l.Items {
+		if ih.House == nil || *ih.House != house || ih.SellThrough == nil || ih.Listings < 3 {
+			continue
+		}
+		if (ih.Key != nil && normKey(*ih.Key) == key) || (ih.Key == nil && ih.ItemID != nil && strconv.Itoa(*ih.ItemID) == key) {
+			return *ih.SellThrough, true
+		}
+	}
+	return 0, false
+}
+
+// MarketRow is one row of sql/market.sql.
+type MarketRow struct {
+	House      int     `json:"house"`
+	ItemID     int     `json:"item_id"`
+	Name       string  `json:"name"`
+	VendorSell int64   `json:"vendor_sell"`
+	Floor      int64   `json:"floor"`       // lowest unit price on the latest snapshot; 0: none listed
+	FloorUnits int64   `json:"floor_units"` // units at that price
+	Units      int64   `json:"units"`       // units listed in all
+	Buys       int64   `json:"buys"`        // real buys over the lookback
+	Hours      float64 `json:"hours"`       // hours of snapshots behind buys
+	Snapshot   string  `json:"snapshot"`
+}
+
+// Market is the market by item id and house.
+type Market map[int]map[int]MarketRow
+
+func (m Market) at(id, house int) (MarketRow, bool) {
+	r, ok := m[id][house]
+	return r, ok
+}
+
+// readMarket runs sql/market.sql for the items.
+func readMarket(now time.Time, ids []int) (Market, error) {
+	out := Market{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []MarketRow
+	if err := runSQL("market.sql", map[string]any{
+		"wowah_root": wowahRoot(), "ids": ids, "lookback": now.Add(-Lookback),
+	}, &rows); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if out[r.ItemID] == nil {
+			out[r.ItemID] = map[int]MarketRow{}
+		}
+		out[r.ItemID][r.House] = r
+	}
+	return out, nil
+}
+
+// lowFloor is the lower of the two houses' floors, for valuing an item with
+// no known cost; 0 when neither lists it.
+func (m Market) lowFloor(id int) int64 {
+	var lo int64
+	for _, r := range m[id] {
+		if r.Floor > 0 && (lo == 0 || r.Floor < lo) {
+			lo = r.Floor
+		}
+	}
+	return lo
+}
+
+// Locations an item can be at; "held" is bags, bank or mail when there is no
+// holdings snapshot to say which.
+var locations = []string{"bags", "bank", "mail", "auction", "held"}
+
+// MethodStat is one method's line of the portfolio. Money is copper.
+type MethodStat struct {
+	Method      string           `json:"method"`
+	Enabled     bool             `json:"enabled"`
+	HasScreen   bool             `json:"has_screen"`
+	State       string           `json:"state"` // graduated, experimental, demoted, inactive, unmanaged
+	AtCost      map[string]int64 `json:"at_cost"`
+	Holdings    int64            `json:"holdings"`     // sum of at_cost
+	DepositsOut int64            `json:"deposits_out"` // deposits of units listed now
+	Current     int64            `json:"current"`      // holdings + deposits out
+	OpenLots    int              `json:"open_lots"`
+	// The last 7 days: lots with an event in the window.
+	Realised7d int64    `json:"realised_7d"`
+	GoldDays7d float64  `json:"gold_days_7d"`
+	Return7d   *float64 `json:"return_7d"` // gold earned per gold-day tied up
+	// Lifetime, for graduation.
+	RealisedAll  int64    `json:"realised_all"`
+	GoldDaysAll  float64  `json:"gold_days_all"`
+	ReturnAll    *float64 `json:"return_all"`
+	Finished     int      `json:"finished_listings"`
+	Days         float64  `json:"days"`
+	Graduated    bool     `json:"graduated"`
+	TargetShare  float64  `json:"target_share"`
+	Target       int64    `json:"target"`
+	Gap          int64    `json:"gap"` // target − current; positive: underweight
+	ValuedAtMkt  int64    `json:"valued_at_market"`
+	UnvaluedKeys []string `json:"unvalued,omitempty"` // held items with no cost and no floor
+}
+
+// Portfolio is the output of `wow-trade status`.
+type Portfolio struct {
+	Generated     time.Time     `json:"generated"`
+	BankAlt       string        `json:"bank_alt"`
+	FreshOK       bool          `json:"fresh_ok"`
+	FreshProblems []string      `json:"fresh_problems"`
+	HoldingsKnown bool          `json:"holdings_known"`
+	HoldingsNote  string        `json:"holdings_note,omitempty"`
+	FreeGold      *int64        `json:"free_gold"` // null: no holdings snapshot
+	MailGold      int64         `json:"mail_gold"`
+	Buffer        int64         `json:"buffer"`
+	Deployable    *int64        `json:"deployable"`
+	Bankroll      int64         `json:"bankroll"`
+	NoneGraduated bool          `json:"none_graduated"`
+	Methods       []*MethodStat `json:"methods"`
+	Unmanaged     *MethodStat   `json:"unmanaged"`
+	Notes         []string      `json:"notes"`
+}
+
+// PortfolioInput is everything the portfolio is computed from.
+type PortfolioInput struct {
+	Now          time.Time
+	Ledger       *Ledger
+	Holdings     []Holding // all characters; the bank alt's are used
+	HoldingsNote string
+	Market       Market
+	// AssumeGold stands in for the bank alt's gold when the snapshot has
+	// none (plan --cap with no holdings).
+	AssumeGold *int64
+}
+
+// heldItems is the bank alt's tradable items in the holdings snapshot, by
+// key and location ("auction" for active listings), and the item ids.
+func heldItems(hs []Holding) map[string]map[string]int64 {
+	out := map[string]map[string]int64{}
+	for _, h := range hs {
+		if !sameCharacter(h.Character, BankAlt) || h.Location == "gold" || h.Count == nil || h.ItemID == nil {
+			continue
+		}
+		if h.Bound != nil && *h.Bound {
+			continue
+		}
+		if h.Location == "auction" && h.Status != nil && *h.Status != "active" {
+			continue // sold: the gold is on its way by mail
+		}
+		k := strconv.Itoa(*h.ItemID)
+		if h.Key != nil && normKey(*h.Key) != "" {
+			k = normKey(*h.Key)
+		}
+		if out[k] == nil {
+			out[k] = map[string]int64{}
+		}
+		out[k][h.Location] += int64(*h.Count)
+	}
+	return out
+}
+
+// bankGold is the bank alt's gold and the money waiting in its mail.
+func bankGold(hs []Holding) (gold *int64, mail int64) {
+	for _, h := range hs {
+		if h.Location == "gold" && sameCharacter(h.Character, BankAlt) && h.Gold != nil {
+			g := *h.Gold
+			gold = &g
+			if h.MailMoney != nil {
+				mail = *h.MailMoney
+			}
+		}
+	}
+	return gold, mail
+}
+
+// computePortfolio values the bank alt's holdings by method and sets the
+// targets. Pure, for the tests.
+func computePortfolio(in PortfolioInput) *Portfolio {
+	p := &Portfolio{Generated: in.Now.UTC(), BankAlt: BankAlt, FreshOK: true, FreshProblems: []string{}, Notes: []string{}}
+	stats := map[string]*MethodStat{}
+	get := func(id string) *MethodStat {
+		s := stats[id]
+		if s == nil {
+			s = &MethodStat{Method: id, AtCost: map[string]int64{}}
+			if m, ok := methodByID(id); ok {
+				s.Enabled, s.HasScreen = m.Enabled, m.Screen != nil
+			}
+			stats[id] = s
+		}
+		return s
+	}
+	for _, m := range methods {
+		get(m.ID)
+	}
+	get(unmanaged)
+
+	held := heldItems(in.Holdings)
+	p.HoldingsKnown = len(in.Holdings) > 0
+	gold, mail := bankGold(in.Holdings)
+	if gold == nil {
+		p.HoldingsKnown = false
+		gold = in.AssumeGold
+	}
+	p.HoldingsNote = in.HoldingsNote
+
+	// Each lot's units still owned, oldest lot first per key, placed at the
+	// locations the snapshot shows for the key: listed units on the auction
+	// house, held units in bags, then bank, then mail.
+	var lots []Lot
+	if in.Ledger != nil {
+		lots = append(lots, in.Ledger.Lots...)
+	}
+	sort.SliceStable(lots, func(i, j int) bool { return lots[i].Bought < lots[j].Bought })
+	window := in.Now.Add(-ReturnWindow)
+	type span struct{ first, last time.Time }
+	spans := map[string]*span{}
+	for _, l := range lots {
+		s := get(l.Method)
+		k := l.key()
+		unit := int64(math.Round(l.UnitCost))
+		if l.OwnStock || unit == 0 {
+			if f := in.Market.lowFloor(keyItemID(k)); f > 0 {
+				unit = f
+				s.ValuedAtMkt += f * (l.Listed + l.Held)
+			} else if l.Listed+l.Held > 0 {
+				s.UnvaluedKeys = append(s.UnvaluedKeys, l.Item)
+			}
+		}
+		if l.Listed > 0 {
+			s.AtCost["auction"] += unit * l.Listed
+			if c := held[k]; c != nil {
+				c["auction"] -= min(c["auction"], l.Listed)
+			}
+		}
+		left := l.Held
+		if p.HoldingsKnown {
+			for _, loc := range []string{"bags", "bank", "mail"} {
+				if c := held[k]; c != nil && left > 0 {
+					n := min(left, c[loc])
+					c[loc] -= n
+					left -= n
+					s.AtCost[loc] += unit * n
+				}
+			}
+		}
+		s.AtCost["held"] += unit * left
+		s.DepositsOut += l.DepositsOut
+		if l.Listed+l.Held > 0 {
+			s.OpenLots++
+		}
+
+		s.RealisedAll += l.Realised
+		s.GoldDaysAll += l.GoldDays
+		if !l.lastEvent().Before(window) || !time.Unix(l.Bought, 0).Before(window) {
+			s.Realised7d += l.Realised
+			s.GoldDays7d += l.GoldDays
+		}
+		// Finished listings: posts that ended in a sale or expiry. A lot with
+		// units listed has one post still up.
+		open := 0
+		if l.Listed > 0 {
+			open = 1
+		}
+		fin := min(max(0, l.Listings-open), int(l.Sold+l.Expired))
+		s.Finished += fin
+		if fin > 0 {
+			sp := spans[l.Method]
+			if sp == nil {
+				sp = &span{first: time.Unix(l.Bought, 0), last: l.lastEvent()}
+				spans[l.Method] = sp
+			}
+			if t := time.Unix(l.Bought, 0); t.Before(sp.first) {
+				sp.first = t
+			}
+			if t := l.lastEvent(); t.After(sp.last) {
+				sp.last = t
+			}
+		}
+	}
+	for id, sp := range spans {
+		stats[id].Days = round1(sp.last.Sub(sp.first).Hours() / 24)
+	}
+
+	// Snapshot items no lot accounts for: unmanaged, at the market floor.
+	u := get(unmanaged)
+	keys := make([]string, 0, len(held))
+	for k := range held {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		for loc, n := range held[k] {
+			if n <= 0 {
+				continue
+			}
+			f := in.Market.lowFloor(keyItemID(k))
+			if f == 0 {
+				u.UnvaluedKeys = append(u.UnvaluedKeys, k)
+				continue
+			}
+			u.AtCost[loc] += f * n
+			u.ValuedAtMkt += f * n
+		}
+	}
+
+	for _, s := range stats {
+		for _, v := range s.AtCost {
+			s.Holdings += v
+		}
+		s.Current = s.Holdings + s.DepositsOut
+		if s.GoldDays7d > 0 {
+			r := round3(float64(s.Realised7d) / 10000 / s.GoldDays7d)
+			s.Return7d = &r
+		}
+		if s.GoldDaysAll > 0 {
+			r := round3(float64(s.RealisedAll) / 10000 / s.GoldDaysAll)
+			s.ReturnAll = &r
+		}
+		s.Graduated = s.Method != unmanaged && graduated(s)
+		switch {
+		case s.Method == unmanaged:
+			s.State = unmanaged
+		case !s.Enabled:
+			s.State = "inactive"
+		case s.Graduated && s.Return7d != nil && *s.Return7d < 0:
+			s.State = "demoted"
+		case s.Graduated:
+			s.State = "graduated"
+		default:
+			s.State = "experimental"
+		}
+	}
+
+	p.Bankroll = mail
+	for _, s := range stats {
+		p.Bankroll += s.Current
+	}
+	if gold != nil {
+		p.FreeGold = gold
+		p.MailGold = mail
+		p.Bankroll += *gold
+		p.Buffer = int64(float64(*gold) * CashBuffer)
+		d := *gold - p.Buffer
+		p.Deployable = &d
+	}
+	if !p.HoldingsKnown && in.AssumeGold != nil {
+		p.Notes = append(p.Notes, "no holdings snapshot for "+BankAlt+": taking "+money(*in.AssumeGold)+" as its free gold")
+	} else if gold == nil {
+		p.Notes = append(p.Notes, "no holdings snapshot for "+BankAlt+": free gold unknown, so the bankroll is the ledger's holdings only, targets are shares without gold, and nothing is deployable; log in on "+BankAlt+", open the mailbox and auctioneer, then /reload")
+	}
+
+	for _, m := range methods {
+		p.Methods = append(p.Methods, stats[m.ID])
+	}
+	var extra []string
+	for id := range stats {
+		if _, ok := methodByID(id); !ok && id != unmanaged {
+			extra = append(extra, id)
+		}
+	}
+	sort.Strings(extra)
+	for _, id := range extra {
+		p.Methods = append(p.Methods, stats[id])
+		p.Notes = append(p.Notes, fmt.Sprintf("method %q is in the ledger but not in wow-trade's registry: held, no target", id))
+	}
+	p.Unmanaged = stats[unmanaged]
+	p.NoneGraduated, p.Notes = setTargets(p.Methods, p.Bankroll, p.Notes)
+	if gold == nil {
+		for _, s := range p.Methods {
+			s.Target, s.Gap = 0, 0
+		}
+	}
+	return p
+}
+
+// graduated: enough finished listings over enough days, in profit after
+// deposits.
+func graduated(s *MethodStat) bool {
+	return s.Finished >= GraduateListings && s.Days >= GraduateDays && s.RealisedAll > 0
+}
+
+// setTargets gives each enabled method its target share of the bankroll:
+// unproven (experimental or demoted) methods split the experiment slice
+// evenly, proven ones split the rest by 7-day return per gold-day, each held
+// to MethodCap. With nothing proven, every enabled method is an experiment
+// and they split everything evenly, each held to MethodCap.
+func setTargets(ms []*MethodStat, bankroll int64, notes []string) (noneGraduated bool, _ []string) {
+	var proven, exper []*MethodStat
+	for _, s := range ms {
+		s.TargetShare, s.Target = 0, 0
+		switch {
+		case !s.Enabled || s.Method == unmanaged:
+		case s.State == "graduated":
+			proven = append(proven, s)
+		default:
+			exper = append(exper, s)
+		}
+	}
+	if len(proven) == 0 {
+		noneGraduated = true
+		if len(exper) > 0 {
+			share := math.Min(1/float64(len(exper)), MethodCap)
+			for _, s := range exper {
+				s.TargetShare = share
+			}
+			notes = append(notes, fmt.Sprintf("no method has graduated (%d+ finished listings over %.0f+ days, in profit): the whole bankroll is experiment budget, split evenly across the %d enabled methods, at most %.0f%% each",
+				GraduateListings, GraduateDays, len(exper), MethodCap*100))
+			if left := 1 - share*float64(len(exper)); left > 0.001 {
+				notes = append(notes, fmt.Sprintf("%.0f%% of the bankroll has no method to take it and stays cash", left*100))
+			}
+		}
+	} else {
+		if len(exper) > 0 {
+			for _, s := range exper {
+				s.TargetShare = math.Min(ExperimentSlice/float64(len(exper)), MethodCap)
+			}
+		} else {
+			notes = append(notes, fmt.Sprintf("no unproven method: the %.0f%% experiment slice stays cash", ExperimentSlice*100))
+		}
+		weights := make([]float64, len(proven))
+		for i, s := range proven {
+			r := s.Return7d
+			if r == nil {
+				r = s.ReturnAll
+			}
+			if r != nil && *r > 0 {
+				weights[i] = *r
+			}
+		}
+		shares := waterFill(weights, ProvenSlice, MethodCap)
+		var used float64
+		for i, s := range proven {
+			s.TargetShare = shares[i]
+			used += shares[i]
+		}
+		if left := ProvenSlice - used; left > 0.001 {
+			notes = append(notes, fmt.Sprintf("%.0f%% of the proven slice is over the %.0f%% caps and stays cash", left*100, MethodCap*100))
+		}
+	}
+	for _, s := range ms {
+		s.TargetShare = round3(s.TargetShare)
+		s.Target = int64(math.Round(s.TargetShare * float64(bankroll)))
+		if s.Enabled {
+			s.Gap = s.Target - s.Current
+		}
+	}
+	return noneGraduated, notes
+}
+
+// waterFill splits total in proportion to weights, no share above cap; what
+// a capped share gives up goes to the others in proportion. All-zero
+// weights split evenly.
+func waterFill(weights []float64, total, cap float64) []float64 {
+	n := len(weights)
+	out := make([]float64, n)
+	fixed := make([]bool, n)
+	w := append([]float64(nil), weights...)
+	var sum float64
+	for _, x := range w {
+		sum += x
+	}
+	if sum == 0 {
+		for i := range w {
+			w[i] = 1
+		}
+	}
+	left := total
+	for {
+		var ws float64
+		for i := range w {
+			if !fixed[i] {
+				ws += w[i]
+			}
+		}
+		if ws == 0 || left <= 1e-9 {
+			break
+		}
+		capped := false
+		for i := range w {
+			if !fixed[i] && left*w[i]/ws > cap {
+				out[i], fixed[i] = cap, true
+				left -= cap
+				capped = true
+			}
+		}
+		if capped {
+			continue
+		}
+		for i := range w {
+			if !fixed[i] {
+				out[i] = left * w[i] / ws
+			}
+		}
+		break
+	}
+	return out
+}
+
+// gatherPortfolio reads the ledger, holdings and market for status and plan.
+func gatherPortfolio(now time.Time, intervalH int, assumeGold *int64) (*Portfolio, *Ledger, []Holding, Market, error) {
+	ledger, err := readLedger()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	hs, hnote, err := readHoldings()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	ids := map[int]bool{}
+	for _, l := range ledger.Lots {
+		if l.Listed+l.Held > 0 {
+			if id := keyItemID(l.key()); id > 0 {
+				ids[id] = true
+			}
+		}
+	}
+	for k := range heldItems(hs) {
+		if id := keyItemID(k); id > 0 {
+			ids[id] = true
+		}
+	}
+	list := make([]int, 0, len(ids))
+	for id := range ids {
+		list = append(list, id)
+	}
+	sort.Ints(list)
+	var notes []string
+	mkt, err := readMarket(now, list)
+	if err != nil {
+		notes = append(notes, "no market data ("+err.Error()+"); items without a known cost are unvalued")
+		mkt = Market{}
+	}
+	p := computePortfolio(PortfolioInput{Now: now, Ledger: ledger, Holdings: hs, HoldingsNote: hnote, Market: mkt, AssumeGold: assumeGold})
+	p.Notes = append(p.Notes, notes...)
+	if in, err := gatherFresh(now, intervalH, false); err == nil {
+		for _, c := range freshChecks(in) {
+			if !c.OK {
+				p.FreshOK = false
+				p.FreshProblems = append(p.FreshProblems, c.Name+": "+c.Detail)
+			}
+		}
+	}
+	return p, ledger, hs, mkt, nil
+}
+
+func writeStatusMarkdown(w io.Writer, p *Portfolio) {
+	fmt.Fprintf(w, "## Portfolio: %s\n\n", p.BankAlt)
+	fmt.Fprintf(w, "Generated %s (%s Pacific).\n\n", p.Generated.Format("2006-01-02 15:04 UTC"), p.Generated.In(pacific).Format("Jan 2, 3:04pm"))
+	if !p.FreshOK {
+		fmt.Fprintln(w, "**Data not fresh:**")
+		for _, s := range p.FreshProblems {
+			fmt.Fprintf(w, "- %s\n", s)
+		}
+		fmt.Fprintln(w)
+	}
+	if p.FreeGold != nil {
+		fmt.Fprintf(w, "- Free gold %s, mail %s; buffer %s (%.0f%%); **deployable %s**.\n",
+			money(*p.FreeGold), money(p.MailGold), money(p.Buffer), CashBuffer*100, money(*p.Deployable))
+	} else {
+		fmt.Fprintln(w, "- Free gold unknown: no holdings snapshot.")
+	}
+	fmt.Fprintf(w, "- Bankroll %s (gold, mail, and items at cost or, with no cost, the lower floor).\n", money(p.Bankroll))
+	for _, n := range p.Notes {
+		fmt.Fprintf(w, "- %s\n", n)
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "| Method | State | Bags | Bank | Mail | Auctions | Held (?) | Deposits out | Current | 7-day return/gold-day | Finished / days | Target | Gap |")
+	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	rows := append(append([]*MethodStat(nil), p.Methods...), p.Unmanaged)
+	var tot MethodStat
+	tot.AtCost = map[string]int64{}
+	for _, s := range rows {
+		target, gap := "-", "-"
+		if s.Enabled && p.FreeGold == nil {
+			target, gap = pct(s.TargetShare), "?"
+		} else if s.Enabled {
+			target = fmt.Sprintf("%s (%s)", money(s.Target), pct(s.TargetShare))
+			gap = money(s.Gap)
+		}
+		fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %d / %.1f | %s | %s |\n",
+			s.Method, s.State, money(s.AtCost["bags"]), money(s.AtCost["bank"]), money(s.AtCost["mail"]),
+			money(s.AtCost["auction"]), money(s.AtCost["held"]), money(s.DepositsOut), money(s.Current),
+			retText(s.Return7d, s.Realised7d), s.Finished, s.Days, target, gap)
+		for _, l := range locations {
+			tot.AtCost[l] += s.AtCost[l]
+		}
+		tot.DepositsOut += s.DepositsOut
+		tot.Current += s.Current
+	}
+	fmt.Fprintf(w, "| **Total** | | %s | %s | %s | %s | %s | %s | **%s** | | | | |\n\n",
+		money(tot.AtCost["bags"]), money(tot.AtCost["bank"]), money(tot.AtCost["mail"]), money(tot.AtCost["auction"]),
+		money(tot.AtCost["held"]), money(tot.DepositsOut), money(tot.Current))
+	for _, s := range rows {
+		if s.ValuedAtMkt > 0 {
+			fmt.Fprintf(w, "- %s: %s of it valued at the market floor (no known cost).\n", s.Method, money(s.ValuedAtMkt))
+		}
+		if len(s.UnvaluedKeys) > 0 {
+			fmt.Fprintf(w, "- %s: no cost and no floor, valued at 0: %s.\n", s.Method, strings.Join(s.UnvaluedKeys, ", "))
+		}
+	}
+	fmt.Fprintf(w, "\nGraduation: %d+ finished listings over %.0f+ days with positive realised return after deposits. \"Held (?)\" is bags, bank or mail when the snapshot can't say which.\n",
+		GraduateListings, GraduateDays)
+}
+
+func retText(r *float64, realised int64) string {
+	if r == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.1f%%/day (%s)", *r*100, money(realised))
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}

@@ -1,5 +1,6 @@
 # wow-trade: the routine work of the WoW Forever trading system (sync, the
-# freshness gate, the commodity carry screen), for the wow-trading skill.
+# freshness gate, the commodity carry screen, the method portfolio, the
+# wrong-house flags and the plan), for the wow-trading skill.
 # Runs duckdb on embedded SQL and reads journalator and wow-addons output, so
 # those and the aws CLI are on its PATH. Imported by packages/outputs.nix.
 { nixpkgs, system, journalator, wow-addons, gear-model }:

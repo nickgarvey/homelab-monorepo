@@ -1,0 +1,510 @@
+// `wow-trade plan`: spend the deployable gold on the methods' picks, most
+// underweight method first and its best expected profit per gold first,
+// then write the plan record (read by `journalator ledger`) and the buy list.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// plansDir holds the plan records: $WOW_TRADE_PLANS, else
+// ~/.local/share/wow-trade/plans (journalator ledger's default too).
+func plansDir() string {
+	return envOr("WOW_TRADE_PLANS", filepath.Join(home(), ".local/share/wow-trade/plans"))
+}
+
+// PlanItem is one buy of the plan. The first nine fields are the plan
+// record's item (epic nix-g01HJ, "Shared formats").
+type PlanItem struct {
+	ItemID    int    `json:"item_id"`
+	Key       string `json:"key"`
+	Name      string `json:"name"`
+	Method    string `json:"method"`
+	BuyHouse  int    `json:"buy_house"`
+	SellHouse int    `json:"sell_house"`
+	Qty       int    `json:"qty"`
+	MaxUnit   int64  `json:"max_unit"`
+	ListUnit  int64  `json:"list_unit"`
+
+	Cost         int64   `json:"cost"`
+	Deposits     int64   `json:"deposits"`        // at the interval, for every unit
+	TotalNet     int64   `json:"total_net"`       // if every unit sells
+	Expected     int64   `json:"expected_profit"` // qty × (p × net − (1 − p) × deposit)
+	PerGold      float64 `json:"expected_per_gold"`
+	PSell        float64 `json:"p_sell"`
+	PSellSource  string  `json:"p_sell_source"`
+	Tier         string  `json:"tier,omitempty"`
+	FullQty      int     `json:"full_qty"` // the pick's size cap
+	ReducedByCap bool    `json:"reduced,omitempty"`
+}
+
+func (it PlanItem) spend() int64 { return it.Cost + it.Deposits }
+
+// MethodPlan is one method's part of the plan.
+type MethodPlan struct {
+	Method   string     `json:"method"`
+	State    string     `json:"state"`
+	Target   int64      `json:"target"`
+	Current  int64      `json:"current"`
+	Gap      int64      `json:"gap"`
+	Budget   int64      `json:"budget"` // what the method was offered; -1: no limit
+	Spent    int64      `json:"spent"`  // buys plus deposits
+	Expected int64      `json:"expected_profit"`
+	Picks    int        `json:"picks"` // candidates the screen returned
+	Items    []PlanItem `json:"items"`
+	Note     string     `json:"note,omitempty"`
+}
+
+// PlanReport is the output of `wow-trade plan`.
+type PlanReport struct {
+	Generated     time.Time     `json:"generated"`
+	Name          string        `json:"name"`
+	IntervalH     int           `json:"interval_h"`
+	DryRun        bool          `json:"dry_run"`
+	Forced        bool          `json:"forced"`
+	GateProblems  []string      `json:"gate_problems"`
+	FreeGold      *int64        `json:"free_gold"`
+	Deployable    *int64        `json:"deployable"`
+	Cap           int64         `json:"cap"`    // --cap; 0: none
+	Budget        int64         `json:"budget"` // what the plan may spend; -1: no limit
+	NoneGraduated bool          `json:"none_graduated"`
+	Methods       []*MethodPlan `json:"methods"`
+	Spent         int64         `json:"spent"`
+	Cost          int64         `json:"cost"`
+	Deposits      int64         `json:"deposits"`
+	Expected      int64         `json:"expected_profit"`
+	TotalNet      int64         `json:"total_net"`
+	Unspent       int64         `json:"unspent"` // left as cash; -1 with no limit
+	Notes         []string      `json:"notes"`
+	Record        string        `json:"record,omitempty"`
+	BuyList       string        `json:"buy_list,omitempty"`
+}
+
+// planItemFromPick sizes a pick to qty units (cheapest first on its ladder
+// when it has one) and works out its money.
+func planItemFromPick(p *Pick, qty int) PlanItem {
+	cost, limit := p.Cost, p.BuyLimit
+	if qty < p.Qty {
+		if p.ladder != nil {
+			var q int
+			q, cost, limit = walkLadder(p.ladder, qty, p.BuyLimit, 0)
+			qty = q
+		} else {
+			cost = p.Cost * int64(qty) / int64(p.Qty)
+		}
+	}
+	it := PlanItem{
+		ItemID: p.ItemID, Key: p.Key, Name: p.Name, Method: p.Method, BuyHouse: p.BuyHouse, SellHouse: p.SellHouse,
+		Qty: qty, MaxUnit: limit, ListUnit: p.ListPrice, Cost: cost, Deposits: int64(qty) * p.DepositUnit,
+		PSell: p.PSell, PSellSource: p.PSellSource, Tier: p.Tier, FullQty: p.Qty, ReducedByCap: qty < p.Qty,
+	}
+	if qty > 0 {
+		c := cut(p.SellHouse)
+		net := int64(float64(p.ListPrice)*(1-c)) - cost/int64(qty)
+		it.TotalNet = net * int64(qty)
+		it.Expected = int64(math.Round(float64(qty) * (p.PSell*float64(net) - (1-p.PSell)*float64(p.DepositUnit))))
+		if s := it.spend(); s > 0 {
+			it.PerGold = round3(float64(it.Expected) / float64(s))
+		}
+	}
+	return it
+}
+
+// applyOwnPSell puts the user's own sell-through on a pick when the ledger
+// has at least 3 listings of it on the sell house, and recomputes its
+// expected profit per unit.
+func applyOwnPSell(p *Pick, l *Ledger) {
+	if st, ok := l.ownSellThrough(p.Key, p.SellHouse); ok {
+		p.PSell, p.PSellSource = round2(st), "own"
+		p.ExpectedUnit = int64(math.Round(p.PSell*float64(p.NetUnit) - (1-p.PSell)*float64(p.DepositUnit)))
+	}
+}
+
+// allocatePlan spends budget (−1: no limit) on the picks. Methods with a
+// positive gap go most underweight first, each offered at most its gap;
+// within a method picks go by expected profit per gold, each at most its
+// size cap and cut down to fit. An item is bought for one method only.
+// Pure, for the tests.
+func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64) ([]*MethodPlan, int64) {
+	var order []*MethodStat
+	for _, s := range stats {
+		if s.Enabled {
+			order = append(order, s)
+		}
+	}
+	sort.SliceStable(order, func(i, j int) bool { return order[i].Gap > order[j].Gap })
+	left := budget
+	taken := map[int]bool{}
+	var out []*MethodPlan
+	for _, s := range order {
+		mp := &MethodPlan{Method: s.Method, State: s.State, Target: s.Target, Current: s.Current, Gap: s.Gap,
+			Picks: len(picks[s.Method]), Items: []PlanItem{}}
+		out = append(out, mp)
+		mb := int64(-1)
+		if budget >= 0 {
+			mb = max(0, min(s.Gap, left))
+		}
+		mp.Budget = mb
+		switch {
+		case len(picks[s.Method]) == 0:
+			mp.Note = "no picks"
+			continue
+		case s.Gap <= 0:
+			mp.Note = "at or over its target"
+			continue
+		case mb == 0:
+			mp.Note = "no gold left"
+			continue
+		}
+		cands := make([]PlanItem, 0, len(picks[s.Method]))
+		byKey := map[string]*Pick{}
+		for _, p := range picks[s.Method] {
+			if p.ExpectedUnit <= 0 || p.Qty <= 0 {
+				continue
+			}
+			it := planItemFromPick(p, p.Qty)
+			cands = append(cands, it)
+			byKey[fmt.Sprintf("%d/%d", p.ItemID, p.BuyHouse)] = p
+		}
+		sort.SliceStable(cands, func(i, j int) bool {
+			if cands[i].PerGold != cands[j].PerGold {
+				return cands[i].PerGold > cands[j].PerGold
+			}
+			return cands[i].Expected > cands[j].Expected
+		})
+		for _, c := range cands {
+			if taken[c.ItemID] {
+				continue
+			}
+			room := int64(-1)
+			if mb >= 0 {
+				room = mb - mp.Spent
+				if room <= 0 {
+					break
+				}
+			}
+			it := c
+			if room >= 0 && it.spend() > room {
+				p := byKey[fmt.Sprintf("%d/%d", c.ItemID, c.BuyHouse)]
+				it = PlanItem{}
+				for q := c.Qty - 1; q > 0; q-- {
+					if cand := planItemFromPick(p, q); cand.spend() <= room {
+						it = cand
+						break
+					}
+				}
+				if it.Qty == 0 || it.Expected <= 0 {
+					continue
+				}
+			}
+			taken[it.ItemID] = true
+			mp.Items = append(mp.Items, it)
+			mp.Spent += it.spend()
+			mp.Expected += it.Expected
+		}
+		if mb >= 0 {
+			left -= mp.Spent
+			if mp.Spent < mb {
+				mp.Note = fmt.Sprintf("absorbed %s of the %s offered; the rest stays cash", money(mp.Spent), money(mb))
+			}
+		}
+	}
+	return out, left
+}
+
+// planName is the buy list's name: "Plan: Dec 3, 10:45pm" in Pacific time.
+func planName(now time.Time) string {
+	t := now.In(pacific)
+	return "Plan: " + t.Format("Jan 2, 3:04") + strings.ToLower(t.Format("PM"))
+}
+
+// runPlan gathers everything, allocates and (unless dry) writes the record
+// and the buy list. The second value is the exit code: 1 when the
+// freshness gate stops the plan.
+func runPlan(now time.Time, intervalH int, capGold int64, dry, force bool) (*PlanReport, int, error) {
+	r := &PlanReport{Generated: now.UTC(), Name: planName(now), IntervalH: intervalH, DryRun: dry, Forced: force,
+		Cap: capGold, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
+	in, err := gatherFresh(now, intervalH, false)
+	if err != nil {
+		return nil, 2, err
+	}
+	for _, c := range freshChecks(in) {
+		if !c.OK {
+			r.GateProblems = append(r.GateProblems, c.Name+": "+c.Detail)
+		}
+	}
+	if len(r.GateProblems) > 0 && !force {
+		r.Notes = append(r.Notes, "the freshness gate failed: refresh what it lists (or pass --force to plan on stale data)")
+		return r, 1, nil
+	}
+	if len(r.GateProblems) > 0 {
+		r.Notes = append(r.Notes, "planned on stale data (--force)")
+	}
+
+	// With no holdings snapshot, --cap stands in for the free gold (as the
+	// gold whose deployable part is the cap).
+	var assume *int64
+	if capGold > 0 {
+		g := int64(math.Ceil(float64(capGold) / (1 - CashBuffer)))
+		assume = &g
+	}
+	port, ledger, _, _, err := gatherPortfolio(now, intervalH, assume)
+	if err != nil {
+		return nil, 2, err
+	}
+	r.FreeGold, r.Deployable, r.NoneGraduated = port.FreeGold, port.Deployable, port.NoneGraduated
+	r.Notes = append(r.Notes, port.Notes...)
+	switch {
+	case port.Deployable != nil && capGold > 0:
+		r.Budget = min(*port.Deployable, capGold)
+	case port.Deployable != nil:
+		r.Budget = *port.Deployable
+	default:
+		r.Budget = -1
+		r.Notes = append(r.Notes, "free gold unknown and no --cap: no gold limit, every pick at its full size (targets need the bankroll, so they are not applied)")
+	}
+	r.Budget = max(r.Budget, -1)
+
+	picks := map[string][]*Pick{}
+	for _, m := range methods {
+		if !m.Enabled || m.Screen == nil {
+			continue
+		}
+		ps, notes, err := m.Screen(ScreenCtx{Now: now, IntervalH: intervalH})
+		if err != nil {
+			return nil, 2, fmt.Errorf("%s screen: %w", m.ID, err)
+		}
+		for _, n := range notes {
+			r.Notes = append(r.Notes, m.ID+": "+n)
+		}
+		for _, p := range ps {
+			applyOwnPSell(p, ledger)
+		}
+		picks[m.ID] = ps
+	}
+
+	stats := port.Methods
+	if r.Budget < 0 {
+		// No bankroll: offer every enabled method everything.
+		for _, s := range stats {
+			s.Gap = math.MaxInt64 / 4
+		}
+	}
+	r.Methods, r.Unspent = allocatePlan(stats, picks, r.Budget)
+	if r.Budget < 0 {
+		for _, mp := range r.Methods {
+			mp.Gap, mp.Budget = 0, -1
+		}
+	}
+	var items []PlanItem
+	for _, mp := range r.Methods {
+		for _, it := range mp.Items {
+			items = append(items, it)
+			r.Spent += it.spend()
+			r.Cost += it.Cost
+			r.Deposits += it.Deposits
+			r.Expected += it.Expected
+			r.TotalNet += it.TotalNet
+		}
+	}
+	if r.Budget >= 0 && r.Unspent > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("%s of the %s budget is not absorbed by any method's picks and stays cash", money(r.Unspent), money(r.Budget)))
+	}
+	if len(items) == 0 {
+		r.Notes = append(r.Notes, "nothing to buy")
+		return r, 0, nil
+	}
+	if dry {
+		return r, 0, nil
+	}
+	if err := writePlan(r, items, now); err != nil {
+		return nil, 2, err
+	}
+	return r, 0, nil
+}
+
+// writePlan writes the plan record, the buy list TSV beside it, and the
+// buy list addon through `wow-addons buy-list`.
+func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
+	dir := plansDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	stamp := now.UTC().Format("20060102T150405Z")
+	type recItem struct {
+		ItemID    int    `json:"item_id"`
+		Key       string `json:"key"`
+		Name      string `json:"name"`
+		Method    string `json:"method"`
+		BuyHouse  int    `json:"buy_house"`
+		SellHouse int    `json:"sell_house"`
+		Qty       int    `json:"qty"`
+		MaxUnit   int64  `json:"max_unit"`
+		ListUnit  int64  `json:"list_unit"`
+	}
+	rec := struct {
+		Name      string    `json:"name"`
+		Created   int64     `json:"created"`
+		IntervalH int       `json:"interval_h"`
+		Items     []recItem `json:"items"`
+	}{Name: r.Name, Created: now.Unix(), IntervalH: r.IntervalH}
+	for _, it := range items {
+		rec.Items = append(rec.Items, recItem{it.ItemID, it.Key, it.Name, it.Method, it.BuyHouse, it.SellHouse, it.Qty, it.MaxUnit, it.ListUnit})
+	}
+	b, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	r.Record = filepath.Join(dir, stamp+".json")
+	if err := os.WriteFile(r.Record, append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	tsv := buyListTSV(items)
+	r.BuyList = filepath.Join(dir, stamp+".buylist.tsv")
+	if err := os.WriteFile(r.BuyList, []byte(tsv), 0o644); err != nil {
+		return err
+	}
+	cmd := exec.Command(envOr("WOW_ADDONS", "wow-addons"), "buy-list", r.BuyList, "--name", r.Name)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("wow-addons buy-list: %v (the plan record is written: %s)", err, r.Record)
+	}
+	return nil
+}
+
+// buyListTSV is the buy list: item id, name, quantity, max buy per unit and
+// list price per unit, one line per item id (the addon keys by id).
+func buyListTSV(items []PlanItem) string {
+	type line struct {
+		id         int
+		name       string
+		qty        int
+		max, list_ int64
+	}
+	var order []int
+	byID := map[int]*line{}
+	for _, it := range items {
+		l := byID[it.ItemID]
+		if l == nil {
+			l = &line{id: it.ItemID, name: it.Name, list_: it.ListUnit}
+			byID[it.ItemID] = l
+			order = append(order, it.ItemID)
+		}
+		l.qty += it.Qty
+		l.max = max(l.max, it.MaxUnit)
+	}
+	var b strings.Builder
+	b.WriteString("# item id\tname\tqty\tmax buy\tlist (copper)\n")
+	for _, id := range order {
+		l := byID[id]
+		name := strings.NewReplacer("\t", " ", "\"", "", "\\", "", ";", ",", "^", "").Replace(l.name)
+		fmt.Fprintf(&b, "%d\t%s\t%d\t%d\t%d\n", l.id, name, l.qty, l.max, l.list_)
+	}
+	return b.String()
+}
+
+func writePlanMarkdown(w io.Writer, r *PlanReport) {
+	fmt.Fprintf(w, "## %s (%dh listings)\n\n", r.Name, r.IntervalH)
+	if len(r.GateProblems) > 0 {
+		head := "**Freshness gate failed; plan stopped.**"
+		if r.Forced {
+			head = "**Freshness gate failed; planned anyway (--force).**"
+		}
+		fmt.Fprintln(w, head)
+		for _, s := range r.GateProblems {
+			fmt.Fprintf(w, "- %s\n", s)
+		}
+		fmt.Fprintln(w)
+		if !r.Forced {
+			fmt.Fprintln(w, "Refresh what is listed, then plan again (or pass --force to plan on stale data).")
+			return
+		}
+	}
+	if r.FreeGold != nil {
+		fmt.Fprintf(w, "- Free gold %s, deployable %s", money(*r.FreeGold), money(*r.Deployable))
+		if r.Cap > 0 {
+			fmt.Fprintf(w, ", capped at %s", money(r.Cap))
+		}
+		fmt.Fprintln(w, ".")
+	}
+	if r.Budget >= 0 {
+		fmt.Fprintf(w, "- Budget %s; spent %s (buys %s + deposits %s); %s left as cash.\n",
+			money(r.Budget), money(r.Spent), money(r.Cost), money(r.Deposits), money(r.Unspent))
+	} else {
+		fmt.Fprintf(w, "- No budget limit; total %s (buys %s + deposits %s).\n", money(r.Spent), money(r.Cost), money(r.Deposits))
+	}
+	for _, n := range r.Notes {
+		fmt.Fprintf(w, "- %s\n", n)
+	}
+	switch {
+	case r.DryRun:
+		fmt.Fprintln(w, "- Dry run: no plan record or buy list written.")
+	case r.Record != "":
+		fmt.Fprintf(w, "- Plan record %s; buy list \"%s\" written (/reload, then open the auctioneer).\n", r.Record, r.Name)
+	}
+	fmt.Fprintln(w)
+	for _, mp := range r.Methods {
+		budget := "no limit"
+		if mp.Budget >= 0 {
+			budget = money(mp.Budget)
+		}
+		fmt.Fprintf(w, "### %s (%s)\n\n", mp.Method, mp.State)
+		if r.Budget >= 0 {
+			fmt.Fprintf(w, "Target %s, current %s, gap %s; offered %s. ", money(mp.Target), money(mp.Current), money(mp.Gap), budget)
+		}
+		fmt.Fprintf(w, "%d picks from the screen.", mp.Picks)
+		if mp.Note != "" {
+			fmt.Fprintf(w, " %s.", strings.TrimSuffix(mp.Note, "."))
+		}
+		fmt.Fprint(w, "\n\n")
+		if len(mp.Items) == 0 {
+			continue
+		}
+		fmt.Fprintln(w, "| Item | Route | Qty | Buy ≤ | Cost | Deposits | List | Total net | p (source) | Expected | Exp./gold |")
+		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|")
+		var cost, dep, net, exp int64
+		for _, it := range mp.Items {
+			qty := fmt.Sprint(it.Qty)
+			if it.ReducedByCap {
+				qty = fmt.Sprintf("%d of %d", it.Qty, it.FullQty)
+			}
+			fmt.Fprintf(w, "| %s (%s) | %d→%d | %s | %s | %s | %s | %s | %s | %s (%s) | %s | %s |\n",
+				it.Name, it.Key, it.BuyHouse, it.SellHouse, qty, money(it.MaxUnit), money(it.Cost), money(it.Deposits),
+				money(it.ListUnit), money(it.TotalNet), pct(it.PSell), it.PSellSource, money(it.Expected), pct(it.PerGold))
+			cost += it.Cost
+			dep += it.Deposits
+			net += it.TotalNet
+			exp += it.Expected
+		}
+		fmt.Fprintf(w, "| **Total** | | | | **%s** | **%s** | | **%s** | | **%s** | %s |\n\n",
+			money(cost), money(dep), money(net), money(exp), pct(ratio(exp, cost+dep)))
+	}
+	fmt.Fprintln(w, "### Totals")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "| Method | Items | Spent | Expected profit | Exp./gold |")
+	fmt.Fprintln(w, "|---|---|---|---|---|")
+	for _, mp := range r.Methods {
+		fmt.Fprintf(w, "| %s | %d | %s | %s | %s |\n", mp.Method, len(mp.Items), money(mp.Spent), money(mp.Expected), pct(ratio(mp.Expected, mp.Spent)))
+	}
+	fmt.Fprintf(w, "| **All** | | **%s** | **%s** | **%s** |\n", money(r.Spent), money(r.Expected), pct(ratio(r.Expected, r.Spent)))
+	if r.Budget >= 0 {
+		fmt.Fprintf(w, "| Cash (unspent) | | %s | | |\n", money(r.Unspent))
+	}
+	fmt.Fprintln(w)
+}
+
+func ratio(a, b int64) float64 {
+	if b == 0 {
+		return 0
+	}
+	return float64(a) / float64(b)
+}
