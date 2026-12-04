@@ -69,9 +69,11 @@ has the fixer try, up to three times, each attempt followed by a full build:
 
 An attempt with no commit and no escalation (the fixer found nothing it trusts) ends the
 run. A run whose attempts all fail fails with `FixFailed`; one litellm refused for the
-budget, with `FixerBudget`. Each attempt's commits and the end of the fixer's output are
-in the run's result. The worker runs without a fixer when `--fixer-unit` is empty; the
-run then fails with `BuildFailed` or `PatchConflict`.
+budget, with `FixerBudget`; one whose model call failed to authenticate (a revoked or
+wrong key, litellm's or the provider's), with `FixerUnavailable`. Each attempt's
+commits and the end of the fixer's output are in the run's result. The worker runs
+without a fixer when `--fixer-unit` is empty; the run then fails with `BuildFailed` or
+`PatchConflict`.
 
 ### What the fixer may fix
 
@@ -192,7 +194,7 @@ workflow, so a restarted worker exports them again at once:
 |---|---|
 | `homelab_flake_bot_last_success_timestamp_seconds{workflow}` | close time of the newest successful run |
 | `homelab_flake_bot_last_run_timestamp_seconds{workflow}` | close time of the newest closed run |
-| `homelab_flake_bot_last_run_failed{workflow,reason}` | 1 if that run failed; `reason` is its error type (`BuildFailed`, `PatchConflict`, `FixFailed`, `FixerBudget`, `UpdaterStuck`, `DevMoved`) or status (`Failed`, `TimedOut`, `Terminated`, ...) |
+| `homelab_flake_bot_last_run_failed{workflow,reason}` | 1 if that run failed; `reason` is its error type (`BuildFailed`, `PatchConflict`, `FixFailed`, `FixerBudget`, `FixerUnavailable`, `UpdaterStuck`, `DevMoved`) or status (`Failed`, `TimedOut`, `Terminated`, ...) |
 | `homelab_flake_bot_last_run_failed_targets{workflow}` | targets that run could not build |
 
 The alerts are in `k8s/manifests/prometheus/rules/flake-bot.yaml` and email once a day
@@ -200,9 +202,10 @@ while they last. They are about the bot failing to run, not about what it found:
 
 | Alert | When |
 |---|---|
-| `FlakeBotRunErrored` | the newest run of any workflow failed for a reason of the bot's own (a step that kept failing, a timeout); not `BuildFailed`, `PatchConflict`, `FixFailed`, `UpdaterStuck`, `FixerBudget`, or a run someone stopped |
+| `FlakeBotRunErrored` | the newest run of any workflow failed for a reason of the bot's own (a step that kept failing, a timeout); not `BuildFailed`, `PatchConflict`, `FixFailed`, `UpdaterStuck`, `FixerBudget`, `FixerUnavailable`, or a run someone stopped |
 | `FlakeBotUpdaterStuck` | the newest `UpdaterRun` failed with `UpdaterStuck`: an updater says something has been stuck long enough to need a person |
 | `FlakeBotFixerBudget` | litellm refused the fixer for its budget |
+| `FlakeBotFixerUnavailable` | a fixer model call failed to authenticate: the flake-fixer key or litellm's provider key was rejected |
 | `FlakeBotUpdateStale` | no successful `UpdateRun` for 3 days; this is also how an update that does not build even after the fixer shows |
 | `FlakeBotDevBuildStale` | no successful `DevBuild` for 12 hours |
 | `FlakeBotMetricsMissing` | no metrics from the worker for an hour |

@@ -57,7 +57,7 @@ var fixOptions = workflow.ActivityOptions{
 	StartToCloseTimeout: 11 * time.Hour,
 	HeartbeatTimeout:    10 * time.Minute,
 	RetryPolicy: &temporal.RetryPolicy{InitialInterval: time.Minute, MaximumAttempts: 2,
-		NonRetryableErrorTypes: []string{ErrTypeBudget}},
+		NonRetryableErrorTypes: []string{ErrTypeBudget, ErrTypeFixerUnavailable}},
 }
 
 // ErrTypeFixFailed is the error type of a run whose fixer attempts did not
@@ -135,8 +135,8 @@ func UpdateRun(ctx workflow.Context) (UpdateResult, error) {
 			Attempt: attempt, Base: p.Base, Rev: head, Inputs: p.Inputs, Problem: problem,
 		}).Get(ctx, &fr)
 		var ae *temporal.ApplicationError
-		if errors.As(err, &ae) && ae.Type() == ErrTypeBudget {
-			return res, temporal.NewNonRetryableApplicationError(ae.Error(), ErrTypeBudget, nil, res)
+		if errors.As(err, &ae) && (ae.Type() == ErrTypeBudget || ae.Type() == ErrTypeFixerUnavailable) {
+			return res, temporal.NewNonRetryableApplicationError(ae.Error(), ae.Type(), nil, res)
 		}
 		if err != nil {
 			return res, err

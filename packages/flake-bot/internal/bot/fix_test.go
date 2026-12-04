@@ -86,6 +86,17 @@ func TestUpdateRunFixerBudget(t *testing.T) {
 	require.Equal(t, ErrTypeBudget, appErrType(t, env.GetWorkflowError()))
 }
 
+func TestUpdateRunFixerUnavailable(t *testing.T) {
+	env := newEnv(t)
+	env.OnActivity(a.PrepareUpdate, mock.Anything).Return(PrepareResult{Base: "base", Head: "head"}, nil)
+	env.OnActivity(a.Build, mock.Anything, mock.Anything).Return(failedBuild("head"), nil)
+	env.OnActivity(a.PushCeller, mock.Anything, mock.Anything).Return(nil)
+	env.OnActivity(a.Fix, mock.Anything, mock.Anything).Return(FixResult{},
+		temporal.NewNonRetryableApplicationError("auth failed", ErrTypeFixerUnavailable, nil)).Once()
+	env.ExecuteWorkflow(UpdateRun)
+	require.Equal(t, ErrTypeFixerUnavailable, appErrType(t, env.GetWorkflowError()))
+}
+
 func TestUpdateRunFixerRedoesConflict(t *testing.T) {
 	env := newEnv(t)
 	unapplied := []Commit{{"abc", "fix a"}}
@@ -263,4 +274,19 @@ func TestFix(t *testing.T) {
 	require.ErrorAs(t, err, &ae)
 	require.Equal(t, ErrTypeBudget, ae.Type())
 	require.True(t, strings.Contains(ae.Error(), "budget"))
+
+	// An authentication failure (litellm's Anthropic key revoked) stops the run.
+	play = func(string) string {
+		return `401: {"message":"litellm.AuthenticationError: AnthropicException - b'{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}'","code":"401"}`
+	}
+	_, err = acts.Fix(ctx, req)
+	require.ErrorAs(t, err, &ae)
+	require.Equal(t, ErrTypeFixerUnavailable, ae.Type())
+
+	// The same words early in the output, in a log the fixer read, do not.
+	play = func(string) string {
+		return "build log: authentication_error\n1\n2\n3\n4\n5\nnot confident"
+	}
+	_, err = acts.Fix(ctx, req)
+	require.NoError(t, err)
 }

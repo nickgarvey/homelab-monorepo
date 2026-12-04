@@ -28,10 +28,11 @@ spec:
         # kept failing (git, nix, S3, GitHub, the fixer's VM) or a timeout.
         # Left out: what a run found (BuildFailed, PatchConflict, FixFailed:
         # an update or dev commit that does not build, even after the fixer;
-        # UpdaterStuck, its own alert), FixerBudget (its own alert), and runs
+        # UpdaterStuck, its own alert), FixerBudget and FixerUnavailable (their own
+        # alerts), and runs
         # someone stopped.
         - alert: FlakeBotRunErrored
-          expr: homelab_flake_bot_last_run_failed{reason!~"BuildFailed|PatchConflict|FixFailed|UpdaterStuck|FixerBudget|Terminated|Canceled"} == 1
+          expr: homelab_flake_bot_last_run_failed{reason!~"BuildFailed|PatchConflict|FixFailed|UpdaterStuck|FixerBudget|FixerUnavailable|Terminated|Canceled"} == 1
           for: 5m
           labels:
             severity: warning
@@ -49,6 +50,18 @@ spec:
           annotations:
             summary: "The flake-bot fixer is out of budget"
             description: "litellm refused the flake-fixer key for its budget, so a broken flake update was not fixed. The key's spend and next reset: /key/info with that key (k8s/manifests/litellm/README.md). Fix the update by hand on dev, or raise max_budget in register-keys-job.yaml and re-run the Job."
+
+        # litellm could not authenticate: the flake-fixer key, or litellm's own
+        # Anthropic key (ANTHROPIC_API_KEY), was rejected. Every fixer attempt
+        # fails until a person replaces it.
+        - alert: FlakeBotFixerUnavailable
+          expr: homelab_flake_bot_last_run_failed{workflow="UpdateRun", reason="FixerUnavailable"} == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The flake-bot fixer cannot reach its model"
+            description: "A model call failed to authenticate, so a broken flake update was not fixed. The error is the end of the fixer's output in the run's result (Temporal UI, namespace flake-bot) and in /var/lib/flake-bot/fixer/out/output.txt on wabbajack. An upstream key rejected (e.g. Anthropic's \"invalid x-api-key\"): replace it as in k8s/manifests/litellm/README.md, \"Anthropic\"; the flake-fixer key rejected: re-run the litellm-register-keys Job."
 
         # An updater says something has been stuck long enough to need a
         # person. For update-wow-addons: an addon that has failed to update for

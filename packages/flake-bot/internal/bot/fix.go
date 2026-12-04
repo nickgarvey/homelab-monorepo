@@ -64,6 +64,12 @@ type FixResult struct {
 // fixer's key spent its budget.
 const ErrTypeBudget = "FixerBudget"
 
+// ErrTypeFixerUnavailable is the error type of an attempt litellm refused
+// because it could not authenticate the fixer or its upstream provider (a
+// revoked or wrong key), so no attempt can do anything until a person fixes
+// the key.
+const ErrTypeFixerUnavailable = "FixerUnavailable"
+
 // Fixer starts the fixer: flake-bot-fixer.service, one boot of the fixer's
 // MicroVM (modules/microvm/flake-fixer.nix), which a polkit rule lets the
 // worker start; `systemctl start` on a oneshot returns when it has finished.
@@ -145,6 +151,9 @@ func (a *Activities) Fix(ctx context.Context, req FixRequest) (FixResult, error)
 	res := FixResult{Head: req.Rev, Output: Tail(output, 60)}
 	if budgetExceeded(output) {
 		return res, temporal.NewNonRetryableApplicationError("litellm refused the fixer: its budget is spent", ErrTypeBudget, nil, res)
+	}
+	if authFailed(Tail(output, 5)) {
+		return res, temporal.NewNonRetryableApplicationError("litellm refused the fixer: authentication failed (litellm's key or the provider's)", ErrTypeFixerUnavailable, nil, res)
 	}
 
 	patches, perr := patchFiles(filepath.Join(out, "patches"))
@@ -309,6 +318,15 @@ var patchName = regexp.MustCompile(`^[0-9]{4}-[A-Za-z0-9._-]+\.patch$`)
 func budgetExceeded(out string) bool {
 	s := strings.ToLower(out)
 	return strings.Contains(s, "budget") && (strings.Contains(s, "exceeded") || strings.Contains(s, "over budget"))
+}
+
+// authFailed reports whether a model call failed to authenticate: litellm
+// rejecting the fixer's key, or the provider rejecting litellm's. Fix
+// passes only the end of pi's output, where pi's own fatal error is, so a
+// build log the fixer quoted earlier does not count.
+func authFailed(out string) bool {
+	s := strings.ToLower(out)
+	return strings.Contains(s, "authenticationerror") || strings.Contains(s, "authentication_error") || strings.Contains(s, "invalid x-api-key")
 }
 
 // SetBranch moves the local flake-update branch to rev.
