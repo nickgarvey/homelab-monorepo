@@ -529,7 +529,9 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	return pick, nil
 }
 
-// carryTier is the safest table a pick fits.
+// carryTier is the safest table a pick fits, judged on how sure its sales
+// are (real buys, fills, the user's own sell-through) and its price (a
+// settled, unjumped floor no vendor caps).
 func carryTier(p *Pick, r CarryRow, spread float64, jumped bool, own OwnSellThrough) string {
 	ev := p.Evidence
 	if r.Fills < MinFills || r.FillHours < MinFillHours || spread > MaxFloorSpread {
@@ -539,9 +541,7 @@ func carryTier(p *Pick, r CarryRow, spread float64, jumped bool, own OwnSellThro
 		float64(r.WindowFills) >= math.Max(2, ConsWindowFillsPerDay*ev.Days) &&
 		spread <= ConsMaxSpread &&
 		!jumped &&
-		p.BreakEven <= ConsMaxBreakEven &&
 		len(ev.Vendors) == 0 &&
-		p.Cost/int64(p.Qty) <= ConsMaxUnitBuy &&
 		r.SettledHours*10 >= int(SettleWindow.Hours())*8 &&
 		(!own.Enough() || own.Rate() >= 0.5)
 	if cons {
@@ -556,12 +556,14 @@ func round3(f float64) float64 { return math.Round(f*1000) / 1000 }
 
 // TierPlan is one table: a complete plan for the budget on its own.
 type TierPlan struct {
-	Tier       string    `json:"tier"`
-	Rows       []PlanRow `json:"rows"`
-	Investment int64     `json:"investment"` // buys plus deposits
-	TotalNet   int64     `json:"total_net"`
-	ROI        float64   `json:"roi"`
-	Budget     int64     `json:"budget"` // 0: none given
+	Tier        string    `json:"tier"`
+	Rows        []PlanRow `json:"rows"`
+	Investment  int64     `json:"investment"` // buys plus deposits
+	TotalNet    int64     `json:"total_net"`  // if every unit sells
+	ROI         float64   `json:"roi"`
+	Expected    int64     `json:"expected"` // over the selling horizon, less deposits expected lost
+	ExpectedROI float64   `json:"expected_roi"`
+	Budget      int64     `json:"budget"` // 0: none given
 }
 
 // PlanRow is a pick sized to fit its table's budget.
@@ -574,68 +576,61 @@ type PlanRow struct {
 	Cost     int64   `json:"cost"`
 	TotalNet int64   `json:"total_net"`
 	ROI      float64 `json:"roi"`
+	Expected int64   `json:"expected"`
 	pick     *Pick
 }
 
-// planTier fills a table from the picks that fit it, best first, each held
-// to a share of the budget and the whole to the budget (buys plus deposits).
+// planTier fills a table from the picks that fit it (that tier and the safer
+// ones), best expected profit per gold first, as the plan ranks them; each
+// item is held to TierMaxShare of the budget and the whole to the budget
+// (buys plus deposits). A table that may hold every pick a safer one may
+// therefore never expects less.
 func planTier(picks []*Pick, tier string, budget int64) TierPlan {
-	var elig []*Pick
+	type cand struct {
+		p  *Pick
+		it PlanItem
+	}
+	var cands []cand
 	for _, p := range picks {
-		if tierRank[p.Tier] >= tierRank[tier] {
-			elig = append(elig, p)
+		if tierRank[p.Tier] >= tierRank[tier] && p.Qty > 0 {
+			cands = append(cands, cand{p, planItemFromPick(p, p.Qty)})
 		}
 	}
-	switch tier {
-	case "high":
-		sort.SliceStable(elig, func(i, j int) bool { return elig[i].TotalNet > elig[j].TotalNet })
-	default:
-		sort.SliceStable(elig, func(i, j int) bool {
-			if elig[i].ROI != elig[j].ROI {
-				return elig[i].ROI > elig[j].ROI
-			}
-			return elig[i].TotalNet > elig[j].TotalNet
-		})
-	}
-	share := 1.0
-	switch tier {
-	case "conservative":
-		share = ConsMaxShare
-	case "balanced":
-		share = BalMaxShare
-	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		if cands[i].it.PerGold != cands[j].it.PerGold {
+			return cands[i].it.PerGold > cands[j].it.PerGold
+		}
+		return cands[i].it.Expected > cands[j].it.Expected
+	})
 	plan := TierPlan{Tier: tier, Budget: budget}
 	left := budget
-	for _, p := range elig {
-		qty, cost := p.Qty, p.Cost
+	for _, c := range cands {
+		p, it := c.p, c.it
 		if budget > 0 {
-			itemBudget := min(left, int64(float64(budget)*share))
+			itemBudget := min(left, int64(float64(budget)*TierMaxShare))
 			// Deposits come out of the same gold: spend on units at most
 			// itemBudget less their deposits.
-			for qty > 0 && cost+int64(qty)*p.DepositUnit > itemBudget {
-				qty, cost, _ = walkLadder(p.ladder, qty-1, p.BuyLimit, 0)
-			}
-			if qty == 0 {
-				continue
+			for it.Qty > 0 && it.spend() > itemBudget {
+				it = planItemFromPick(p, it.Qty-1)
 			}
 		}
-		net := int64(float64(p.ListPrice)*(1-p.cut)) - cost/int64(qty)
-		if net*int64(qty) < MinLineNet {
+		if it.Qty == 0 || it.Expected <= 0 || it.TotalNet < MinLineNet {
 			continue
 		}
-		row := PlanRow{ItemID: p.ItemID, Key: p.Key, Name: p.Name, Qty: qty, BuyLimit: p.BuyLimit, Cost: cost,
-			TotalNet: net * int64(qty), ROI: round2(float64(net*int64(qty)) / float64(cost)), pick: p}
+		row := PlanRow{ItemID: p.ItemID, Key: p.Key, Name: p.Name, Qty: it.Qty, BuyLimit: p.BuyLimit, Cost: it.Cost,
+			TotalNet: it.TotalNet, ROI: round2(float64(it.TotalNet) / float64(it.Cost)), Expected: it.Expected, pick: p}
 		plan.Rows = append(plan.Rows, row)
-		spend := cost + int64(qty)*p.DepositUnit
-		plan.Investment += spend
+		plan.Investment += it.spend()
 		plan.TotalNet += row.TotalNet
-		left -= spend
+		plan.Expected += row.Expected
+		left -= it.spend()
 		if budget > 0 && left <= 0 {
 			break
 		}
 	}
 	if plan.Investment > 0 {
 		plan.ROI = round2(float64(plan.TotalNet) / float64(plan.Investment))
+		plan.ExpectedROI = round2(float64(plan.Expected) / float64(plan.Investment))
 	}
 	return plan
 }

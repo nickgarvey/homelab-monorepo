@@ -83,7 +83,9 @@ const (
 	PostMaxAge     = 24 * time.Hour     // a post older than this has ended
 )
 
-// Tiers: what each table asks of a pick, beyond the hard rules above.
+// Tiers: how much uncertainty each table accepts in a pick's sales and
+// price, beyond the hard rules above. Deposits are left to the expected
+// profit, which already subtracts the ones expected to be lost.
 const (
 	// High risk accepts thin evidence and a floor that moved.
 	HighMinFills     = 2
@@ -94,10 +96,9 @@ const (
 	ConsMinFillHours      = 12
 	ConsWindowFillsPerDay = 1.0  // partial fills in the listing window's hours, per day of data
 	ConsMaxSpread         = 1.15 // settled floor nearly flat
-	ConsMaxBreakEven      = 0.10
-	ConsMaxUnitBuy        = 10000 // 1g: cheap units
-	ConsMaxShare          = 0.25  // of the budget per item, to spread the risk
-	BalMaxShare           = 0.40
+	// Every table holds an item to this share of the budget: how much rides on
+	// one item is sizing, not how sure a pick is.
+	TierMaxShare = 0.25
 )
 
 // Towns whose vendors cap a destination's prices. Coordinates are forever-db

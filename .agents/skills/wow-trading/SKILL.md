@@ -207,7 +207,9 @@ item are usually other suffixes, so check the exact one.
    tables sized to the plan's budget): high risk, balanced,
    conservative, each a complete alternative (not added together), with
    buy limit, quantity, cost, list price, net per unit, total net, ROI,
-   deposit and break-even at the interval, evidence, and a totals row. If a
+   expected profit, deposit and break-even at the interval, evidence, and a
+   totals row. Tiers differ only in how sure the sales and price are (doc:
+   "Allocation", carry tier), so a riskier table never expects less. If a
    tier has nothing, say so. Gear and recipe picks are single units and
    appear in the plan only.
 5. **Ages** of every source used, and the buy list's name once written.

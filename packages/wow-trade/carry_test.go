@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -186,31 +187,75 @@ func TestEvalCarryTonight(t *testing.T) {
 	}
 }
 
-func TestPlanTier(t *testing.T) {
-	a, _ := evalCarry(row(1, "A", 2399, 1400, 0), params, nil, 0) // conservative
-	b := row(2, "B", 5000, 1000, 0)
-	b.Fills, b.FillHours = 2, 2
-	bp, _ := evalCarry(b, params, nil, 0) // high
-	picks := []*Pick{a, bp}
+// tierPick is a carry pick on 110 → 116 with one price level on the source.
+func tierPick(id int, tier string, qty int, buy, list int64, p float64, deposit int64) *Pick {
+	return &Pick{Method: "carry", ItemID: id, Name: fmt.Sprint(id), BuyHouse: HouseAlliance, SellHouse: HouseBlackwater,
+		BuyLimit: buy, Qty: qty, Cost: buy * int64(qty), ListPrice: list, DepositUnit: deposit, PSell: p, Listings: 12,
+		Tier: tier, ladder: []Level{{buy, int64(qty)}}, cut: cut(HouseBlackwater)}
+}
 
-	high := planTier(picks, "high", 0)
-	if len(high.Rows) != 2 || high.Rows[0].ItemID != 2 {
-		t.Errorf("high: %+v", high.Rows)
+func TestPlanTier(t *testing.T) {
+	// The shape of 2026-12-04's tables, where high risk netted 8g 54s against
+	// balanced's 14g 22s: ranked by total net, Thorium Bar (139 units, no
+	// chance of selling) and Vulture Gizzard took 35g of the 37g first.
+	thorium := tierPick(1, "high", 139, 1390, 1996, 0, 150)
+	gizzard := tierPick(2, "high", 8, 19500, 27840, 1, 1)
+	rage := tierPick(3, "high", 8, 64, 999, 0.03, 8)
+	stew := tierPick(4, "balanced", 64, 1070, 1650, 0.92, 3)
+	weight := tierPick(5, "balanced", 54, 455, 799, 1, 10)
+	rack := tierPick(6, "conservative", 21, 945, 1430, 1, 1)
+	steak := tierPick(7, "conservative", 18, 2200, 3498, 0.56, 10)
+	pricey := tierPick(8, "conservative", 6, 15000, 25000, 1, 1) // over 1g a unit: still conservative
+	picks := []*Pick{thorium, gizzard, rage, stew, weight, rack, steak, pricey}
+	budget := int64(372523)
+
+	tables := map[string]TierPlan{}
+	for _, tier := range []string{"high", "balanced", "conservative"} {
+		tp := planTier(picks, tier, budget)
+		tables[tier] = tp
+		if tp.Investment > budget {
+			t.Errorf("%s: invests %d over the budget %d", tier, tp.Investment, budget)
+		}
+		for i, row := range tp.Rows {
+			if row.ItemID == 1 {
+				t.Errorf("%s: holds Thorium Bar, which expects a loss", tier)
+			}
+			if s := row.Cost + int64(row.Qty)*row.pick.DepositUnit; s > int64(float64(budget)*TierMaxShare) {
+				t.Errorf("%s: %s spends %d, over %v of the budget", tier, row.Name, s, TierMaxShare)
+			}
+			if i > 0 {
+				prev := tp.Rows[i-1]
+				if float64(row.Expected)/float64(row.Cost) > 1.5*float64(prev.Expected)/float64(prev.Cost) {
+					t.Errorf("%s: %s ranked after %s, which expects much less per gold", tier, row.Name, prev.Name)
+				}
+			}
+		}
 	}
-	cons := planTier(picks, "conservative", 0)
-	if len(cons.Rows) != 1 || cons.Rows[0].ItemID != 1 {
-		t.Errorf("conservative: %+v", cons.Rows)
+	if !(tables["high"].Expected >= tables["balanced"].Expected && tables["balanced"].Expected >= tables["conservative"].Expected) {
+		t.Errorf("a riskier table expects less: high %d, balanced %d, conservative %d",
+			tables["high"].Expected, tables["balanced"].Expected, tables["conservative"].Expected)
 	}
-	// A 10g budget: conservative holds each item to 25% of it.
-	cons = planTier(picks, "conservative", 100000)
-	if len(cons.Rows) != 1 || cons.Investment > 25000 || cons.Rows[0].Qty != 17 {
-		t.Errorf("conservative within budget: %+v, investment %d", cons.Rows, cons.Investment)
+	for _, row := range tables["conservative"].Rows {
+		if row.pick.Tier != "conservative" {
+			t.Errorf("conservative table holds %s, a %s pick", row.Name, row.pick.Tier)
+		}
 	}
-	// A tiny budget fits nothing whole but still buys what it can.
-	high = planTier(picks, "high", 5000)
-	if high.Investment > 5000 || len(high.Rows) == 0 {
-		t.Errorf("high within budget: %+v", high)
+	if len(tables["conservative"].Rows) != 3 {
+		t.Errorf("conservative rows %s, want 6, 7 and 8 (8 costs over 1g a unit)", rowIDs(tables["conservative"]))
 	}
+
+	// No budget: every pick that expects a profit, whole.
+	if ids := rowIDs(planTier(picks, "high", 0)); strings.Contains(ids, "1 ") || !strings.Contains(ids, "2") {
+		t.Errorf("unbudgeted high rows %s", ids)
+	}
+}
+
+func rowIDs(tp TierPlan) string {
+	var ids []int
+	for _, r := range tp.Rows {
+		ids = append(ids, r.ItemID)
+	}
+	return fmt.Sprint(ids)
 }
 
 func TestMoney(t *testing.T) {

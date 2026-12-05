@@ -73,17 +73,17 @@ func writeTierTables(w io.Writer, tiers []TierPlan, intervalH int, mark string) 
 			fmt.Fprintf(w, "Nothing qualifies.\n\n")
 			continue
 		}
-		fmt.Fprintln(w, "| Item | Route | Buy ≤ | Qty | Cost | List | Net/u | Total net | ROI | Deposit | Break-even | Evidence |")
-		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|")
+		fmt.Fprintln(w, "| Item | Route | Buy ≤ | Qty | Cost | List | Net/u | Total net | ROI | Expected | Deposit | Break-even | Evidence |")
+		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 		for _, row := range t.Rows {
 			p := row.pick
-			fmt.Fprintf(w, "| %s (%d) | %d→%d | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s |\n",
+			fmt.Fprintf(w, "| %s (%d) | %d→%d | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
 				p.Name, p.ItemID, p.BuyHouse, p.SellHouse, money(row.BuyLimit), row.Qty, money(row.Cost),
 				money(p.ListPrice), money(row.TotalNet/int64(row.Qty)), money(row.TotalNet), pct(row.ROI),
-				money(p.DepositUnit), pct(p.BreakEven), evidenceText(p, intervalH))
+				money(row.Expected), money(p.DepositUnit), pct(p.BreakEven), evidenceText(p, intervalH))
 		}
-		fmt.Fprintf(w, "| **Total** | | | | **%s** | | | **%s** | **%s** | | | investment incl. deposits%s |\n\n",
-			money(t.Investment), money(t.TotalNet), pct(t.ROI), budgetSuffix(t))
+		fmt.Fprintf(w, "| **Total** | | | | **%s** | | | **%s** | **%s** | **%s** (%s) | | | investment incl. deposits%s |\n\n",
+			money(t.Investment), money(t.TotalNet), pct(t.ROI), money(t.Expected), pct(t.ExpectedROI), budgetSuffix(t))
 	}
 }
 

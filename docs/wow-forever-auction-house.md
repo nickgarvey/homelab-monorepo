@@ -606,7 +606,21 @@ to this one.
   per unit, the 10% ROI, the 35% break-even and the jump guard, not the
   price seen. On 2026-12-04 limits set at the snapshot price missed
   Enchanted Leather by 20c and Smoked Desert Dumplings by 1c an hour later.
-- **Carry tier:** the user may pick one (`plan --tier
+- **Carry tier:** a tier is how much uncertainty a carry pick may carry
+  in its sales and its price (the user's rule, 2026-12-04): high risk takes
+  thin demand (2 fills in 2 hours) and a floor that moved up to 2× in 24h;
+  conservative needs 12+ fill hours, fills in the listing window's hours
+  every day, a settled floor within 15% that didn't jump, no vendor selling
+  it anywhere, and the user's own sell-through at 50% or more when it
+  counts; balanced is the rest. Deposits and unit price are not tier
+  rules: the expected profit already subtracts the deposits expected to be
+  lost, and how much rides on one item is sizing. Each table holds the picks
+  of its tier and the safer ones, ranked by expected profit per gold like
+  the plan, each item held to 25% of the budget (`TierMaxShare`), so a
+  riskier table never expects less than a safer one. On 2026-12-04, ranked
+  by total net and with no cap, the high-risk table put 19g of 37g on 139
+  Thorium Bar (0% chance per listing) and netted 8g 54s against balanced's
+  14g 22s. The user may pick a tier (`plan --tier
   conservative|balanced|high`): carry's picks then come only from that
   table; the other methods are unchanged. `plan --md` ends with the three
   carry tables at the plan's budget.
