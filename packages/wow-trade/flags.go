@@ -1,5 +1,7 @@
 // `wow-trade flags`: the wrong-house flags for everything the bank alt holds
-// or has listed (epic nix-g01HJ). Expected profit per listing on a house is
+// or has listed (epic nix-g01HJ). Expected profit on a house, over the
+// selling horizon (HorizonH, relisted every interval) as carry scores it, is
+// built from the profit per listing:
 // P(sell within the listing) × net − (1 − P) × deposit, where net is the
 // price after the cut less the vendor price (what not listing gets; 0 for
 // recipes, which merchants won't buy): the unit cost is spent either way.
@@ -67,11 +69,17 @@ type HouseOutlook struct {
 	Price       int64   `json:"price"`    // unit price we would get: our listing here, else the floor or the key's median sale
 	NetUnit     int64   `json:"net_unit"` // price after the cut less what not listing gets (the vendor price, 0 if merchants won't buy it)
 	DepositUnit int64   `json:"deposit_unit"`
-	PSell       float64 `json:"p_sell"`
+	PSell       float64 `json:"p_sell"`   // chance a unit sells within one listing
 	PSource     string  `json:"p_source"` // own or market
-	Expected    int64   `json:"expected"` // per listing of all units
-	Known       bool    `json:"known"`    // false: no price, or not enough sales to judge
-	Note        string  `json:"note,omitempty"`
+	Listings    int     `json:"listings"` // listings in the selling horizon (HorizonH ÷ the interval)
+	// PSellHorizon is the chance a unit sells within those listings.
+	PSellHorizon float64 `json:"p_sell_horizon"`
+	// Expected is for all units over the horizon: the chance each sells
+	// within its listings × net, less the deposits of the listings expected
+	// to expire (expectedUnit, as carry scores its picks).
+	Expected int64  `json:"expected"`
+	Known    bool   `json:"known"` // false: no price, or not enough sales to judge
+	Note     string `json:"note,omitempty"`
 }
 
 // Flag is one flagged item.
@@ -87,8 +95,8 @@ type Flag struct {
 	// GoldPerDay is the actual drain: deposits lost per day on the item at
 	// its house over the last 7 days. Copper.
 	GoldPerDay int64 `json:"gold_per_day"`
-	// GainIfMoved is, for "move", the other house's expected profit per
-	// listing less this one's: an opportunity, not a cost.
+	// GainIfMoved is, for "move", the other house's expected profit over the
+	// horizon less this one's: an opportunity, not a cost.
 	GainIfMoved int64          `json:"gain_if_moved_per_listing"`
 	Action      string         `json:"action"`
 	Outlook     []HouseOutlook `json:"outlook"`
@@ -151,7 +159,8 @@ func otherHouse(h int) int {
 	return HouseAlliance
 }
 
-// outlook is the item's expected profit per listing on a house.
+// outlook is the item's expected profit on a house over the selling
+// horizon.
 func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 	o := HouseOutlook{House: house}
 	m, ok := it.Market[house]
@@ -200,18 +209,24 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 		above := salesAtOrAbove(m.SalePrices, price)
 		o.PSell, o.PSource = auctionP(float64(above)/m.Hours*float64(intervalH), copies), "market"
 	default:
+		// Cheapest first, and at one price the newest first (the doc's
+		// "Which listing sells first"): only units priced below ours are
+		// ahead of a listing at the floor or under it, as carry counts them.
+		// Our own units are at our price, so none of them is ahead.
 		var ahead int64
 		if ok {
-			if price <= m.Floor {
-				ahead = max(0, m.unitsAtOrBelow(m.Floor)-ours)
-			} else {
-				ahead = max(0, m.Units-ours)
-			}
+			ahead = m.unitsAtOrBelow(price - 1)
 		}
 		o.PSell, o.PSource = pSellMarket(spi, ahead, int(max(1, it.Units))), "market"
 	}
 	o.PSell = round2(o.PSell)
-	o.Expected = int64(math.Round(float64(it.Units) * (o.PSell*float64(o.NetUnit) - (1-o.PSell)*float64(o.DepositUnit))))
+	// Over the selling horizon, relisted each interval: where to list is a
+	// question of what the stock brings before it sells, not of one listing
+	// (carry buys on the same horizon).
+	o.Listings = listingsIn(max(HorizonH, intervalH), intervalH)
+	pSold, _ := horizonOutcome(o.PSell, o.Listings)
+	o.PSellHorizon = round2(pSold)
+	o.Expected = int64(math.Round(float64(it.Units) * expectedUnit(o.PSell, o.Listings, o.NetUnit, o.DepositUnit)))
 	return o
 }
 
@@ -276,16 +291,16 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 		} else if it.Unvendorable {
 			alt = "hold (merchants won't buy it)"
 		}
-		actions = append(actions, fmt.Sprintf("stop listing: %s (%s here per listing); %s",
-			what, money(here.Expected), alt))
+		actions = append(actions, fmt.Sprintf("stop listing: %s (%s here over %dh, relisted every %dh); %s",
+			what, money(here.Expected), max(HorizonH, intervalH), intervalH, alt))
 	case it.Here != 0 && other.Known && other.Expected > 0 && other.Expected > here.Expected:
 		f.Flags = append(f.Flags, "move")
 		f.GainIfMoved = other.Expected - here.Expected
 		if !here.Known {
 			f.GainIfMoved = other.Expected
 		}
-		actions = append(actions, fmt.Sprintf("move to %d: list at %s (expects %s per listing vs %s on %d)",
-			other.House, money(other.Price), money(other.Expected), money(here.Expected), it.Here))
+		actions = append(actions, fmt.Sprintf("move to %d: list at %s (expects %s over %dh vs %s on %d)",
+			other.House, money(other.Price), money(other.Expected), max(HorizonH, intervalH), money(here.Expected), it.Here))
 	}
 	if f.DepLost >= DrainMin && f.DepLost > f.NetSoFar {
 		f.Flags = append(f.Flags, "draining")
@@ -636,8 +651,8 @@ func runFlagsWith(now time.Time, intervalH int) (*FlagReport, []FlagItem, map[st
 
 func writeFlagsMarkdown(w io.Writer, r *FlagReport) {
 	fmt.Fprintf(w, "## Wrong-house flags (%dh listings)\n\n", r.IntervalH)
-	fmt.Fprintf(w, "%d items held or listed on %s; %d flagged. Expected per listing = P × net − (1 − P) × deposit, for all units; net is after the cut and the unit cost. Drain/day is deposits actually lost per day on the item at its house over the last 7 days; gain if moved is an opportunity per listing, not a cost.\n\n",
-		r.Evaluated, BankAlt, len(r.Flags))
+	fmt.Fprintf(w, "%d items held or listed on %s; %d flagged. Expected = for all units over the %dh selling horizon, relisted every %dh: the chance each sells within its listings (P per listing) × net, less the deposits of the listings expected to expire; net is the price after the cut less the vendor price (0 for recipes, which merchants won't buy), since what was paid is spent either way. The p shown is per listing. Drain/day is deposits actually lost per day on the item at its house over the last 7 days; gain if moved is an opportunity over the horizon, not a cost.\n\n",
+		r.Evaluated, BankAlt, len(r.Flags), max(HorizonH, r.IntervalH), r.IntervalH)
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "- %s\n", n)
 	}

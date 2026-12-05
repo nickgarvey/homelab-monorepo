@@ -1,12 +1,14 @@
 package main
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestFlagRule(t *testing.T) {
+	oneListing(t)
 	base := func() FlagItem {
 		return FlagItem{Key: "1", ItemID: 1, Name: "Thing", Units: 10, Listed: 10, UnitCost: 1000, Here: 116,
 			VendorSell: 100, Market: map[int]MarketRow{}, Own: map[int]ItemHouse{}}
@@ -80,6 +82,7 @@ func TestFlagRule(t *testing.T) {
 }
 
 func TestFlagRuleAuctions(t *testing.T) {
+	oneListing(t)
 	// One piece of gear bought for 3g, listed on 116 at 8g 79s, own p 0.
 	gear := func() FlagItem {
 		return FlagItem{Key: "10331", ItemID: 10331, Name: "Scarlet Gauntlets", Units: 1, Listed: 1, UnitCost: 30000,
@@ -127,6 +130,7 @@ func TestFlagRuleAuctions(t *testing.T) {
 // the median sale it pays. A high first price is the user's call (the
 // step-down lowers it), so it is not a stop.
 func TestFlagAuctionListedHigh(t *testing.T) {
+	oneListing(t)
 	it := FlagItem{Key: "250980", ItemID: 250980, Name: "Spellblasting", Units: 1, Listed: 1, UnitCost: 15500,
 		Here: 116, ListPrice: 89999, VendorSell: 0,
 		Market: map[int]MarketRow{
@@ -216,6 +220,7 @@ func TestAuctionPAtOurPrice(t *testing.T) {
 // on 116 at 8g 60s, 110's sales at 86s. Merchants won't buy recipes, so
 // holding gets nothing: listing on 110 below cost still beats it.
 func TestFlagUnvendorable(t *testing.T) {
+	oneListing(t)
 	it := FlagItem{Key: "254140", ItemID: 254140, Name: "Pattern: Bottomless Reagent Bag", Units: 1, Listed: 0, UnitCost: 10990,
 		Here: 116, VendorSell: 7500, Unvendorable: true,
 		Market: map[int]MarketRow{
@@ -240,6 +245,7 @@ func TestFlagUnvendorable(t *testing.T) {
 // A cheap-deposit item that sells fine by the numbers is still flagged once
 // it has been posted 3 days without a sale.
 func TestFlagStale(t *testing.T) {
+	oneListing(t)
 	it := FlagItem{Key: "1", ItemID: 1, Name: "Thing", Units: 10, Listed: 10, Here: 116, VendorSell: 1,
 		Market: map[int]MarketRow{116: {Kind: "commodity", Floor: 3000, Ladder: []Level{{3000, 5}}, Buys: 300, Hours: 120}},
 		Own:    map[int]ItemHouse{}}
@@ -250,5 +256,40 @@ func TestFlagStale(t *testing.T) {
 	it.UnsoldDays = 3.2
 	if f := flagItem(it, 8); f == nil || strings.Join(f.Flags, ",") != "stale" || !strings.Contains(f.Action, "3.2 days without a sale") {
 		t.Errorf("stale: %+v", f)
+	}
+}
+
+// oneListing judges with a horizon of one listing, so a test checks the
+// per-listing arithmetic alone.
+func oneListing(t *testing.T) {
+	old := HorizonH
+	HorizonH = 0
+	t.Cleanup(func() { HorizonH = old })
+}
+
+// Wicked Smoothie, 2026-12-04: 10 bought on 110 at 15s 75c and listed on 116
+// at 31s 25c, under the 35s 25c floor; 110 has 589 at 15s 50c. Nothing on
+// 116 is ahead of a listing under the floor, and over the 24h horizon (12
+// listings of 2h) 116's double price wins: no move back to 110 at cost.
+func TestFlagSmoothieHorizon(t *testing.T) {
+	it := FlagItem{Key: "249876", ItemID: 249876, Name: "Wicked Smoothie", Units: 10, Listed: 10, UnitCost: 1575,
+		Here: 116, ListPrice: 3125, VendorSell: 1,
+		Market: map[int]MarketRow{
+			116: {Kind: "commodity", Floor: 3525, Ladder: []Level{{3525, 200}, {3600, 305}}, Units: 505, Buys: 100, Hours: 168},
+			110: {Kind: "commodity", Floor: 1550, Ladder: []Level{{1550, 589}}, Units: 589, Buys: 3000, Hours: 168},
+		},
+		Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{}}
+	o := outlook(it, 116, 2)
+	// 100 buys over 168h is 1.19 per 2h, none ahead: p = 1.19 / 10.
+	if o.PSell != 0.12 || o.Listings != 12 || o.PSellHorizon != 0.78 {
+		t.Errorf("116 outlook: %+v", o)
+	}
+	if f := flagItem(it, 2); f != nil && hasName(f.Flags, "move") {
+		t.Errorf("moved back to 110 at cost: %s; outlook %+v", f.Action, f.Outlook)
+	}
+	// Expected is over the 12 listings: 10 × (0.78 × net − Σ(0.88^k) × 1c).
+	pSold, fails := horizonOutcome(0.12, 12)
+	if want := int64(math.Round(10 * (pSold*float64(o.NetUnit) - fails*1))); o.Expected != want {
+		t.Errorf("expected %d, want %d", o.Expected, want)
 	}
 }

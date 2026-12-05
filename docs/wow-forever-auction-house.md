@@ -626,8 +626,15 @@ ledger --help`.
 ### Wrong-house flags
 
 `wow-trade flags` judges every item the bank alt holds or has listed. For
-each house, the expected profit per listing = P × net − (1 − P) × deposit at
-the check interval. Net is the price after the cut less what not listing
+each house, the expected profit is taken over the selling horizon (24h,
+`plan --horizon`), relisted every check interval, as carry scores its
+picks: with P the chance to sell in one listing and n the listings in the
+horizon, (1 − (1 − P)^n) × net − Σ (1 − P)^k × deposit. Judged on one 2h
+listing, a quick sale at cost on 110 beat Booty Bay's double price, and
+the flags pulled freshly posted carries back to 110 (Wicked Smoothie,
+Elixir of Greater Fortitude, Lesser Cleric's Elixir on 2026-12-04). On a
+commodity only the units priced below ours are ahead of it (the newest
+listing at a price sells first), as carry counts them. Net is the price after the cut less what not listing
 gets: the vendor price, or nothing for a recipe (merchants won't buy
 recipes in Forever, though the client gives them a sell price that
 deposits are a share of; the user, 2026-12-04). The unit cost is spent
@@ -646,7 +653,7 @@ listed at 3.15g with 25 sales at 75s-2.99g in a week: 60%, now 0%).
 The recipes screen takes its p the same way, from the sales at or above
 its list price.
 
-- **move:** the other house expects more per listing.
+- **move:** the other house expects more over the horizon.
 - **stop:** listing expects less than not listing on both houses: vendor
   where a merchant buys it, else hold.
 - **draining:** deposits lost on the item exceed its net so far (at least
@@ -656,7 +663,8 @@ its list price.
   2026-12-04): price it to sell, move it, or stop.
 
 Each flag shows the gold per day it costs (deposits actually lost per day
-on the item at its house over 7 days) and, for a move, the gain per listing.
+on the item at its house over 7 days) and, for a move, the gain over the
+horizon.
 
 ### Own sell-through
 
