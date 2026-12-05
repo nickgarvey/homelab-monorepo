@@ -269,7 +269,7 @@ local sd = AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA
 check(sd.variants["9756:12719"] ~= nil and sd.variants["10331:"] ~= nil and sd.items[2589] ~= nil, "scan rows recorded")
 check(Last("scanned 4 auctions; 3 new items, 2 new gear variants, 0 failed") ~= nil, "scan summary: " .. tostring(Last("scanned")))
 check(Last("1 of 4 items listed on Alliance and Booty Bay have no data yet") ~= nil
-  and Last("run Auctionator's Full Scan") ~= nil, "missing report after the scan: " .. tostring(Last("listed on")))
+  and Last("Homelab tab") ~= nil, "missing report after the scan: " .. tostring(Last("listed on")))
 check(sd.missing and sd.missing.count == 1 and sd.missing.total == 4 and sd.missing.ids == nil, "missing counts saved")
 check(sd.scannedBuild == "1.16.0.64000", "scan recorded for this build")
 

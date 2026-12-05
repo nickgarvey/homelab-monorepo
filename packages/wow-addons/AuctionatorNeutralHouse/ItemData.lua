@@ -20,7 +20,8 @@
 -- The data is static within a game build, so it is gathered once per build:
 --   * A full scan (C_AuctionHouse.ReplicateItems, which works only with the
 --     auction house open and at most once every 15 minutes), run from
---     Auctionator's Full Scan button or by any other addon, fires
+--     the Full scan button on our Homelab tab (ScanTab.lua), Auctionator's
+--     Full Scan button with its replicate setting on, or any other addon, fires
 --     REPLICATE_ITEM_LIST_UPDATE. Its rows bring the item info of nearly every
 --     listing with them, so every listed item and suffix is recorded at almost
 --     no extra cost to the server.
@@ -227,7 +228,7 @@ local function MissingReport()
     Message(string.format("item data: all %d items listed on Alliance and Booty Bay have data", total))
   else
     Message(string.format("item data: %d of %d items listed on Alliance and Booty Bay have no data yet"
-      .. " (%d of them could not be loaded); run Auctionator's Full Scan at an auctioneer to fill them",
+      .. " (%d of them could not be loaded); press Full scan on the auction house's Homelab tab to fill them",
       missing, total, failed))
   end
 end

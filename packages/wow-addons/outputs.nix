@@ -24,6 +24,7 @@ let
       ./advice-test.lua
       ./itemdata-test.lua
       ./holdings-test.lua
+      ./scantab-test.lua
       ./s3-setup.sql
     ];
   };
@@ -52,6 +53,7 @@ in
     lua ${share}/itemdata-test.lua ${share}/AuctionatorNeutralHouse/ItemData.lua
     lua ${share}/holdings-test.lua ${share}/AuctionatorNeutralHouse/Holdings.lua
     lua ${share}/holdings-test.lua ${share}/AuctionatorNeutralHouse/Holdings.lua missing
+    lua ${share}/scantab-test.lua ${share}/AuctionatorNeutralHouse/ScanTab.lua
     luac -p ${share}/AuctionatorNeutralHouse/*.lua ${share}/compat-test.lua ${share}/holdings-test.lua
 
     # Two houses; 110 has an older and a newer commodities snapshot (only the
