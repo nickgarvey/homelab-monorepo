@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, inputs, lib, pkgs, ... }:
 
 {
   imports = [
@@ -115,7 +115,30 @@
 
   users.users.ngarvey.packages = with pkgs; [
     rsync
+    # Discord 1.0.171 loads its modules only when build_info.json sets
+    # disableUpdater and localModulesRoot; without them it exits with "Cannot
+    # find module 'discord_desktop_core'" (nixpkgs #587050).
+    (discord.override {
+      unwrappedDiscord = discord.unwrappedDiscord.overrideAttrs (old: {
+        nativeBuildInputs = old.nativeBuildInputs ++ [ jq ];
+        postInstall = (old.postInstall or "") + ''
+          for app in $out/opt/*/; do
+            jq --arg root "''${app}modules" '. + { disableUpdater: true, localModulesRoot: $root }' \
+              "$app/resources/build_info.json" > build_info.json
+            install -m444 build_info.json "$app/resources/build_info.json"
+          done
+        '';
+      });
+    })
   ];
+
+  assertions = [{
+    # nixpkgs #596428 sets localModulesRoot in the package itself; once our
+    # nixpkgs has it, this override is redundant.
+    assertion = !(lib.hasInfix "localModulesRoot"
+      (builtins.readFile "${inputs.nixpkgs}/pkgs/by-name/di/discord/linux.nix"));
+    message = "talos: nixpkgs now fixes Discord's module loading (#596428); drop the discord override in hosts/talos/configuration.nix and use pkgs.discord.";
+  }];
 
   system.stateVersion = "25.11";
 }
