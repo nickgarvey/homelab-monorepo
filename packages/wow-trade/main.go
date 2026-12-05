@@ -72,9 +72,9 @@ doc's "Arbitrage method", with three tier tables), recipes, pets and bags,
 gear (the gear model's picks) and high-end gear (its epics and rares of level 45+). Besides the picks it shows each
 screen's evidence and what its rules dropped. Stops (exit 1) when the
 freshness gate fails. Before writing, the buy check (fresh --buy) runs: the
-Auctionator table of each house the plan buys on (110; 116 for 116→110
-gear) must be from today and the file saved within 30
-minutes. A stale one stops a written plan (unless --no-scan); a dry run
+Auctionator table of 110 must be from today and the file saved within 30
+minutes (116→110 gear is bought at Booty Bay at the end of the loop on the
+list's caps, with no scan needed). A stale one stops a written plan (unless --no-scan); a dry run
 only says so. carry and recipes take 110's buy prices from the scan when it
 is newer than the collector. Carries are sized to a selling horizon
 (--horizon, default 24h) and relisted every interval within it, so a short

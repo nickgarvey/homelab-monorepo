@@ -499,9 +499,20 @@ level, as engineering items) and **gear** (the rest). The rules, and why:
 - **Routes:** 110 → 116 (the item's 116 sales, 3+), 110 → 110 resale and
   116 → 110 (bought at Booty Bay, its 110 sales, 5+ real ones, bought at
   70% of the list price or less, listed 1c under 110's cheapest copy). A
-  116 → 110 buy is checked against the PvP Neutral scan and goes on a
-  second shopping list, "<plan name> (Booty Bay)"; the buy check then needs
-  a fresh scan of both houses.
+  116 → 110 buy goes on a second shopping list, "<plan name> (Booty Bay)".
+- **The loop, with one flight** (the user's choice, 2026-12-04; the hearth
+  covers the other direction once an hour): in Booty Bay, mailbox and
+  relists, then hearth; in Stormwind, mailbox, scan, `/reload`, plan, buy
+  the Stormwind list and post what lists on 110 (the Booty Bay gear of the
+  last loop too), then fly; in Booty Bay, post the carries and buy the
+  "(Booty Bay)" list on its caps. So Booty Bay is never scanned before the
+  plan: its buy prices come from the collector (under an hour old), the
+  PvP Neutral table only when saved within 30 minutes, and the buy check
+  needs only 110's scan. The caps stop any overpaying; a pick gone above
+  its cap is skipped and the gold stays cash. A Booty Bay buy waits one
+  interval before its first listing, so the plan ranks it per gold over
+  that time too (`WaitH`: at 8h, three quarters of its expected profit per
+  gold).
 - **The click-worth minimum per sale** ([Allocation](#allocation)); and
   no item over 8% of the bankroll (the item cap), so a 30g high-end piece
   waits for a bigger bankroll.

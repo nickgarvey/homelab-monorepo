@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -247,5 +248,15 @@ func TestAllocatePlanItemCap(t *testing.T) {
 	plans, _ = allocatePlan(stats, picks, -1, room)
 	if it := plans[0].Items; len(it) != 1 || it[0].Qty != 4 {
 		t.Errorf("no budget: %+v", it)
+	}
+}
+
+func TestPlanItemWait(t *testing.T) {
+	p := pick("gear", 1, 1, 1000, 3000, 10, 0.5)
+	now := planItemFromPick(p, 1)
+	p.WaitH = HorizonH / 3 // 8h of a 24h horizon
+	later := planItemFromPick(p, 1)
+	if later.Expected != now.Expected || math.Abs(later.PerGold-now.PerGold*0.75) > 0.002 {
+		t.Errorf("wait: per gold %v vs %v, expected %d vs %d", later.PerGold, now.PerGold, later.Expected, now.Expected)
 	}
 }

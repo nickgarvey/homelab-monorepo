@@ -124,7 +124,10 @@ func planItemFromPick(p *Pick, qty int) PlanItem {
 		it.TotalNet = net * int64(qty)
 		it.Expected = int64(math.Round(float64(qty) * expectedUnit(p.PSell, p.Listings, net, p.DepositUnit)))
 		if s := it.spend(); s > 0 {
-			it.PerGold = round3(float64(it.Expected) / float64(s))
+			// Gold that waits before its first listing (WaitH) is tied up that much
+			// longer for the same profit: rank it per gold over the whole time.
+			h := float64(max(HorizonH, 1))
+			it.PerGold = round3(float64(it.Expected) / float64(s) * h / (h + float64(p.WaitH)))
 		}
 	}
 	return it
@@ -657,18 +660,23 @@ func ratio(a, b int64) float64 {
 	return float64(a) / float64(b)
 }
 
-// buyCheck runs the buy check (fresh --buy) on every house the plan buys
-// on: 110, and 116 for 116→110 gear. A dry run and --no-scan only note a
-// stale scan; a written plan stops (exit 1) on one.
+// buyCheck runs the buy check (fresh --buy) on 110, where everything but
+// 116→110 gear is bought. A dry run and --no-scan only note a stale scan; a
+// written plan stops (exit 1) on one. Booty Bay needs no scan: its few gear
+// buys are made at the end of the loop on the list's caps (the user's
+// choice, 2026-12-04: one flight a loop).
 func buyCheck(r *PlanReport, now time.Time, o PlanOpts, items []PlanItem) int {
 	houses := []int{}
-	for _, h := range []int{HouseAlliance, HouseBlackwater} {
-		for _, it := range items {
-			if it.BuyHouse == h {
-				houses = append(houses, h)
-				break
-			}
+	bb := 0
+	for _, it := range items {
+		if it.BuyHouse == HouseBlackwater {
+			bb++
+		} else if len(houses) == 0 {
+			houses = append(houses, HouseAlliance)
 		}
+	}
+	if bb > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("%d gear buys at Booty Bay: buy them at the end of the loop from the \"(Booty Bay)\" list; its caps hold them to the limits, and they list on 110 the next loop", bb))
 	}
 	code := 0
 	for _, h := range houses {

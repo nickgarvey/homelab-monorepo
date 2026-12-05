@@ -169,6 +169,14 @@ func runGear(now time.Time, o GearOptions) (map[string]*MethodReport, error) {
 			r.Notes = append(r.Notes, fmt.Sprintf("Auctionator scan of %d unreadable (%s); buy prices on %d unchecked", h, serr.Error(), h))
 			continue
 		}
+		if h == HouseBlackwater {
+			// Booty Bay is bought at the end of the loop, on the list's caps; its
+			// scan is used only when fresh (doc: "How gear picks are made").
+			if c := scanCheckHouse(now, info.Saved, info, h); !c.OK {
+				r.Notes = append(r.Notes, fmt.Sprintf("buy prices on %d from the collector (%s): the \"(Booty Bay)\" list's caps hold the buys to the limits", h, c.Detail))
+				continue
+			}
+		}
 		scans[h], infos[h] = scan, info
 		if h == HouseAlliance {
 			r.Scan = info
@@ -441,6 +449,8 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		cost = *sp.LastMin
 		net = listNet - cost
 		be = breakEven(dep, net)
+	} else if p.Buy == HouseBlackwater {
+		flags = append(flags, "bought at Booty Bay at the end of the loop, on the cap; listed on 110 the next loop")
 	} else {
 		flags = append(flags, "buy price unchecked")
 	}
@@ -462,6 +472,9 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 	}
 	pick.PSell, pick.PSellSource = round2(pMkt), "market"
 	ownEvidence(pick, ost)
+	if p.Buy == HouseBlackwater {
+		pick.WaitH = p.IntervalH // held until the next loop reaches Stormwind
+	}
 	pick.Listings = n
 	pSold, _ = horizonOutcome(pick.PSell, n)
 	pick.PSellHorizon = round2(pSold)

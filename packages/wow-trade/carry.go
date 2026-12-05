@@ -150,10 +150,13 @@ type Pick struct {
 	PSellSource string  `json:"p_sell_source"` // own (the user's history) or market (real buys vs the queue)
 	// Listings is how many listings a unit gets before it counts as unsold:
 	// for carries the selling horizon ÷ the interval; 0 or 1 is one listing.
-	Listings     int      `json:"listings,omitempty"`
-	PSellHorizon float64  `json:"p_sell_horizon,omitempty"` // carries: chance a unit sells within its Listings
-	ExpectedUnit int64    `json:"expected_unit"`            // expectedUnit(): per unit over its Listings (one listing: p × net − (1 − p) × deposit)
-	Tier         string   `json:"tier"`                     // conservative, balanced or high: the safest table it fits
+	Listings     int     `json:"listings,omitempty"`
+	PSellHorizon float64 `json:"p_sell_horizon,omitempty"` // carries: chance a unit sells within its Listings
+	// WaitH is how long a unit waits before its first listing: gear bought at
+	// Booty Bay at the end of a loop is listed on 110 the next loop.
+	WaitH        int      `json:"wait_h,omitempty"`
+	ExpectedUnit int64    `json:"expected_unit"` // expectedUnit(): per unit over its Listings (one listing: p × net − (1 − p) × deposit)
+	Tier         string   `json:"tier"`          // conservative, balanced or high: the safest table it fits
 	Flags        []string `json:"flags"`
 	Evidence     Evidence `json:"evidence"`
 
