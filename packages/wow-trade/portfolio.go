@@ -26,6 +26,9 @@ type Method struct {
 	ID      string
 	Enabled bool
 	Screen  func(ScreenCtx) ([]*Pick, []string, error) // picks, notes
+	// GraduatedOn, when set, is the date the user graduated the method by
+	// hand, ahead of the graduation rule. Demotion still applies.
+	GraduatedOn string
 }
 
 // ScreenCtx is what a screen gets from `wow-trade plan`.
@@ -52,7 +55,7 @@ func (o *ScreenOut) keep(r *MethodReport) {
 
 // methods is the registry, in report order. A new method is one line here.
 var methods = []Method{
-	{ID: "carry", Enabled: true, Screen: carryScreen},
+	{ID: "carry", Enabled: true, Screen: carryScreen, GraduatedOn: "2026-12-04"},
 	{ID: "gear", Enabled: true, Screen: gearScreen},
 	{ID: "recipes", Enabled: true, Screen: recipesScreen},
 }
@@ -618,6 +621,11 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 			s.ReturnAll = &r
 		}
 		s.Graduated = s.Method != unmanaged && graduated(s)
+		if m, ok := methodByID(s.Method); ok && m.GraduatedOn != "" && !s.Graduated {
+			s.Graduated = true
+			p.Notes = append(p.Notes, fmt.Sprintf("%s: graduated by the user on %s, ahead of the rule (%d finished listings over %.1f days)",
+				s.Method, m.GraduatedOn, s.Finished, s.Days))
+		}
 		switch {
 		case s.Method == unmanaged:
 			s.State = unmanaged

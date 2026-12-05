@@ -70,6 +70,27 @@ func TestGraduation(t *testing.T) {
 	}
 }
 
+func TestGraduatedByHand(t *testing.T) {
+	withMethods(t, []Method{{ID: "carry", Enabled: true, GraduatedOn: "2026-12-04"}, {ID: "gear", Enabled: true}})
+	// carry: 5 finished listings over 1 day, under the rule: graduated by hand.
+	p := computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: []Lot{sold("carry", 1, 5, 10000, 10, 1, 1)}}, Holdings: gold(100), Market: Market{}})
+	carry, gear := stat(p, "carry"), stat(p, "gear")
+	if carry.State != "graduated" || gear.State != "experimental" || p.NoneGraduated {
+		t.Fatalf("states carry %s gear %s", carry.State, gear.State)
+	}
+	if carry.TargetShare != MethodCap || gear.TargetShare != ExperimentSlice {
+		t.Errorf("shares carry %v gear %v", carry.TargetShare, gear.TargetShare)
+	}
+	if !strings.Contains(strings.Join(p.Notes, "\n"), "graduated by the user on 2026-12-04") {
+		t.Errorf("notes: %v", p.Notes)
+	}
+	// A loss in the last 7 days still demotes it.
+	p = computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: []Lot{sold("carry", 1, 5, -10000, 10, 1, 1)}}, Holdings: gold(100), Market: Market{}})
+	if s := stat(p, "carry"); s.State != "demoted" {
+		t.Errorf("losing carry state %s", s.State)
+	}
+}
+
 func TestPortfolioNoneGraduated(t *testing.T) {
 	withMethods(t, []Method{{ID: "carry", Enabled: true}, {ID: "gear", Enabled: true}})
 	// 100g free; carry holds 10 units at 1g listed with 1s of deposits out.

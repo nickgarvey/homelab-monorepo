@@ -539,7 +539,7 @@ in `packages/wow-trade/portfolio.go`.
 
 | Method | Rule | Status |
 |---|---|---|
-| carry | Commodities bought on 110 and sold on 116: the [Arbitrage method](#arbitrage-method) | enabled; experimental until it graduates |
+| carry | Commodities bought on 110 and sold on 116: the [Arbitrage method](#arbitrage-method) | enabled; graduated by the user on 2026-12-04 |
 | gear | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
 | recipes | Recipes, pets and bags: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
@@ -562,7 +562,7 @@ to this one.
   reprice does not count) over at least 3 days, with positive realised
   return after deposits. The days run from the method's first buy to its
   last event, within the bank alt's ledger, which starts on 2026-12-03
-  (Fug Gur's trading before then is not in the bankroll).
+  (Fug Gur's trading before then is not in the bankroll). The user may graduate a method by hand ahead of the rule (`GraduatedOn` in its registry line); demotion still applies to it. Carry was graduated this way on 2026-12-04, with 57 finished listings over half a day in the bank alt's ledger and Fug Gur's carries since 2026-11-29 behind it.
 - **Proven methods** split the other 85% in proportion to their 7-day
   realised return per gold-day (realised profit ÷ gold of cost × days
   held; trades that sell within hours give large figures), each capped at
