@@ -218,6 +218,6 @@ The user's rules, which the commands apply and you must not override (the
 numbers are in `packages/wow-trade/config.go` and the doc's "Allocation"):
 size carries to at most 30% of the destination's real buys over the
 selling horizon (24h), relisting each interval; every line flows at least 35s if it all sells; carries also net
-1.5s per unit; deposits are scored at the check interval; 30% of the
-bankroll stays as cash; buy lists are named by type and Pacific time. For
+1.5s per unit; deposits are scored at the check interval; 25% of the
+bankroll stays as cash, no method holds over 45% and no item over 8%; buy lists are named by type and Pacific time. For
 a long result, publish a page (Artifact) and give the link.

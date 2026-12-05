@@ -100,8 +100,8 @@ func TestPortfolioNoneGraduated(t *testing.T) {
 	if !p.NoneGraduated {
 		t.Fatal("expected none graduated")
 	}
-	// The buffer is 30% of the bankroll (1,100,100c), not of the free gold.
-	if *p.Deployable != 1000000-330030 || p.Buffer != 330030 {
+	// The buffer is 25% of the bankroll (1,100,100c), not of the free gold.
+	if *p.Deployable != 1000000-275025 || p.Buffer != 275025 {
 		t.Errorf("buffer %d deployable %d", p.Buffer, *p.Deployable)
 	}
 	carry, gear := stat(p, "carry"), stat(p, "gear")
@@ -111,18 +111,18 @@ func TestPortfolioNoneGraduated(t *testing.T) {
 	if p.Bankroll != 1000000+100100 {
 		t.Errorf("bankroll %d", p.Bankroll)
 	}
-	// Two enabled methods, even split: 50% each (the cap).
-	if carry.TargetShare != 0.5 || gear.TargetShare != 0.5 {
+	// Two enabled methods, even split: 50% each, held to the cap.
+	if carry.TargetShare != MethodCap || gear.TargetShare != MethodCap {
 		t.Errorf("shares carry %v gear %v", carry.TargetShare, gear.TargetShare)
 	}
 	if carry.Gap != carry.Target-carry.Current || gear.Gap != gear.Target {
 		t.Errorf("gaps carry %d gear %d", carry.Gap, gear.Gap)
 	}
 
-	// One enabled method alone is still held to the 50% cap; the rest is cash.
+	// One enabled method alone is still held to the cap; the rest is cash.
 	withMethods(t, []Method{{ID: "carry", Enabled: true}})
 	p = computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{}, Holdings: gold(100), Market: Market{}})
-	if s := stat(p, "carry"); s.TargetShare != 0.5 || s.Target != 500000 {
+	if s := stat(p, "carry"); s.TargetShare != MethodCap || s.Target != int64(MethodCap*1000000) {
 		t.Errorf("lone method: %v %d", s.TargetShare, s.Target)
 	}
 	if !strings.Contains(strings.Join(p.Notes, "\n"), "stays cash") {
@@ -151,13 +151,13 @@ func TestPortfolioGraduatedSplit(t *testing.T) {
 	if rec.Return7d == nil || *rec.Return7d >= 0 {
 		t.Errorf("recipes 7-day return %v", rec.Return7d)
 	}
-	// The experiment slice, 15%, goes to recipes (demoted) alone.
-	if rec.TargetShare != 0.15 {
+	// The experiment slice goes to recipes (demoted) alone.
+	if rec.TargetShare != ExperimentSlice {
 		t.Errorf("experiment share %v", rec.TargetShare)
 	}
-	// Proven split 85% by return 0.1 : 0.03 → carry 65.4% capped at 50%, gear
-	// gets the rest of the proven slice, 35%.
-	if carry.TargetShare != 0.5 || math.Abs(gear.TargetShare-0.35) > 0.001 {
+	// The proven slice (what the buffer and the experiments leave) splits by
+	// return 0.1 : 0.03, under the cap.
+	if math.Abs(carry.TargetShare-ProvenSlice*0.1/0.13) > 0.001 || math.Abs(gear.TargetShare-ProvenSlice*0.03/0.13) > 0.001 {
 		t.Errorf("proven shares carry %v gear %v", carry.TargetShare, gear.TargetShare)
 	}
 }
@@ -229,21 +229,21 @@ func TestPortfolioNoHoldings(t *testing.T) {
 	if p.FreeGold != nil || p.Deployable != nil || p.HoldingsKnown {
 		t.Errorf("free %v deployable %v", p.FreeGold, p.Deployable)
 	}
-	if s := stat(p, "carry"); s.TargetShare != 0.5 || s.Target != 0 || s.Gap != 0 {
+	if s := stat(p, "carry"); s.TargetShare != MethodCap || s.Target != 0 || s.Gap != 0 {
 		t.Errorf("shares without gold: %+v", s)
 	}
 	// --cap stands in for the gold.
 	p = computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{}, Market: Market{}, AssumeDeployable: ref(int64(90000))})
-	if p.FreeGold == nil || *p.FreeGold != 128572 || *p.Deployable != 90000 || stat(p, "carry").Gap != 64286 {
+	if p.FreeGold == nil || *p.FreeGold != 120000 || *p.Deployable != 90000 || stat(p, "carry").Gap != 54000 {
 		t.Errorf("assumed gold: %+v", p)
 	}
 }
 
 func TestDeployable(t *testing.T) {
-	if b, d := deployable(1000, 20000); b != 6000 || *d != 0 {
+	if b, d := deployable(1000, 20000); b != 5000 || *d != 0 {
 		t.Errorf("floor at 0: buffer %d deployable %d", b, *d)
 	}
-	if b, d := deployable(50000, 100000); b != 30000 || *d != 20000 {
+	if b, d := deployable(50000, 100000); b != 25000 || *d != 25000 {
 		t.Errorf("buffer %d deployable %d", b, *d)
 	}
 }

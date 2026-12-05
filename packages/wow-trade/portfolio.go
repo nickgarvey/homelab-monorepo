@@ -134,7 +134,7 @@ const (
 	GraduateListings = 20
 	GraduateDays     = 3.0
 	ReturnWindow     = 7 * 24 * time.Hour
-	ProvenSlice      = 1 - ExperimentSlice
+	ProvenSlice      = 1 - CashBuffer - ExperimentSlice // what is left after the buffer and the experiments
 )
 
 // Lot is one `journalator ledger` lot line.
@@ -417,6 +417,9 @@ type Portfolio struct {
 	Methods    []*MethodStat `json:"methods"`
 	Unmanaged  *MethodStat   `json:"unmanaged"`
 	Notes      []string      `json:"notes"`
+	// ItemAtCost is what the bank alt holds of each item id, listed or not,
+	// at cost (own stock and unmanaged items at the lower floor).
+	ItemAtCost map[int]int64 `json:"item_at_cost"`
 }
 
 // PortfolioInput is everything the portfolio is computed from.
@@ -475,7 +478,8 @@ func bankGold(hs []Holding) (gold *int64, mail int64) {
 // computePortfolio values the bank alt's holdings by method and sets the
 // targets. Pure, for the tests.
 func computePortfolio(in PortfolioInput) *Portfolio {
-	p := &Portfolio{Generated: in.Now.UTC(), BankAlt: BankAlt, FreshOK: true, FreshProblems: []string{}, Notes: []string{}}
+	p := &Portfolio{Generated: in.Now.UTC(), BankAlt: BankAlt, FreshOK: true, FreshProblems: []string{}, Notes: []string{},
+		ItemAtCost: map[int]int64{}}
 	stats := map[string]*MethodStat{}
 	get := func(id string) *MethodStat {
 		s := stats[id]
@@ -523,6 +527,9 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 			} else if l.Listed+l.Held > 0 {
 				s.UnvaluedKeys = append(s.UnvaluedKeys, l.Item)
 			}
+		}
+		if l.ItemID != nil {
+			p.ItemAtCost[*l.ItemID] += unit * (l.Listed + l.Held)
 		}
 		if l.Listed > 0 {
 			s.AtCost["auction"] += unit * l.Listed
@@ -604,6 +611,9 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 			}
 			u.AtCost[loc] += f * n
 			u.ValuedAtMkt += f * n
+			if id, err := strconv.Atoi(strings.SplitN(k, ":", 2)[0]); err == nil {
+				p.ItemAtCost[id] += f * n
+			}
 		}
 	}
 

@@ -11,9 +11,12 @@ const BankAlt = "Bankalt Gur"
 
 // Allocation (used by later commands; kept here so every threshold is in one file).
 const (
-	CashBuffer      = 0.30 // share of the bankroll kept as cash by every plan (the user's rule, 30% since 2026-12-04)
-	ExperimentSlice = 0.15 // share for unproven methods
-	MethodCap       = 0.50 // largest share one proven method may hold
+	CashBuffer      = 0.25 // share of the bankroll kept as cash by every plan (the user's rule, 25% since 2026-12-04)
+	ExperimentSlice = 0.30 // share for unproven methods (the user's rule, 2026-12-04)
+	MethodCap       = 0.45 // largest share one method may hold (the user's rule, 2026-12-04)
+	// ItemMaxShare: the most of the bankroll one item may hold, at cost, held
+	// and listed stock plus a plan's buy and deposits (the user's rule, 2026-12-04).
+	ItemMaxShare = 0.08
 )
 
 // Houses.

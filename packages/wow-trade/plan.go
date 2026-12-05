@@ -137,8 +137,10 @@ func planItemFromPick(p *Pick, qty int) PlanItem {
 // others in a further pass, again by their remaining gaps; what nobody
 // absorbs stays cash. Within a method picks go by expected profit per gold,
 // each at most its size cap and cut down to fit. An item is bought for one
-// method only. Pure, for the tests.
-func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64) ([]*MethodPlan, int64) {
+// method only, and its line's spend is held to itemRoom(item id) when that
+// is not nil (ItemMaxShare of the bankroll less what is held of it). Pure,
+// for the tests.
+func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, itemRoom func(int) int64) ([]*MethodPlan, int64) {
 	type mstate struct {
 		s     *MethodStat
 		mp    *MethodPlan
@@ -207,11 +209,20 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64) (
 				continue
 			}
 			it := c
+			room := int64(-1)
 			if mb >= 0 {
-				room := mb - st.mp.Spent
+				room = mb - st.mp.Spent
 				if room <= 0 {
 					break
 				}
+			}
+			if itemRoom != nil {
+				ir := max(0, itemRoom(c.ItemID))
+				if room < 0 || ir < room {
+					room = ir
+				}
+			}
+			if room >= 0 {
 				if it.spend() > room {
 					p := st.picks[fmt.Sprintf("%d/%d", c.ItemID, c.BuyHouse)]
 					it = PlanItem{}
@@ -384,7 +395,14 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 			s.Gap = math.MaxInt64 / 4
 		}
 	}
-	r.Methods, r.Unspent = allocatePlan(stats, picks, r.Budget)
+	var itemRoom func(int) int64
+	if port.Bankroll > 0 {
+		itemMax := int64(ItemMaxShare * float64(port.Bankroll))
+		itemRoom = func(id int) int64 { return itemMax - port.ItemAtCost[id] }
+		r.Notes = append(r.Notes, fmt.Sprintf("each item is held to %s (%.0f%% of the bankroll), less what is already held of it at cost",
+			money(itemMax), ItemMaxShare*100))
+	}
+	r.Methods, r.Unspent = allocatePlan(stats, picks, r.Budget, itemRoom)
 	for _, mp := range r.Methods {
 		mp.Screen = out.Reports[mp.Method]
 	}

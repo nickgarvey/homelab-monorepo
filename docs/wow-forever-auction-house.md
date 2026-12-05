@@ -554,24 +554,31 @@ describe its rule here. It starts in the experiment slice.
 The system's numbers live here (and in `config.go`); other sections refer
 to this one.
 
-- **Experiments:** unproven methods share a 15% slice of the bankroll
-  evenly. While no method has graduated, every enabled method is an
-  experiment and they split the whole bankroll evenly, each at most 50%.
+- **The split** (the user's rule, 2026-12-04): 25% of the bankroll is the
+  cash buffer, 30% the experiment slice, and the other 45% the proven
+  slice. No method may hold more than 45%.
+- **Experiments:** unproven methods share the 30% slice evenly. While no
+  method has graduated, every enabled method is an experiment and they
+  split the whole bankroll evenly, each at most 45%.
 - **Graduation:** a method is proven after at least 20 finished listings
   (listings that ended with a sale or expiry; one wholly cancelled to
   reprice does not count) over at least 3 days, with positive realised
   return after deposits. The days run from the method's first buy to its
   last event, within the bank alt's ledger, which starts on 2026-12-03
   (Fug Gur's trading before then is not in the bankroll). The user may graduate a method by hand ahead of the rule (`GraduatedOn` in its registry line); demotion still applies to it. Carry was graduated this way on 2026-12-04, with 57 finished listings over half a day in the bank alt's ledger and Fug Gur's carries since 2026-11-29 behind it.
-- **Proven methods** split the other 85% in proportion to their 7-day
-  realised return per gold-day (realised profit ÷ gold of cost × days
+- **Proven methods** split the 45% proven slice in proportion to their
+  7-day realised return per gold-day (realised profit ÷ gold of cost × days
   held; trades that sell within hours give large figures), each capped at
-  50%. Share over the caps stays cash.
+  45%. Share over the caps stays cash.
 - **Demotion:** a proven method with a negative 7-day return goes back to
   the experiment slice.
-- **Cash buffer:** 30% of the bankroll stays as gold (the user's rule).
+- **Cash buffer:** 25% of the bankroll stays as gold (the user's rule).
   Deployable = free gold on the bank alt − the buffer, never below 0. There
   is no budget question; the user may cap a run (`--cap`).
+- **Item cap:** no item may hold more than 8% of the bankroll at cost: what
+  the bank alt holds of it, listed or not, plus a plan's buy and deposits
+  (the user's rule, 2026-12-04; `ItemMaxShare`). `plan` cuts a line down to
+  fit, so an item already at 8% gets no buy.
 - **Rebalancing** happens through new buys only; nothing is sold to rebalance.
   `plan` offers each method with a positive gap (target − current) a share
   of the deployable gold proportional to its gap, capped at the gap, best

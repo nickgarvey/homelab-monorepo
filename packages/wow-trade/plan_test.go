@@ -32,7 +32,7 @@ func TestAllocatePlanOrderAndBudget(t *testing.T) {
 		},
 		"gear": {pick("gear", 9, 1, 6000, 10000, 100, 0.5)},
 	}
-	plans, left := allocatePlan(stats, picks, 10000)
+	plans, left := allocatePlan(stats, picks, 10000, nil)
 	if len(plans) != 2 || plans[0].Method != "gear" || plans[1].Method != "carry" {
 		t.Fatalf("order: %+v", plans)
 	}
@@ -66,7 +66,7 @@ func TestAllocatePlanEqualGapsSmallCap(t *testing.T) {
 		"gear":    {pick("gear", 2, 100, 100, 300, 0, 1)},
 		"recipes": {pick("recipes", 3, 100, 100, 300, 0, 1)},
 	}
-	plans, left := allocatePlan(stats, picks, 3000)
+	plans, left := allocatePlan(stats, picks, 3000, nil)
 	for _, mp := range plans {
 		if mp.Spent != 1000 || len(mp.Items) != 1 || mp.Items[0].Qty != 10 {
 			t.Errorf("%s: %+v", mp.Method, mp)
@@ -80,7 +80,7 @@ func TestAllocatePlanEqualGapsSmallCap(t *testing.T) {
 	// has a single 2-unit pick (200), so its unused share is spread over
 	// carry and recipes.
 	picks["gear"] = []*Pick{pick("gear", 2, 2, 100, 300, 0, 1)}
-	plans, left = allocatePlan(stats, picks, 3000)
+	plans, left = allocatePlan(stats, picks, 3000, nil)
 	got := map[string]int64{}
 	for _, mp := range plans {
 		got[mp.Method] = mp.Spent
@@ -96,7 +96,7 @@ func TestAllocatePlanCutsToFit(t *testing.T) {
 	p := pick("carry", 1, 10, 100, 300, 10, 0.9)
 	p.ladder = []Level{{100, 4}, {120, 20}}
 	p.Cost, p.BuyLimit = 4*100+6*120, 120
-	plans, left := allocatePlan(stats, map[string][]*Pick{"carry": {p}}, 690)
+	plans, left := allocatePlan(stats, map[string][]*Pick{"carry": {p}}, 690, nil)
 	it := plans[0].Items
 	// 5 units: 4 at 1s + 1 at 1s 20c = 520, deposits 50 → 570 ≤ 690; 6 would be 640 + 60.
 	if len(it) != 1 || it[0].Qty != 5 || it[0].Cost != 520 || it[0].Deposits != 50 || !it[0].ReducedByCap || it[0].MaxUnit != 120 {
@@ -120,7 +120,7 @@ func TestAllocatePlanCapsAndGaps(t *testing.T) {
 		"gear":    {pick("gear", 2, 1, 100, 300, 0, 1)},
 		"recipes": {pick("recipes", 1, 10, 100, 300, 0, 1), pick("recipes", 3, 2, 100, 300, 0, 1)},
 	}
-	plans, _ := allocatePlan(stats, picks, 100000)
+	plans, _ := allocatePlan(stats, picks, 100000, nil)
 	byID := map[string]*MethodPlan{}
 	for _, mp := range plans {
 		byID[mp.Method] = mp
@@ -140,7 +140,7 @@ func TestAllocatePlanCapsAndGaps(t *testing.T) {
 func TestAllocatePlanNoLimit(t *testing.T) {
 	noLineMin(t)
 	stats := []*MethodStat{{Method: "carry", Enabled: true, Gap: 1 << 50}}
-	plans, left := allocatePlan(stats, map[string][]*Pick{"carry": {pick("carry", 1, 10, 100, 300, 5, 1)}}, -1)
+	plans, left := allocatePlan(stats, map[string][]*Pick{"carry": {pick("carry", 1, 10, 100, 300, 5, 1)}}, -1, nil)
 	if plans[0].Budget != -1 || plans[0].Items[0].Qty != 10 || left != -1 {
 		t.Errorf("%+v left %d", plans[0], left)
 	}
@@ -215,13 +215,37 @@ func TestAllocatePlanLineMin(t *testing.T) {
 	stats := []*MethodStat{{Method: "carry", Enabled: true, Gap: 1_000_000}}
 	small := pick("carry", 1, 2, 1000, 3000, 1, 1) // 2 × 15s 50c = 31s: dropped
 	big := pick("carry", 2, 25, 1000, 1500, 1, 1)  // 25 × 2s 75c = 68s 75c: kept
-	plans, _ := allocatePlan(stats, map[string][]*Pick{"carry": {small, big}}, 1_000_000)
+	plans, _ := allocatePlan(stats, map[string][]*Pick{"carry": {small, big}}, 1_000_000, nil)
 	if it := plans[0].Items; len(it) != 1 || it[0].ItemID != 2 {
 		t.Errorf("items: %+v", it)
 	}
 	// Cut down to fit a small budget, a line under 35s is skipped too.
-	plans, _ = allocatePlan(stats, map[string][]*Pick{"carry": {big}}, 10_000)
+	plans, _ = allocatePlan(stats, map[string][]*Pick{"carry": {big}}, 10_000, nil)
 	if it := plans[0].Items; len(it) != 0 {
 		t.Errorf("cut-down line kept: %+v", it)
+	}
+}
+
+func TestAllocatePlanItemCap(t *testing.T) {
+	noLineMin(t)
+	stats := []*MethodStat{{Method: "carry", Enabled: true, Gap: 1_000_000}}
+	// 10 units at 1000c with 10c deposits: 10,100c at full size.
+	picks := map[string][]*Pick{"carry": {pick("carry", 1, 10, 1000, 3000, 10, 1), pick("carry", 2, 10, 1000, 3000, 10, 1)}}
+	// Item 1 may take 5,000c more (4 units at 1,010c); item 2 nothing (already held to the cap).
+	room := func(id int) int64 {
+		if id == 1 {
+			return 5000
+		}
+		return 0
+	}
+	plans, _ := allocatePlan(stats, picks, 1_000_000, room)
+	it := plans[0].Items
+	if len(it) != 1 || it[0].ItemID != 1 || it[0].Qty != 4 {
+		t.Errorf("items: %+v", it)
+	}
+	// With no budget limit the cap still holds.
+	plans, _ = allocatePlan(stats, picks, -1, room)
+	if it := plans[0].Items; len(it) != 1 || it[0].Qty != 4 {
+		t.Errorf("no budget: %+v", it)
 	}
 }
