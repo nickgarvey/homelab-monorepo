@@ -395,6 +395,30 @@ in proportion to the units sold
   Goods listed one at a time (Refined Deeprock Salt, Delicate Arcanite
   Converter, Arcanite Bar, gems, pets) can't show partial fills; take the
   middle or above.
+- **Checked against the user's own auctions** (2026-12-04; little data: one
+  seller, 56 items, 2026-11-29 to 12-04). Each single-item posting in
+  Journalator was matched to its listing in the collector's snapshots by
+  item, price and house within 70 minutes of posting (349 of 366), and its
+  true end taken from Journalator: a cancel logged before the next
+  snapshot, an expiry at the listing's end, else a sale where the seller
+  invoices cover it. 208 listings had a clear end:
+
+  | True end | Listings | Auction rule above (flags, advice, market.sql) | Gear model's strict sale |
+  |---|---|---|---|
+  | Cancelled | 159 | 0 | 1 of 14 gear listings |
+  | Expired | 11 | 0 | 0 of 4 |
+  | Sold | 38 | 18 (47%) | 5 of 10 |
+
+  The user's cancels (to reprice) were never counted as sales: they are
+  reposted cheaper or at the same price at once, which the cheaper-copy and
+  repost tests catch. The rule missed half the real sales: 16 because
+  another seller's cheaper copy appeared within 6h after it, 13 because the
+  listing sold in its last 2h, at MEDIUM or SHORT (some missed for both).
+  So on this sample the market sell chance of single items runs low, not
+  high. Other sellers' cancels may look different (cancelled without a
+  repost, or moved to another house), and this sample can't test them.
+  Rerun the check as the user's listings accumulate before changing the
+  rule.
 
 ### What was found
 
