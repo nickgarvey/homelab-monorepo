@@ -90,7 +90,7 @@ CREATE TEMP TABLE covered AS
 CREATE TEMP TABLE kinds AS SELECT DISTINCT key, kind FROM c;
 
 CREATE TEMP TABLE it AS
-  SELECT item_id, name, sell_price
+  SELECT item_id, name, sell_price, item_class
   FROM read_parquet(getvariable('wowah_root') || '/items/*/*.parquet', hive_partitioning = true)
   WHERE list_contains(getvariable('ids'), item_id)
   QUALIFY row_number() OVER (PARTITION BY item_id ORDER BY last_modified DESC, fetched_at DESC) = 1;
@@ -102,6 +102,7 @@ CREATE TEMP TABLE grid AS
 
 SELECT g.house, g.item_id, g.key, coalesce(any_value(kd.kind), '') AS kind,
        coalesce(any_value(i.name), '') AS name, coalesce(any_value(i.sell_price), 0) AS vendor_sell,
+       coalesce(any_value(i.item_class), '') AS item_class,
        coalesce(any_value(x.floor), 0) AS floor, coalesce(any_value(x.units), 0) AS units,
        coalesce(any_value(x.ladder), []) AS ladder,
        coalesce(any_value(s.buys), 0) AS buys, coalesce(any_value(s.sales), 0) AS sales,

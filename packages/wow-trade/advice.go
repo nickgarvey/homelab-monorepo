@@ -188,7 +188,7 @@ func hasFlag(f *Flag, name string) bool {
 // adviseItem is the advice for one item; nil when there is nothing to say
 // (never listed, no plan). Pure, for the tests.
 func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo) *Advice {
-	a := &Advice{ItemID: it.ItemID, Key: it.Key, Name: it.Name, Vendor: it.VendorSell, House: it.Here}
+	a := &Advice{ItemID: it.ItemID, Key: it.Key, Name: it.Name, Vendor: it.vendorValue(), House: it.Here}
 	switch {
 	case hasFlag(f, "stop"):
 		a.Action, a.rank, a.Why = "stop", 0, f.Action

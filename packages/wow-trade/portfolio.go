@@ -283,8 +283,9 @@ type MarketRow struct {
 	Kind       string  `json:"kind"` // commodity or auction; "" when never listed
 	Name       string  `json:"name"`
 	VendorSell int64   `json:"vendor_sell"`
-	Floor      int64   `json:"floor"` // lowest unit price on the latest snapshot; 0: none listed
-	Units      int64   `json:"units"` // units listed in all
+	ItemClass  string  `json:"item_class"` // Battle.net item class name, e.g. Recipe
+	Floor      int64   `json:"floor"`      // lowest unit price on the latest snapshot; 0: none listed
+	Units      int64   `json:"units"`      // units listed in all
 	Ladder     []Level `json:"ladder"`
 	Buys       int64   `json:"buys"`        // units sold over the lookback
 	Sales      int64   `json:"sales"`       // sales (fills or auctions) over the lookback

@@ -1,12 +1,16 @@
 // `wow-trade flags`: the wrong-house flags for everything the bank alt holds
 // or has listed (epic nix-g01HJ). Expected profit per listing on a house is
-// P(sell within the listing) × net − (1 − P) × deposit, P from the user's
+// P(sell within the listing) × net − (1 − P) × deposit, where net is the
+// price after the cut less the vendor price (what not listing gets; 0 for
+// recipes, which merchants won't buy): the unit cost is spent either way.
+// P is from the user's
 // own sell-through there (>= 3 listings), else the market: for commodities
 // real buys against the units at our price; for auctions (gear, recipes,
 // pets) the sales of that exact key against the copies at or below our
 // price, unknown with fewer than 3 sales. "move" when the other house
 // expects more, "stop" when both lose, "draining" when deposits lost on the
-// item exceed its net so far. The cost shown is the actual drain: deposits
+// item exceed its net so far, "stale" when it has been posted 3 days without
+// a sale. The cost shown is the actual drain: deposits
 // lost per day on the item at its house over the last 7 days.
 package main
 
@@ -35,6 +39,12 @@ type FlagItem struct {
 	Here       int   // the house it is listed at or was last posted to; 0: never posted
 	ListPrice  int64 // our unit price at Here, 0: unknown
 	VendorSell int64
+	// Unvendorable: merchants won't buy it (recipes in Forever, the user, 2026-12-04),
+	// though the client gives it a sell price that deposits are a share of.
+	Unvendorable bool
+	// UnsoldDays is how long the bank alt has posted the item without a sale
+	// (since its first post after its last sale, any house); 0: not posted.
+	UnsoldDays float64
 	// Drain is the deposits lost on the item at Here over the drain window,
 	// and DrainDays the days of that window it has been posted there.
 	Drain     int64
@@ -54,8 +64,8 @@ type FlagItem struct {
 // HouseOutlook is one house's expected result for the item.
 type HouseOutlook struct {
 	House       int     `json:"house"`
-	Price       int64   `json:"price"` // unit price we would get: our listing here, else the floor or the key's median sale
-	NetUnit     int64   `json:"net_unit"`
+	Price       int64   `json:"price"`    // unit price we would get: our listing here, else the floor or the key's median sale
+	NetUnit     int64   `json:"net_unit"` // price after the cut less what not listing gets (the vendor price, 0 if merchants won't buy it)
 	DepositUnit int64   `json:"deposit_unit"`
 	PSell       float64 `json:"p_sell"`
 	PSource     string  `json:"p_source"` // own or market
@@ -108,6 +118,32 @@ const (
 	AuctionMinSales = 3
 )
 
+// StaleDays is how long an item may be posted without a sale before it is
+// flagged, however cheap its deposits.
+const StaleDays = 3.0
+
+// vendorValue is what a unit gets when it isn't listed: the vendor price, or
+// 0 when merchants won't buy it. What the unit cost is spent either way, so
+// a listing is judged against this, not against the cost.
+func (it FlagItem) vendorValue() int64 {
+	if it.Unvendorable {
+		return 0
+	}
+	return it.VendorSell
+}
+
+// unvendorable reports item classes merchants won't buy in Forever.
+func unvendorable(class string) bool { return class == "Recipe" }
+
+func hasName(ss []string, s string) bool {
+	for _, x := range ss {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
 func otherHouse(h int) int {
 	if h == HouseAlliance {
 		return HouseBlackwater
@@ -148,7 +184,7 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 	}
 	o.Known, o.Price = true, price
 	c := cut(house)
-	o.NetUnit = int64(float64(price)*(1-c)) - it.UnitCost
+	o.NetUnit = int64(float64(price)*(1-c)) - it.vendorValue()
 	o.DepositUnit = depositFor(it.VendorSell, house, intervalH)
 	var spi float64 // sales per interval
 	if ok && m.Hours > 0 {
@@ -227,13 +263,21 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 	switch {
 	case here.Known && here.Expected < 0 && (!other.Known || other.Expected < 0):
 		f.Flags = append(f.Flags, "stop")
-		vend := it.VendorSell * it.Units
-		what := "both houses expect a loss"
-		if !other.Known {
-			what = fmt.Sprintf("%d expects a loss and %d can't be judged%s", here.House, other.House, unknownOther)
+		what := "listing expects less than the vendor pays on both houses"
+		if it.vendorValue() == 0 {
+			what = "both houses expect to lose more in deposits than sales bring"
 		}
-		actions = append(actions, fmt.Sprintf("stop listing: %s (%s here per listing); vendor for %s or hold",
-			what, money(here.Expected), money(vend)))
+		if !other.Known {
+			what = fmt.Sprintf("%d expects a loss against not listing and %d can't be judged%s", here.House, other.House, unknownOther)
+		}
+		alt := "hold"
+		if v := it.vendorValue(); v > 0 {
+			alt = fmt.Sprintf("vendor for %s or hold", money(v*it.Units))
+		} else if it.Unvendorable {
+			alt = "hold (merchants won't buy it)"
+		}
+		actions = append(actions, fmt.Sprintf("stop listing: %s (%s here per listing); %s",
+			what, money(here.Expected), alt))
 	case it.Here != 0 && other.Known && other.Expected > 0 && other.Expected > here.Expected:
 		f.Flags = append(f.Flags, "move")
 		f.GainIfMoved = other.Expected - here.Expected
@@ -250,6 +294,12 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 			a += "; moving can't be judged" + unknownOther
 		}
 		actions = append(actions, a)
+	}
+	if it.UnsoldDays >= StaleDays && !hasName(f.Flags, "stop") {
+		// Cheap deposits make relisting look free, but stock that hasn't
+		// sold in days is gold doing nothing (the user's rule, 2026-12-04).
+		f.Flags = append(f.Flags, "stale")
+		actions = append(actions, fmt.Sprintf("posted %.1f days without a sale: price it to sell, move it, or stop", it.UnsoldDays))
 	}
 	if len(f.Flags) == 0 {
 		return nil
@@ -272,6 +322,9 @@ type postInfo struct {
 	lastTime   int64
 	drain      map[int]int64 // house → deposits lost in the window
 	firstPost  map[int]int64 // house → first post in the window (unix)
+	// unsoldSince is the first post after the last sale (any house), unix;
+	// 0: no post since.
+	unsoldSince int64
 	// runs is the current price run at each house: the posts since the
 	// item last sold there (the step-down rule, advice.go).
 	runs map[int]*priceRun
@@ -358,6 +411,9 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 		}
 		switch e.Section {
 		case "Posting":
+			if p.unsoldSince == 0 {
+				p.unsoldSince = e.Time
+			}
 			if e.House != nil && e.DurationH != nil && e.Deposit > 0 {
 				if rate := depositRate(*e.House, *e.DurationH); rate > 0 {
 					p.vendorSell = int64(math.Round(float64(e.Deposit) / float64(e.Count) / rate))
@@ -396,6 +452,9 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 		case "Invoices":
 			if e.InvoiceType == "seller" && e.House != nil {
 				delete(p.runs, *e.House)
+			}
+			if e.InvoiceType == "seller" {
+				p.unsoldSince = 0
 			}
 		}
 	}
@@ -492,11 +551,17 @@ func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postI
 		}
 		for h, r := range mkt[k] {
 			it.Market[h] = r
+			if unvendorable(r.ItemClass) {
+				it.Unvendorable = true
+			}
 			if it.VendorSell == 0 {
 				it.VendorSell = r.VendorSell
 			}
 		}
 		if p := posts[k]; p != nil {
+			if p.unsoldSince > 0 && it.Units > 0 {
+				it.UnsoldDays = round1(now.Sub(time.Unix(p.unsoldSince, 0)).Hours() / 24)
+			}
 			if it.VendorSell == 0 {
 				it.VendorSell = p.vendorSell
 			}

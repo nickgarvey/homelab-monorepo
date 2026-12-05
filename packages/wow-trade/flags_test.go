@@ -14,8 +14,10 @@ func TestFlagRule(t *testing.T) {
 	ladder := func(price, qty int64) []Level { return []Level{{price, qty}} }
 
 	// Move (commodity): our 116 listing at 15s has sold 1 in 4 listings (own
-	// p 0.25): 10 × (0.25 × 275 − 0.75 × 100) = −62.5 → −63; 110 sells 24 per
-	// 8h against 5 at the floor of 14s: p 0.95, 10 × (0.95 × 330 − 0.05 × 20) = 3125.
+	// p 0.25). Net is against the 1s vendor price, not the 10s cost (spent
+	// either way): 10 × (0.25 × 1175 − 0.75 × 100) = 2187.5 → 2188; 110 sells
+	// 24 per 8h against 5 at the floor of 14s: p 0.95,
+	// 10 × (0.95 × 1230 − 0.05 × 20) = 11675.
 	it := base()
 	it.ListPrice = 1500
 	it.Drain, it.DrainDays = 600, 2
@@ -28,18 +30,19 @@ func TestFlagRule(t *testing.T) {
 		t.Fatalf("move: %+v", f)
 	}
 	here, other := f.Outlook[0], f.Outlook[1]
-	if here.House != 116 || here.PSource != "own" || here.Expected != -63 || other.House != 110 || other.Expected != 3125 || other.PSell != 0.95 {
+	if here.House != 116 || here.PSource != "own" || here.Expected != 2188 || other.House != 110 || other.Expected != 11675 || other.PSell != 0.95 {
 		t.Errorf("outlook %+v / %+v", here, other)
 	}
 	// The headline is the real drain (6s over 2 days), the opportunity apart.
-	if f.GoldPerDay != 300 || f.GainIfMoved != 3125+63 || !strings.Contains(f.Action, "move to 110") {
+	if f.GoldPerDay != 300 || f.GainIfMoved != 11675-2188 || !strings.Contains(f.Action, "move to 110") {
 		t.Errorf("gold/day %d gain %d action %q", f.GoldPerDay, f.GainIfMoved, f.Action)
 	}
 
-	// Stop: both houses under cost; no deposits lost yet, so no drain.
+	// Stop: both houses pay less after the cut than the 1s vendor price; no
+	// deposits lost yet, so no drain.
 	it = base()
-	it.Market[116] = MarketRow{Kind: "commodity", Floor: 1100, Ladder: ladder(1100, 5), Buys: 120, Hours: 120}
-	it.Market[110] = MarketRow{Kind: "commodity", Floor: 900, Ladder: ladder(900, 5), Buys: 120, Hours: 120}
+	it.Market[116] = MarketRow{Kind: "commodity", Floor: 110, Ladder: ladder(110, 5), Buys: 120, Hours: 120}
+	it.Market[110] = MarketRow{Kind: "commodity", Floor: 100, Ladder: ladder(100, 5), Buys: 120, Hours: 120}
 	f = flagItem(it, 8)
 	if f == nil || strings.Join(f.Flags, ",") != "stop" || f.GoldPerDay != 0 || !strings.Contains(f.Action, "vendor for 10s") {
 		t.Fatalf("stop: %+v", f)
@@ -101,11 +104,12 @@ func TestFlagRuleAuctions(t *testing.T) {
 		SalePrices: prices(15, 35000, 15, 45000)}
 	f = flagItem(it, 8)
 	o := f.Outlook[1]
-	if !o.Known || o.Price != 40000 || o.PSell != 0.6 || o.NetUnit != 38000-30000 {
+	if !o.Known || o.Price != 40000 || o.PSell != 0.6 || o.NetUnit != 38000-2000 {
 		t.Fatalf("110 outlook: %+v", o)
 	}
-	// 0.6 × 8000 − 0.4 × 400 = 4640 per listing.
-	if strings.Join(f.Flags, ",") != "move" || o.Expected != 4640 || f.GoldPerDay != 0 {
+	// 0.6 × 36000 − 0.4 × 400 = 21440 per listing: net is against the 20s
+	// vendor price; the 3g paid is spent either way.
+	if strings.Join(f.Flags, ",") != "move" || o.Expected != 21440 || f.GoldPerDay != 0 {
 		t.Errorf("move: %+v", f)
 	}
 	// Copies at or below the price share the sales: 3 copies, all 30 sales
@@ -135,10 +139,11 @@ func TestFlagAuctionListedHigh(t *testing.T) {
 	if f := flagItem(it, 8); f != nil {
 		t.Errorf("listed high but sells at the median: flagged %v (%s); outlook %+v", f.Flags, f.Action, f.Outlook)
 	}
-	// With the user's own history saying it doesn't sell, the stop stands.
+	// With the user's own history saying it doesn't sell on 116, 110's 1g 4s
+	// median beats holding it: the 1g 55s paid is spent either way.
 	it.OwnST[116] = OwnSellThrough{Listings: 3, Expired: 3}
-	if f := flagItem(it, 8); f == nil || strings.Join(f.Flags, ",") != "stop" {
-		t.Errorf("own history of 0 sold: want stop, got %+v", f)
+	if f := flagItem(it, 8); f == nil || strings.Join(f.Flags, ",") != "move" || !strings.Contains(f.Action, "move to 110") {
+		t.Errorf("own history of 0 sold: want move, got %+v", f)
 	}
 	// Unless those expiries are the step-down at work: still stepping, the
 	// own history at that house doesn't judge it yet.
@@ -204,5 +209,46 @@ func TestAuctionPAtOurPrice(t *testing.T) {
 	it.Here, it.ListPrice = 110, 0
 	if o := outlook(it, 116, 8); o.Price != 8858 || o.PSell != 0.6 {
 		t.Errorf("at the median: %+v", o)
+	}
+}
+
+// Pattern: Bottomless Reagent Bag, 2026-12-04: bought for 1g 10s, no sales
+// on 116 at 8g 60s, 110's sales at 86s. Merchants won't buy recipes, so
+// holding gets nothing: listing on 110 below cost still beats it.
+func TestFlagUnvendorable(t *testing.T) {
+	it := FlagItem{Key: "254140", ItemID: 254140, Name: "Pattern: Bottomless Reagent Bag", Units: 1, Listed: 0, UnitCost: 10990,
+		Here: 116, VendorSell: 7500, Unvendorable: true,
+		Market: map[int]MarketRow{
+			116: {Kind: "auction", Floor: 86000, Ladder: []Level{{86000, 1}}, Sales: 3, Buys: 3, Hours: 120, SaleMedian: 86000, SalePrices: []int64{86000, 86000, 86000}},
+			110: {Kind: "auction", Floor: 8648, Ladder: []Level{{8648, 1}}, Sales: 10, Buys: 10, Hours: 120, SaleMedian: 8648, SalePrices: prices(10, 8648, 0, 0)},
+		},
+		Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{116: {Listings: 3, Expired: 3}}}
+	f := flagItem(it, 8)
+	if f == nil || !hasName(f.Flags, "move") || strings.Contains(f.Action, "vendor") {
+		t.Fatalf("unvendorable recipe: %+v", f)
+	}
+	// When no house pays, the stop says hold, never vendor.
+	it.Market[110] = MarketRow{Kind: "auction", Sales: 10, Buys: 10, Hours: 120, SaleMedian: 1, SalePrices: prices(10, 1, 0, 0), Floor: 1, Ladder: []Level{{1, 50}}}
+	if f := flagItem(it, 8); f == nil || !hasName(f.Flags, "stop") || !strings.Contains(f.Action, "hold (merchants won't buy it)") || strings.Contains(f.Action, "vendor for") {
+		t.Errorf("unvendorable stop: %+v", f)
+	}
+	if a := adviseItem(it, flagItem(it, 8), nil, nil); a == nil || a.Vendor != 0 {
+		t.Errorf("advice vendor price: %+v", a)
+	}
+}
+
+// A cheap-deposit item that sells fine by the numbers is still flagged once
+// it has been posted 3 days without a sale.
+func TestFlagStale(t *testing.T) {
+	it := FlagItem{Key: "1", ItemID: 1, Name: "Thing", Units: 10, Listed: 10, Here: 116, VendorSell: 1,
+		Market: map[int]MarketRow{116: {Kind: "commodity", Floor: 3000, Ladder: []Level{{3000, 5}}, Buys: 300, Hours: 120}},
+		Own:    map[int]ItemHouse{}}
+	it.UnsoldDays = 2.9
+	if f := flagItem(it, 8); f != nil {
+		t.Errorf("under 3 days: %+v", f)
+	}
+	it.UnsoldDays = 3.2
+	if f := flagItem(it, 8); f == nil || strings.Join(f.Flags, ",") != "stale" || !strings.Contains(f.Action, "3.2 days without a sale") {
+		t.Errorf("stale: %+v", f)
 	}
 }

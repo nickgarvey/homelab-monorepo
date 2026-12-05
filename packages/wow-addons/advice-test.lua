@@ -117,6 +117,7 @@ local ADVICE = {
     {id = 5750, name = "Warchief's Girdle", action = "list", house = 110, price = 6070, expiries = 0, target = 0, vendor = 0},
     {id = 250980, name = "Spellblasting", action = "list", house = 116, price = 73366, expiries = 1, target = 40100, vendor = 0},
     {id = 274971, name = "Briny Seafood Stew", action = "list", house = 116, price = 1600, expiries = 0, target = 0, vendor = 0},
+    {id = 254140, name = "Pattern: Bottomless Reagent Bag", action = "stop", house = 116, price = 0, expiries = 0, target = 0, vendor = 0},
   },
 }
 
@@ -126,6 +127,8 @@ AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = ADVICE
 Load()
 local lines = Tooltip(12810)
 check(lines[2] == "|cffff3333Stop listing|r: vendor 10s 0c each, or hold", "stop: red line with the vendor price: " .. tostring(lines[2]))
+lines = Tooltip(254140)
+check(lines[2] == "|cffff3333Stop listing|r: hold", "stop with no vendor price (merchants won't buy it): hold only: " .. tostring(lines[2]))
 lines = Tooltip(5750)
 check(lines[2] == "List on: |cff3fa9ffStormwind|r at 60s 70c", "list on Stormwind in blue: " .. tostring(lines[2]))
 lines = Tooltip(250980)

@@ -627,7 +627,13 @@ ledger --help`.
 
 `wow-trade flags` judges every item the bank alt holds or has listed. For
 each house, the expected profit per listing = P × net − (1 − P) × deposit at
-the check interval, with net after the cut and the unit cost. P is the
+the check interval. Net is the price after the cut less what not listing
+gets: the vendor price, or nothing for a recipe (merchants won't buy
+recipes in Forever, though the client gives them a sell price that
+deposits are a share of; the user, 2026-12-04). The unit cost is spent
+either way, so it doesn't enter: judged against it, the Bottomless Reagent
+Bag pattern (bought 1g 10s) was told to stop and vendor, where 110 buys it
+at 86s and no merchant buys it at all. P is the
 user's [own sell-through](#own-sell-through) for the item key on that house
 when it counts, else the market's: for commodities from real buys, capped
 at 95%; for auctions from the key's sales by the rule in "How sales were
@@ -641,9 +647,13 @@ The recipes screen takes its p the same way, from the sales at or above
 its list price.
 
 - **move:** the other house expects more per listing.
-- **stop:** both houses expect a loss; vendor or hold.
+- **stop:** listing expects less than not listing on both houses: vendor
+  where a merchant buys it, else hold.
 - **draining:** deposits lost on the item exceed its net so far (at least
   1s lost); relist only at a price that sells.
+- **stale:** posted 3 days without a sale (since the first post after its
+  last sale, any house), however cheap its deposits (the user's rule,
+  2026-12-04): price it to sell, move it, or stop.
 
 Each flag shows the gold per day it costs (deposits actually lost per day
 on the item at its house over 7 days) and, for a move, the gain per listing.
@@ -690,7 +700,7 @@ AuctionatorNeutralHouse_Advice addon. `plan` and `flags` write it too, and a
 user timer on talos (modules/desktop/wow/advice.nix) refreshes it hourly;
 the game reads it at login or `/reload`.
 
-- **Action:** stop (a stop flag: vendor or hold), else list on the other
+- **Action:** stop (a stop flag: vendor, or hold when no merchant buys it), else list on the other
   house (a move flag), else list on the sell house at the list price of the
   newest plan record within 7 days that bought it, else list where it is
   listed. Commodities list at the floor.

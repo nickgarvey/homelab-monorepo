@@ -54,8 +54,8 @@ func TestMarketSQL(t *testing.T) {
 		auc("110", s4, "(13::BIGINT, 10331, 1, 99000::BIGINT, 'VERY_LONG', "+none+"), (41, 10331, 1, 45000, 'VERY_LONG', "+sfx+")") +
 		auc("116", s1, "(30::BIGINT, 10331, 1, 90000::BIGINT, 'LONG', "+none+")") +
 		auc("116", s2, "(30::BIGINT, 10331, 1, 90000::BIGINT, 'LONG', "+none+")") +
-		"COPY (SELECT * FROM (VALUES (9061, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Goblin Rocket Fuel', 250::BIGINT))" +
-		" t(item_id, fetched_at, last_modified, name, sell_price)) TO '" + filepath.Join(ah, "items", "date="+day, "a.parquet") + "' (FORMAT parquet);"
+		"COPY (SELECT * FROM (VALUES (9061, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Goblin Rocket Fuel', 250::BIGINT, 'Trade Goods'))" +
+		" t(item_id, fetched_at, last_modified, name, sell_price, item_class)) TO '" + filepath.Join(ah, "items", "date="+day, "a.parquet") + "' (FORMAT parquet);"
 	if out, err := exec.Command("duckdb", "-bail", ":memory:", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("fixtures: %v: %s", err, out)
 	}

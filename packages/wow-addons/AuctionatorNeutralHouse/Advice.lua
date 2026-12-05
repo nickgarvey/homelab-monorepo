@@ -2,7 +2,8 @@
 -- AuctionatorNeutralHouse_Advice (written by `wow-trade advice --write`
 -- through `nix run .#wow-addons -- advice`, hourly and after every plan),
 -- with the current buy list (BuyList.lua) for items it doesn't cover yet.
--- Each item is "list" on a house at a price, or "stop" (vendor or hold).
+-- Each item is "list" on a house at a price, or "stop" (vendor where a
+-- merchant buys it, else hold).
 --
 -- It shows the advice three ways:
 -- - a ring around the item's bag slot: blue to list on Stormwind, orange
@@ -100,7 +101,7 @@ local function TipLines(entry)
     return nil
   end
   if entry.action == "stop" then
-    local text = (entry.vendor or 0) > 0 and ("vendor " .. Money(entry.vendor) .. " each, or hold") or "vendor or hold"
+    local text = (entry.vendor or 0) > 0 and ("vendor " .. Money(entry.vendor) .. " each, or hold") or "hold"
     return {{Colour(STOP.hex, "Stop listing"), White(text)}}
   end
   local house = HOUSES[entry.house or 0]
@@ -298,7 +299,7 @@ local function PostProblems(itemID, unitPrice, duration, house)
   end
   local name = entry.name or ("item " .. itemID)
   if entry.action == "stop" then
-    table.insert(problems, name .. ": stop listing it; vendor or hold")
+    table.insert(problems, name .. ": stop listing it")
     return problems
   end
   local want = HOUSES[entry.house or 0]
