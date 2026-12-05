@@ -5,7 +5,7 @@
 -- Each item is "list" on a house at a price, or "stop" (vendor where a
 -- merchant buys it, else hold).
 --
--- It shows the advice three ways:
+-- It shows the advice four ways:
 -- - a ring around the item's bag slot: blue to list on Stormwind, orange
 --   for Booty Bay, red to stop listing it; only on trading characters:
 --   Bankalt Gur unless turned off, any other character once `/trading on`
@@ -13,6 +13,10 @@
 -- - a tooltip line: "List on <house> at <price>", after an expiry "Relist on
 --   <house> at ≤ <price> (step n of 3, sells at <target>)", or "Stop
 --   listing";
+-- - in Auctionator's Selling tab: a line beside the item's name, the
+--   advice's price in the price box for an auction at the right house (a
+--   commodity keeps Auctionator's floor price), and the check interval as
+--   the duration;
 -- - a check when an auction is posted, which warns (red chat line and
 --   on-screen error) on a stopped item, the wrong house, an auction relisted
 --   after an expiry above the step-down price, or a duration other than the
@@ -369,9 +373,102 @@ local function HookPosts()
   end)
 end
 
+
+-- The Selling tab. Auctionator fills the price box from its price database
+-- and then from the cheapest listing its search returns, which for gear with
+-- a random suffix can be another suffix's (an Ivycloth Sash of Shadow Wrath
+-- bought at 1g 19s was offered 14s). For an auction with a "list" advice at
+-- the open house, the advice's price goes in the box instead, after each of
+-- the two; a commodity keeps Auctionator's price (the advice for those is
+-- the floor, and its search is the fresher one). A line beside the item's
+-- name says what the advice is, whatever was filled in. The duration is set
+-- to the check interval. Clicking a listing or typing still changes the price.
+local DURATION_VALUES = {[2] = 12, [8] = 24, [24] = 48} -- hours -> Auctionator's radio value
+
+-- The Selling tab's line for an item at a house (nil: none), and the price to
+-- put in the box (nil: leave Auctionator's).
+local function SellAdvice(itemID, isCommodity, house)
+  local entry = Entry(itemID)
+  local lines = TipLines(entry)
+  if lines == nil then
+    return nil
+  end
+  if entry.action == "stop" then
+    return lines[1][1] .. ": " .. lines[1][2]
+  end
+  local want = HOUSES[entry.house]
+  local name = Colour(want.hex, want.name)
+  if house and house ~= entry.house then
+    return Colour(STOP.hex, "Wrong house:") .. " list on " .. name
+  end
+  if isCommodity then
+    return "List on " .. name .. White(" at the floor")
+  end
+  local price = entry.price or 0
+  return lines[1][1] .. " " .. lines[1][2], house == entry.house and price > 0 and price or nil
+end
+ns.SellAdvice = SellAdvice
+
+local function SellLabel(frame)
+  local label = frame.neutralHouseAdvice
+  if label == nil and frame.CreateFontString and frame.TitleArea and frame.TitleArea.Text then
+    label = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    label:SetPoint("LEFT", frame.TitleArea.Text, "RIGHT", 12, 0)
+    frame.neutralHouseAdvice = label
+  end
+  return label
+end
+
+-- Shows the line and fills the price for the frame's item; newItem when the
+-- item was just chosen (the duration is set only then).
+local function ApplySellAdvice(frame, newItem)
+  local info = frame.itemInfo
+  local text, price
+  if info and info.itemID then
+    text, price = SellAdvice(info.itemID, info.isCommodity, currentHouse)
+  end
+  local label = SellLabel(frame)
+  if label then
+    label:SetText(text or "")
+  end
+  if price then
+    frame:UpdateSalesPrice(price)
+  end
+  local duration = DURATION_VALUES[intervalH or 0]
+  if newItem and text and duration and Entry(info.itemID).action ~= "stop"
+      and frame.Duration and frame.Duration.SetSelectedValue then
+    frame.Duration:SetSelectedValue(duration)
+  end
+end
+
+-- Auctionator's frames copy the mixin's methods when the auction house first
+-- opens, after this file has run, so the mixin is what gets wrapped. A
+-- failure in our part never stops Auctionator's.
+local SELL_METHODS = {"UpdateForNewItem", "UpdateForNoItem", "ProcessItemResults", "UpdateSalesPrice"}
+
+local function HookSelling()
+  local mixin = AuctionatorSaleItemMixin
+  if type(mixin) ~= "table" then
+    return
+  end
+  for _, method in ipairs(SELL_METHODS) do
+    if type(mixin[method]) ~= "function" then
+      return
+    end
+  end
+  for _, method in ipairs({"UpdateForNewItem", "UpdateForNoItem", "ProcessItemResults"}) do
+    local original = mixin[method]
+    mixin[method] = function(self, ...)
+      original(self, ...)
+      pcall(ApplySellAdvice, self, method == "UpdateForNewItem")
+    end
+  end
+end
+
 if advice ~= nil or ns.buyList ~= nil then
   HookTooltip()
   HookBags()
   HookCommand()
   HookPosts()
+  HookSelling()
 end

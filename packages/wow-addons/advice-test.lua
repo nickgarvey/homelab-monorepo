@@ -82,6 +82,13 @@ local function Reset()
     end
   end
   ContainerFrame_Update = function() end
+  -- Auctionator's Selling tab item frame: each fill of the price box is recorded.
+  AuctionatorSaleItemMixin = {
+    UpdateForNewItem = function(self) self:UpdateSalesPrice(1500) end,
+    UpdateForNoItem = function(self) self:UpdateSalesPrice(0) end,
+    ProcessItemResults = function(self) self:UpdateSalesPrice(1400) end,
+    UpdateSalesPrice = function(self, price) table.insert(self.prices, price) end,
+  }
   C_AuctionHouse = {PostItem = function() end, PostCommodity = function() end}
   function hooksecurefunc(t, name, fn)
     if type(t) == "string" then
@@ -252,12 +259,70 @@ check(#e == 0, "a Horde auctioneer: no house check")
 e = Post("Alliance", 1, 2589, 3, 100)
 check(#e == 0, "item without advice: no warning")
 
--- 6. No advice and no buy list: nothing hooked.
+-- 6. The Selling tab: the advice line, the price and the duration.
+local function SaleFrame()
+  local f = {prices = {}, TitleArea = {Text = {}}, Duration = {}}
+  for k, v in pairs(AuctionatorSaleItemMixin) do f[k] = v end
+  function f:CreateFontString()
+    local l = {}
+    function l:SetPoint() end
+    function l:SetText(t) self.text = t end
+    return l
+  end
+  function f.Duration:SetSelectedValue(v) self.value = v end
+  return f
+end
+local function Select(npc, itemID, isCommodity)
+  npcFaction = npc
+  handlers.PLAYER_INTERACTION_MANAGER_FRAME_SHOW(nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
+  local f = SaleFrame()
+  f.itemInfo = {itemID = itemID, isCommodity = isCommodity}
+  f:UpdateForNewItem()
+  f:ProcessItemResults()
+  return f
+end
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = ADVICE
+Load()
+local f = Select("Alliance", 5750)
+check(f.prices[#f.prices] == 6070 and #f.prices == 4,
+  "auction at its house: the advice price replaces Auctionator's, after the database price and after the search: " .. table.concat(f.prices, ","))
+check(f.neutralHouseAdvice.text == "List on |cff3fa9ffStormwind|r at 60s 70c", "its line: " .. tostring(f.neutralHouseAdvice.text))
+check(f.Duration.value == 24, "the duration is set to the 8h check interval")
+f = Select(nil, 5750)
+check(f.prices[#f.prices] == 1400 and f.neutralHouseAdvice.text == "|cffff3333Wrong house:|r list on |cff3fa9ffStormwind|r",
+  "wrong house: Auctionator's price stays, the line warns: " .. tostring(f.neutralHouseAdvice.text))
+f = Select(nil, 250980)
+check(f.prices[#f.prices] == 73366 and f.neutralHouseAdvice.text:find("Relist on", 1, true),
+  "after an expiry: the step-down price: " .. tostring(f.neutralHouseAdvice.text))
+f = Select(nil, 274971, true)
+check(f.prices[#f.prices] == 1400 and f.neutralHouseAdvice.text == "List on |cffff9a2eBooty Bay|r at the floor",
+  "commodity: Auctionator's price stays: " .. tostring(f.neutralHouseAdvice.text))
+f = Select(nil, 12810, true)
+check(f.prices[#f.prices] == 1400 and f.neutralHouseAdvice.text:find("Stop listing", 1, true) and f.Duration.value == nil,
+  "stop item: the line only: " .. tostring(f.neutralHouseAdvice.text))
+f = Select("Horde", 5750)
+check(f.prices[#f.prices] == 1400 and f.neutralHouseAdvice.text:find("List on", 1, true),
+  "a Horde auctioneer: the line, no price")
+f = Select("Alliance", 2589)
+check(f.prices[#f.prices] == 1400 and f.neutralHouseAdvice.text == "" and f.Duration.value == nil, "item without advice: untouched")
+f.itemInfo = nil
+f:UpdateForNoItem()
+check(f.neutralHouseAdvice.text == "", "no item: the line is cleared")
+-- Auctionator without the Selling methods: the rest still loads.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = ADVICE
+AuctionatorSaleItemMixin.ProcessItemResults = nil
+local newItem = AuctionatorSaleItemMixin.UpdateForNewItem
+Load()
+check(AuctionatorSaleItemMixin.UpdateForNewItem == newItem and #Tooltip(5750) == 2, "a Selling tab without the methods is left alone")
+
+-- 7. No advice and no buy list: nothing hooked.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = nil
-local show, postItem = Auctionator.Tooltip.ShowTipWithPricingDBKey, C_AuctionHouse.PostItem
+local show, postItem, newItem2 = Auctionator.Tooltip.ShowTipWithPricingDBKey, C_AuctionHouse.PostItem, AuctionatorSaleItemMixin.UpdateForNewItem
 Load()
-check(Auctionator.Tooltip.ShowTipWithPricingDBKey == show and C_AuctionHouse.PostItem == postItem
+check(Auctionator.Tooltip.ShowTipWithPricingDBKey == show and C_AuctionHouse.PostItem == postItem and AuctionatorSaleItemMixin.UpdateForNewItem == newItem2
   and next(handlers) == nil and next(onShow) == nil and next(SlashCmdList) == nil, "no advice: nothing hooked")
 
 if failures > 0 then

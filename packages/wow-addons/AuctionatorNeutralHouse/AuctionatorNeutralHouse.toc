@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Auctionator Neutral House
-## Notes: Keeps Auctionator's prices from the neutral (Blackwater) auction house in their own table, apart from the faction house's; shows each auction's unused deposit in the Cancelling tab; loads buy lists from the homelab as shopping lists; shows the homelab's advice for each item (list on which house at what price, or stop) as a coloured ring in the bags (on trading characters, /trading), a tooltip line and a check when posting; records item data (vendor prices, gear stats) from the game client for the homelab; snapshots each character's holdings (gold, bags, bank, mail, auctions) for the homelab; adds a Homelab tab to the auction house whose button runs the replicate full scan that fills the item data
+## Notes: Keeps Auctionator's prices from the neutral (Blackwater) auction house in their own table, apart from the faction house's; shows each auction's unused deposit in the Cancelling tab; loads buy lists from the homelab as shopping lists; shows the homelab's advice for each item (list on which house at what price, or stop) as a coloured ring in the bags (on trading characters, /trading), a tooltip line, a line and the price in the Selling tab, and a check when posting; records item data (vendor prices, gear stats) from the game client for the homelab; snapshots each character's holdings (gold, bags, bank, mail, auctions) for the homelab; adds a Homelab tab to the auction house whose button runs the replicate full scan that fills the item data
 ## Author: homelab-monorepo (packages/wow-addons)
-## Version: 1.15.0
+## Version: 1.16.0
 ## RequiredDeps: Auctionator
 ## OptionalDeps: AuctionatorNeutralHouse_Data, AuctionatorNeutralHouse_BuyList, AuctionatorNeutralHouse_Advice
 ## SavedVariables: AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED, AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA, AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS

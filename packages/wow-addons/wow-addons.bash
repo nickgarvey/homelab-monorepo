@@ -154,6 +154,14 @@ check() {
   tripwire Source/Variables/Main.lua 'VERSION_KEY_SERIALIZED = 8' "price database format is version 8"
   tripwire Source_ModernAH/Variables/Main.lua 'UnitFactionGroup\("player"\)' "the database key ends with the character's faction"
   tripwire Source_ModernAH/Variables/Main.lua 'IsForever' "the faction suffix is for Forever"
+  # The Selling tab's advice line and price (Advice.lua's HookSelling).
+  local sale=Source_ModernAH/Tabs/Selling/Mixins/SaleItem.lua
+  for method in UpdateForNewItem UpdateForNoItem ProcessItemResults UpdateSalesPrice; do
+    tripwire "$sale" "^function AuctionatorSaleItemMixin:$method\\(" "the Selling tab has $method"
+  done
+  tripwire "$sale" '\[12\] = 1,' "the Selling tab's duration values are 12, 24, 48"
+  tripwire Source_ModernAH/Tabs/Selling/Frames/SaleItem.xml 'mixin="AuctionatorSaleItemMixin"' "the Selling tab's item frame uses AuctionatorSaleItemMixin"
+  tripwire Source_ModernAH/Tabs/Selling/Frames/SaleItem.xml 'parentKey="TitleArea"' "the Selling tab's item frame has a TitleArea"
   lua "$share/compat-test.lua" "$dir" "$share/$companion/NeutralHouse.lua" "$share/$companion/Deposits.lua" "$share/$companion/BuyList.lua" || failed=1
   if [[ $failed == 1 ]]; then
     echo "check FAILED"

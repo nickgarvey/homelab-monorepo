@@ -923,6 +923,16 @@ the game reads it at login or `/reload`.
   price, or a listing length other than the check interval. Items on the
   current buy list that the advice doesn't cover yet take the buy list's
   house and price.
+- **Selling tab:** Auctionator's Selling tab shows the same line beside
+  the item's name, and for an auction at the right house the advice's price
+  goes in the price box in place of Auctionator's own, with the check
+  interval as the duration. Auctionator prices from the cheapest listing
+  its search returns, and for gear with a random suffix that listing can be
+  another suffix's: on 2026-12-05 an Ivycloth Sash of Shadow Wrath bought
+  for 1g 19s was posted at the 14s of the cheapest other suffixes and sold
+  within a minute. A commodity keeps Auctionator's price (its live floor).
+  The advice is one line per item id, so two suffixes of one base item
+  share a price.
 
 ## Arbitrage method
 
