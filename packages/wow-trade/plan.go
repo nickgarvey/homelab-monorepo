@@ -493,7 +493,10 @@ func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
 
 // buyListTSV is the buy list: item id, name, quantity, max buy per unit, list
 // price per unit, the house to list on and the house to buy on, one line per
-// item id (the addon keys by id).
+// item id (the addon keys by id). Single-item auctions (every method but
+// carry) come first, in plan order, and commodities last: a lone copy of gear
+// or a recipe can sell while the list is worked through, where a commodity
+// floor is still there at the end.
 func buyListTSV(items []PlanItem) string {
 	type line struct {
 		id         int
@@ -502,6 +505,7 @@ func buyListTSV(items []PlanItem) string {
 		max, list_ int64
 		sellHouse  int
 		buyHouse   int
+		auction    bool
 	}
 	var order []int
 	byID := map[int]*line{}
@@ -514,8 +518,12 @@ func buyListTSV(items []PlanItem) string {
 		}
 		l.qty += it.Qty
 		l.max = max(l.max, it.MaxUnit)
+		l.auction = l.auction || it.Method != "carry"
 	}
 	var b strings.Builder
+	sort.SliceStable(order, func(i, j int) bool {
+		return byID[order[i]].auction && !byID[order[j]].auction
+	})
 	b.WriteString("# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\tbuy house\n")
 	for _, id := range order {
 		l := byID[id]
