@@ -96,7 +96,7 @@ func TestLedger(t *testing.T) {
 		"sell_through": 0.71, "net": 1700.0, "deposits_lost": 40.0,
 	})
 	check("beta at 116", find(sums, map[string]any{"item": "Beta", "house": 116.0}), map[string]any{
-		"cancelled": 3.0, "sell_through": 0.0, "deposits_lost": 1.0,
+		"cancelled": 3.0, "sell_through": nil, "deposits_lost": 1.0, // only cancels: no sell-through
 	})
 }
 

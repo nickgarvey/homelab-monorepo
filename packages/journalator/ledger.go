@@ -55,7 +55,8 @@ Lot lines ("type": "lot"), copper unless named otherwise:
 Item and house lines ("type": "item_house"), per item (key, or name when
 the key is unknown) and house (110, 116 or null when unknown):
   item, item_id, key, house, listings (posts), listed_units, sold (units),
-  expired, cancelled, sell_through (sold / (sold + expired + cancelled),
+  expired, cancelled, sell_through (sold / (sold + expired): cancels to
+  reprice are left out,
   as wow-trade counts it; null with none of them), net (sales after the cut), deposits_lost.
 `
 
@@ -539,7 +540,7 @@ func ledger(w io.Writer, entries []Entry, data *ItemData, plans []Plan, opts opt
 	for _, k := range summaryOrder {
 		s := summary[k]
 		var through any
-		if n := s.sold + s.expired + s.cancelled; n > 0 {
+		if n := s.sold + s.expired; n > 0 { // cancels to reprice are left out, as in wow-trade
 			through = round2(float64(s.sold) / float64(n))
 		}
 		if err := writeJSONLine(w, struct {

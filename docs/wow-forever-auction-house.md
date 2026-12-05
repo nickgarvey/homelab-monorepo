@@ -662,14 +662,21 @@ on the item at its house over 7 days) and, for a move, the gain per listing.
 
 Every screen (carry, recipes, gear) and `flags` use one definition of
 the user's own sell-through of an item key on a house: units sold ÷ (sold +
-expired + cancelled), from Journalator over the last 7 days, every
-character. A cancel counts like an expiry: its deposit is lost and the
-listing did not sell. It counts, as the chance to sell in place of the
-market's, once it rests on at least 2 listings and 3 resolved units at
-that house; carry drops an item whose own sell-through there is under 35% over
-at least 10 units. Lobster Stew on 116 on 2026-12-04: 5 listings, 3 sold,
-0 expired, 5 cancelled to reprice, so 3 ÷ 8 = 38%. `journalator ledger`'s
-`item_house` lines use the same formula for the bank alt over all time.
+expired), from Journalator over the last 7 days, every character.
+Cancels are left out (the user, 2026-12-04): cancelling to reprice costs
+the deposit, often 1c, and says nothing about whether the item sells at a
+fair price; only an expiry shows a listing that sat its whole length
+unbought. Their deposits still count as lost, and an item reposted for days
+without selling is caught by the stale flag
+([Wrong-house flags](#wrong-house-flags)). Counting cancels as failures had
+flagged Wicked Smoothie on 116 to move to 110 below cost: 1 sold, 20
+cancelled in two reprices, 0 expired, so 5%. It counts, as the chance to
+sell in place of the market's, once it rests on at least 2 listings and 3
+units sold or expired at that house; carry drops an item whose own
+sell-through there is under 35% over at least 10 units. Lobster Stew on 116
+on 2026-12-04: 5 listings, 3 sold, 0 expired, 5 cancelled to reprice, so
+3 ÷ 3 = 100%. `journalator ledger`'s `item_house` lines use the same
+formula for the bank alt over all time.
 
 ### Freshness gate
 
@@ -754,8 +761,9 @@ checks, and why:
   Ogre Strength and 40 Mightfish Steak bought a day, yet the user had sold
   0 of 96 and 10 of 70 at the floor. Items they sold out (Flank au Poivre
   80 of 80, Troll's Blood Elixir 8 of 8) are the strongest evidence there is.
-- **Deposits at the check interval.** Let an unsold listing expire rather
-  than cancel it: the deposit is lost either way. From 2026-11-29 to 12-02
+- **Deposits at the check interval.** An unsold listing loses its deposit
+  whether it expires or is cancelled to reprice: cheap where the deposit is
+  a few copper, dear where the vendor price is high. From 2026-11-29 to 12-02
   the user lost 17.35g in deposits against 30.7g net, mostly on 8h and 24h
   listings on 116 and on cancels to reprice:
 

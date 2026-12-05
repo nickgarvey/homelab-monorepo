@@ -25,8 +25,10 @@ type OwnStats struct {
 
 // OwnSellThrough is the user's own record of an item key on a house over
 // the lookback: the one definition carry, recipes, gear, plan and flags
-// share. A cancel counts against it like an expiry: the deposit is lost
-// and the listing did not sell.
+// share. Cancels are left out: cancelling to reprice costs a deposit
+// (often 1c) but says nothing about whether the item sells at a fair price;
+// only an expiry shows a listing that sat its whole length unbought (the
+// user, 2026-12-04). The deposits of cancels still count as lost.
 type OwnSellThrough struct {
 	Listings  int `json:"listings"`
 	Sold      int `json:"sold"`
@@ -34,10 +36,10 @@ type OwnSellThrough struct {
 	Cancelled int `json:"cancelled"`
 }
 
-// Resolved is the units that sold, expired or were cancelled.
-func (s OwnSellThrough) Resolved() int { return s.Sold + s.Expired + s.Cancelled }
+// Resolved is the units that sold or expired; cancels are left out.
+func (s OwnSellThrough) Resolved() int { return s.Sold + s.Expired }
 
-// Rate is sold ÷ (sold + expired + cancelled); 0 with nothing resolved.
+// Rate is sold ÷ (sold + expired); 0 with nothing resolved.
 func (s OwnSellThrough) Rate() float64 {
 	if s.Resolved() == 0 {
 		return 0

@@ -118,11 +118,12 @@ The commands apply the rules; you look for what the rules can't see.
 - **Market p is optimistic.** It is capped at 95% for commodities and 60%
   for auctions, where it rests on a handful of sales of the exact key. Prefer
   own history; say when p is market-only. Every command takes the same own
-  sell-through (doc: "Own sell-through"): sold ÷ (sold + expired +
-  cancelled), counted once there are 2+ listings and 3+ resolved units at
-  that house in 7 days. Cancels to reprice count against it, so a low
-  figure may mean repricing, not a dead market: read the expired and
-  cancelled counts.
+  sell-through (doc: "Own sell-through"): sold ÷ (sold + expired),
+  counted once there are 2+ listings and 3+ units sold or expired at that
+  house in 7 days. Cancels to reprice are left out (they cost about 1c and
+  say nothing about the market), so an item cancelled again and again
+  never builds a record: the stale flag (3 days posted without a sale)
+  catches it.
 - **Flags.** Before relaying a move, look at both houses' price and p in
   the outlook: a move on a pooled 60% p is weak evidence. "Not enough
   evidence" means fewer than 3 sales of that key on that house. Draining

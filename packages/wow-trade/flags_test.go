@@ -24,7 +24,7 @@ func TestFlagRule(t *testing.T) {
 	it.Market[116] = MarketRow{Kind: "commodity", Floor: 1500, Ladder: ladder(1500, 12), Units: 40, Buys: 30, Hours: 120}
 	it.Market[110] = MarketRow{Kind: "commodity", Floor: 1400, Ladder: ladder(1400, 5), Units: 50, Buys: 360, Hours: 120}
 	it.Own[116] = ItemHouse{House: ref(116), Listings: 4, Net: 1275}
-	it.OwnST = map[int]OwnSellThrough{116: {Listings: 4, Sold: 1, Expired: 2, Cancelled: 1}}
+	it.OwnST = map[int]OwnSellThrough{116: {Listings: 4, Sold: 1, Expired: 3, Cancelled: 1}}
 	f := flagItem(it, 8)
 	if f == nil || strings.Join(f.Flags, ",") != "move" {
 		t.Fatalf("move: %+v", f)

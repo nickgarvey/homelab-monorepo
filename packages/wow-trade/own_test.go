@@ -62,8 +62,9 @@ func TestOwnHistory(t *testing.T) {
 
 // Lobster Stew on 116, as the bank alt traded it on 2026-12-04: posted five
 // times, cancelled twice to reprice (3 + 2 units), sold 3, none expired.
-// Every command takes 3 / (3 + 0 + 5) = 37.5%, not the 100% that leaving
-// the cancels out gives.
+// Cancels are left out (the user, 2026-12-04: a repost costs about 1c and
+// says nothing about whether the item sells), so every command takes
+// 3 / (3 + 0) = 100%.
 func TestOwnSellThroughLobsterStew(t *testing.T) {
 	now := time.Date(2026, 12, 4, 7, 0, 0, 0, time.UTC)
 	at := func(hhmm string) int64 {
@@ -83,30 +84,31 @@ func TestOwnSellThroughLobsterStew(t *testing.T) {
 	}
 	own := ownHistory(entries, map[string]int{}, now)
 	st := own["13933"].SellThrough(HouseBlackwater)
-	if st.Sold != 3 || st.Expired != 0 || st.Cancelled != 5 || st.Listings != 5 || st.Rate() != 0.375 || !st.Enough() || st.Poor() {
+	if st.Sold != 3 || st.Expired != 0 || st.Cancelled != 5 || st.Listings != 5 || st.Resolved() != 3 || st.Rate() != 1 || !st.Enough() || st.Poor() {
 		t.Fatalf("Lobster Stew: %+v rate %v", st, st.Rate())
 	}
 
-	// carry: the pick's p is the own 38%.
+	// carry: the pick's p is the own 100%.
 	r := row(13933, "Lobster Stew", 2600, 700, 2)
 	p, d := evalCarry(r, params, own["13933"], 0)
-	if d != nil || p.PSell != 0.38 || p.PSellSource != "own" || p.Evidence.OwnResolved != 8 || *p.Evidence.OwnSellThrough != 0.375 {
+	if d != nil || p.PSell != 1 || p.PSellSource != "own" || p.Evidence.OwnResolved != 3 || *p.Evidence.OwnSellThrough != 1 {
 		t.Fatalf("carry: %+v %+v", p, d)
 	}
-	// flags: the same 38% on 116.
+	// flags: the same 100% on 116.
 	it := FlagItem{Key: "13933", ItemID: 13933, Name: "Lobster Stew", Units: 3, Listed: 3, UnitCost: 695, Here: 116, ListPrice: 2589,
 		VendorSell: 2, Market: map[int]MarketRow{116: {Kind: "commodity", Floor: 2589, Units: 10, Buys: 100, Hours: 168}},
 		Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{116: st}}
-	if o := outlook(it, 116, 8); o.PSell != 0.38 || o.PSource != "own" {
+	if o := outlook(it, 116, 8); o.PSell != 1 || o.PSource != "own" {
 		t.Errorf("flags: %+v", o)
 	}
 	// recipes and gear take the same record.
 	rp, _, drop := evalRecipe(recipeRow(), RecipeParams{Src: 110, Dst: 116, IntervalH: 8, WindowH: 60}, nil, st, 0)
-	if drop != nil || rp.PSell != 0.38 || rp.PSellSource != "own" {
+	if drop != nil || rp.PSell != 1 || rp.PSellSource != "own" {
 		t.Errorf("recipes: %+v %+v", rp, drop)
 	}
-	// One listing, or fewer than 3 units, is not enough evidence.
-	if (OwnSellThrough{Listings: 1, Cancelled: 20}).Enough() || (OwnSellThrough{Listings: 2, Sold: 2}).Enough() {
+	// One listing, fewer than 3 units, or only cancels is not enough evidence.
+	if (OwnSellThrough{Listings: 1, Sold: 5}).Enough() || (OwnSellThrough{Listings: 2, Sold: 2}).Enough() ||
+		(OwnSellThrough{Listings: 4, Cancelled: 20}).Enough() {
 		t.Error("thin evidence counted")
 	}
 }
