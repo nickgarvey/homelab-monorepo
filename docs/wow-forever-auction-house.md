@@ -608,6 +608,55 @@ unit of the same recipe waits for the next buyer.
 An unsold recipe follows the same step-down as gear
 ([In-game advice](#in-game-advice)).
 
+### Craftsman's Writs
+
+The recipes screen also takes Craftsman's Writs (forever-db class 0,
+subclass 8, named "Craftsman's Writ: …"), on the same rule but with 5 sale
+hours on 2+ days in place of 8 (`RecipeMinSalesWrit`). A writ starts a
+level-60 quest and has no drop or vendor source in forever-db; its vendor
+sell price is 1c, so relisting on 116 costs nothing.
+
+Measured on 2026-12-04 (replay every 8h from 11-30 20:00 to 12-04 04:00
+UTC, sales known only up to the decision, a sale counted as above): about
+40 writs sold 5-21 times each on 116 at 2-4× 110's floor (Azure Silk Hood
+2g against 45s, Quickdraw Quiver 79s against 22s). With 5+ sales on 2+
+days, listed at the median, 75 writ picks returned +20.9g, 55% on the
+buys, 49% sold within 24h; an average pick cost about 50s and netted 82s.
+No writ dominated (the top 8 made about half). The 8-sale minimum would
+have cut writ picks about fivefold. Expect less live: other sellers will
+undercut a 2-4× gap, and demand depends on the level-60 quests a patch
+can change.
+
+### Ideas tested and dropped
+
+Replayed on 2026-12-04 over the week's data (decisions every 4-8h, only
+data known at each decision, sales from partial fills or the strict auction
+rule), so they need not be tested again on this data:
+
+- **Other single-item auctions 110 ↔ 116** (enchanting rods and oils, ammo
+  pouches and quivers, engineering devices, Salt Shaker, Document Box,
+  keys). Counted from real sales rather than vanished listings, the gaps
+  mostly fall under 35s or below 110's floor: Truesilver Rod nets about 27s
+  and lost 60s in the replay; pouches, quivers, Field Repair Bot and
+  Salt Shaker sell on 116 at or under 110's floor. 116 → 110: under 7g in
+  all. Darkmoon cards and decks (50-150g) are over the item cap.
+- **Reverse carry (commodities 116 → 110).** A snapshot showed 48 items 25%
+  cheaper on 116 (Yellow Power Crystal 18s50c against 66s), but 110's
+  latest floors were spikes: over the 24h before, Yellow Power Crystal's
+  110 floor ran 4s-66s (median 5s40c). With carry's rules reversed it made
+  +3.5g over nine 8h decisions on a 15g cap, mostly from Winterfall
+  Firewater and Green Power Crystal; the spread flips direction within days
+  (Green Power Crystal: 53h open one way, 47h the other). Worth at most a
+  small experiment later.
+- **Same-house commodity flips** (buy under the 48h median floor, relist on
+  the same house). Three quarters of the cheap floors were still low 24h
+  later (the price had fallen), and where it recovered, about half the
+  cheap units were bought within the hour, so what remains at an 8h check
+  is mostly falling markets. Buying at 0.86 × the settled price lost about
+  6% per decision on 110 and 9% on 116; buying only stray units in front of
+  a holding floor on 110 made about 0.5-1g a day, half of it on items that
+  pay more carried to 116.
+
 ## Crafting
 
 There is no crafts method: the user has no crafting professions.
@@ -642,7 +691,7 @@ in `packages/wow-trade/portfolio.go`.
 | carry | Commodities bought on 110 and sold on 116: the [Arbitrage method](#arbitrage-method) | enabled; graduated by the user on 2026-12-04 |
 | gear | The gear model's candidates (`packages/wow-ah/gear-model/`) that are not high-end, carried 110 → 116, bought at Booty Bay for 110, or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
 | highend | The same screen's epics, and rares requiring level 45+: pre-raid and end-game gear, larger stakes: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental since 2026-12-04 |
-| recipes | Recipes, pets and bags: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
+| recipes | Recipes, pets, bags and Craftsman's Writs: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
 
 `wow-trade status` shows each method's live state. A new method is a new

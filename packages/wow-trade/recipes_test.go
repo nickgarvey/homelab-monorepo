@@ -194,3 +194,20 @@ func TestRecipePAtListPrice(t *testing.T) {
 		t.Errorf("p: %+v %+v", pick, drop)
 	}
 }
+
+func TestRecipeWritMinSales(t *testing.T) {
+	p := RecipeParams{Src: HouseAlliance, Dst: HouseBlackwater, IntervalH: 8, WindowH: 60}
+	// 6 sale hours, one repost-like: 5 genuine. Enough for a writ, not a recipe.
+	w := recipeRow()
+	w.Sales, w.RepostLike = 6, 1
+	if _, _, drop := evalRecipe(w, p, nil, OwnSellThrough{}, 0); drop == nil || !strings.Contains(drop.Reason, "reposts") {
+		t.Errorf("recipe with 5 genuine: %+v", drop)
+	}
+	w.Kind, w.Name = "writ", "Craftsman's Writ: Azure Silk Hood"
+	if pick, _, drop := evalRecipe(w, p, nil, OwnSellThrough{}, 0); pick == nil {
+		t.Errorf("writ with 5 genuine dropped: %+v", drop)
+	}
+	if recipeMinSales("writ") != RecipeMinSalesWrit || recipeMinSales("bag") != RecipeMinSales {
+		t.Error("recipeMinSales")
+	}
+}

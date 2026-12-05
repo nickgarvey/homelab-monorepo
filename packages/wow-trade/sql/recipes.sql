@@ -5,7 +5,8 @@
 -- Set by wow-trade before this file: wowah_root, wowgd_root, src, dst, since
 -- (TIMESTAMPTZ: start of the sales window), repost_h (hours around a sale in
 -- which a cheaper copy or one seller's other copies make it a cancel), ending
--- (copper), min_sales. One row per item with at least min_sales sales.
+-- (copper), min_sales. One row per item with at least min_sales sales (the
+-- lowest kind's minimum; wow-trade applies each kind's own).
 --
 -- A sale is counted the doc's way ("How sales were counted", auctions): a
 -- listing that vanished with LONG or VERY_LONG left, was the cheapest copy of
@@ -19,12 +20,15 @@ CREATE TEMP MACRO gd(t) AS TABLE
   SELECT * FROM read_parquet(getvariable('wowgd_root') || '/tables/' || t || '/*/*.parquet', hive_partitioning = true)
   WHERE version::TIMESTAMP = getvariable('gdv')::TIMESTAMP;
 
--- The kinds this method trades, from forever-db's item class.
+-- The kinds this method trades, from forever-db's item class (and name, for
+-- Craftsman's Writs: class 0, subclass 8).
 CREATE TEMP TABLE kinds AS
   SELECT item_id, name,
-         CASE WHEN class = 9 THEN 'recipe' WHEN class = 1 THEN 'bag' ELSE 'pet' END AS kind
+         CASE WHEN class = 9 THEN 'recipe' WHEN class = 1 THEN 'bag'
+              WHEN class = 0 THEN 'writ' ELSE 'pet' END AS kind
   FROM gd('item')
-  WHERE class = 9 OR class = 1 OR (class = 15 AND subclass = 2);
+  WHERE class = 9 OR class = 1 OR (class = 15 AND subclass = 2)
+     OR (class = 0 AND subclass = 8 AND name LIKE 'Craftsman''s Writ%');
 
 CREATE TEMP TABLE d AS
   SELECT snapshot_time, auction_id, item_id, unit_price, time_left

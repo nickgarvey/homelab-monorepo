@@ -85,11 +85,18 @@ func runRecipes(now time.Time, intervalH int) (*MethodReport, error) {
 	var rows []RecipeRow
 	err := runSQL("recipes.sql", map[string]any{
 		"wowah_root": wowahRoot(), "wowgd_root": wowgdRoot(), "src": src, "dst": dst,
-		"since": now.Add(-RecipeWindow), "repost_h": RecipeRepostH, "ending": GearRepostEnding, "min_sales": RecipeMinSales,
+		"since": now.Add(-RecipeWindow), "repost_h": RecipeRepostH, "ending": GearRepostEnding, "min_sales": min(RecipeMinSales, RecipeMinSalesWrit),
 	}, &rows)
 	if err != nil {
 		return nil, err
 	}
+	kept := rows[:0]
+	for _, row := range rows {
+		if row.Sales >= recipeMinSales(row.Kind) {
+			kept = append(kept, row)
+		}
+	}
+	rows = kept
 	r.Candidates = len(rows)
 	if len(rows) > 0 {
 		r.SrcSnapshot, r.DstSnapshot, r.DataFrom = rows[0].SrcSnapshot, rows[0].DstSnapshot, rows[0].DstFirst
@@ -177,6 +184,15 @@ func heldListings() (map[[2]int]int, string, error) {
 // cheapest copy and listed at the median sale. own (the recipe lookback, for
 // what is listed and posts that never sold) may be nil; ost is the own
 // sell-through on the destination over the shared lookback.
+// recipeMinSales is the sale hours a kind needs on the destination: writs
+// sell a few times a day each, so they need fewer than recipes.
+func recipeMinSales(kind string) int {
+	if kind == "writ" {
+		return RecipeMinSalesWrit
+	}
+	return RecipeMinSales
+}
+
 func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, heldListed int) (*Pick, *RecipeDetail, *Dropped) {
 	drop := func(reason string) (*Pick, *RecipeDetail, *Dropped) {
 		return nil, nil, &Dropped{ItemID: r.ItemID, Name: r.Name, Reason: reason, WindowBuys: int64(r.Sales)}
@@ -232,7 +248,7 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, 
 	if float64(dep) > float64(net)*RecipeMaxDeposit {
 		return drop(fmt.Sprintf("deposit %s at %dh over a third of net %s", money(dep), p.IntervalH, money(net)))
 	}
-	if genuine := r.Sales - r.RepostLike; genuine < RecipeMinSales {
+	if genuine := r.Sales - r.RepostLike; genuine < recipeMinSales(r.Kind) {
 		return drop(fmt.Sprintf("sales look like reposts: %d of %d hours match one seller's copies at other prices with the same price ending", r.RepostLike, r.Sales))
 	}
 	if r.RepostLike > 0 {
@@ -333,8 +349,8 @@ func recipeTier(r RecipeRow, p *Pick) string {
 // writeRecipesScreen is plan's section on the recipe screen: every pick
 // with its evidence, and what the rules dropped.
 func writeRecipesScreen(w io.Writer, r *MethodReport) {
-	fmt.Fprintf(w, "## Recipes screen\n\nBuy one copy on 110, list on 116 at the median of its cheapest-copy sales there. %d items with %d+ sale hours on 116 since %s, %d picks.\n\n",
-		r.Candidates, RecipeMinSales, r.DataFrom, len(r.Picks))
+	fmt.Fprintf(w, "## Recipes screen\n\nBuy one copy on 110, list on 116 at the median of its cheapest-copy sales there. %d items with %d+ sale hours on 116 (%d+ for writs) since %s, %d picks.\n\n",
+		r.Candidates, RecipeMinSales, RecipeMinSalesWrit, r.DataFrom, len(r.Picks))
 	if len(r.Picks) == 0 {
 		fmt.Fprintln(w, "Nothing qualifies.")
 		fmt.Fprintln(w)
