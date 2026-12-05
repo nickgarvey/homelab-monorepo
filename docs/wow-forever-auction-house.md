@@ -419,10 +419,54 @@ and fits a sell model per house on them. Its README has the data, how a
 gear sale is counted, the suffix premiums, what the research found and how
 to re-run it after a patch.
 
-So gear flips are a small, selective trade. Take items with their own
-history of sales on the destination, list just under the cheapest, and
-check that the predicted sell-through beats the deposit's break-even at the
-check interval.
+So gear flips are a selective trade. Take items with their own history of
+sales on the destination, list just under the cheapest, and keep the
+deposits small against the net.
+
+### Where the gear money is
+
+Measured on 2026-12-04 over the gear model's window (2026-11-29 to 12-05,
+`auctions` in its `work.duckdb`, strict sales):
+
+- Gear sold about 105k gold a day on 110 and 12k on 116. Most of the gold
+  is in items over 20g: on 110, 3,456 sales at 20-100g (145k gold) and 692
+  over 100g (178k) in five days, against a model built for levelling
+  players with CheapUpgrades' 50g cap.
+- 1,978 of 116's sales were of an item and suffix listed on 110 at 60% of
+  the sale price or less, worth about 1,800g a day of net to whoever
+  carried them in hindsight. Finding the gap is easy; knowing which copies
+  will sell is the work.
+- A simple rule, replayed every 4h from 12-01 20:00 to 12-04 04:00 UTC with
+  only the data known at each time: 3+ strict sales of the exact key in the
+  72h before on the selling house, list at their 25th percentile capped 1c
+  under the cheapest copy there, buy the cheapest copy if it costs at most
+  70% of that and nets 35s, count it sold if a strict sale of the key at or
+  above the list price came within 24h, else lose three 8h deposits:
+
+  | Route | Kind | Deposits | Opportunities (items) | Sold in 24h | Return after deposits |
+  |---|---|---|---|---|---|
+  | 110→116 | plain | 3 deposits ≤ half the net | 267 (50) | 48% | +25% |
+  | 110→116 | plain | over that | 863 (162) | 63% | −1% |
+  | 116→110 | plain | low | 84 (41) | 67% | +46% |
+  | 116→110 | suffixed | low | 327 (198) | 39% | +21% |
+  | 110→110 | suffixed | low | 677 (446) | 26% | +7% |
+  | 116→116 | plain | high | 34 | 38% | −43% |
+
+  The deposit rule separates the winners on 110→116 though the
+  high-deposit items sold more often: Blackwater's 8h deposit is the whole
+  vendor price. 116→110 pays a 5% cut and a 20% deposit (not yet a route
+  `plan` takes). Suffixed 110→116 almost never has 3 sales of one suffix.
+- Buying gear under its vendor price to vendor it is taken by bots: 55,510
+  such listings on 110 in five days, 47g of margin in all.
+- Buyers split by quality more than level: rares and epics requiring
+  level 45+ (Devilsaur, Lightforge, Shadowcraft) sold at a 10-18g median,
+  greens of level 50+ at 1-5g like levelling gear. Both sides returned
+  about 25% in the replay, but a losing trade cost 3g55s on the first and
+  32s on the second, which is why high-end gear is its own method.
+
+These are ceilings more than forecasts: one overlapping week, a strict
+sale is a proxy that can hold cancels, and the replay assumes our copy
+stays the cheapest for the whole 24h.
 
 An unsold gear copy steps its price down after each expiry
 ([In-game advice](#in-game-advice)): a first price above the sales is the
@@ -432,15 +476,29 @@ after an expiry moves a third of the way toward what sells.
 ### How gear picks are made
 
 `wow-trade plan`'s gear screen runs the model on refreshed inputs (reusing
-its output while under an hour old) and applies these rules. The rules, and
-why:
+its output while under an hour old) and applies these rules to its
+candidates, for two methods: **highend** (every epic, and rares or items of
+unknown quality requiring level 45+, or item level 50+ when they require no
+level, as engineering items) and **gear** (the rest). The rules, and why:
 
-- **The click-worth minimum per sale and the gear return**
-  ([Allocation](#allocation)): expected profit per listing ÷ (buy +
-  deposit). On 2026-12-04 the plan offered one gear
-  pick, Stonerender Gauntlets: 27g90s to buy, a 36% sell chance, 60s
-  expected per 8h listing (2%), and 42% of the bankroll on one auction.
-  It cleared the minimum net and break-even, so only the return drops it.
+- **The sell chance comes from the item's own sales, not the model.** p per
+  listing is the key's 8h sales ÷ new listings on the destination over the
+  model's window, times the share of its sales that look real, capped at
+  60% (auctions, as in the flags) and scaled to the interval; the user's
+  own sell-through replaces it when it counts. The model's p is shown as
+  evidence only: until 2026-12-04 it had to beat break-even by 10 points,
+  which dropped Lightforge Bracers (31g90s on 110, 12 sales at 55-105g on
+  116, a 5% break-even) and left two picks of 34.
+- **Expected profit over the selling horizon**, as carries: the chance to
+  sell within the horizon's listings (3 at 8h) × net, less the deposits of
+  the listings expected to expire; at least 10% of buy plus deposit.
+- **Deposits:** the horizon's deposits (listings × deposit) may be at most
+  half the net ([Where the gear money is](#where-the-gear-money-is)).
+- **The buy limit** is the most that still clears the 35s net, the deposit
+  rule, a 10% ROI and the 10% expected return.
+- **The click-worth minimum per sale** ([Allocation](#allocation)); and
+  no item over 8% of the bankroll (the item cap), so a 30g high-end piece
+  waits for a bigger bankroll.
 - **Enough real sales of the exact key:** 3 on 116 for a 110 → 116 carry
   (the model's own minimum), 5 on 110 for a resale there.
 - **Check the buy price against a fresh scan.** On 2026-12-03, about an
@@ -454,8 +512,9 @@ why:
   searches the base name, and the cap hides the item while its cheapest
   copy of the wanted suffix is above the cap. So "not on the shopping list"
   means "not available at the price".
-- **Treat the model's sell chance as optimistic.** For Lei of Lilies it
-  predicted 56% per 8h, where the item's own history on 116 was 25%.
+- **The model's sell chance is optimistic**, which is why it no longer
+  decides. For Lei of Lilies it predicted 56% per 8h, where the item's own
+  history on 116 was 25%.
 
 ### Experiment log
 
@@ -540,7 +599,8 @@ in `packages/wow-trade/portfolio.go`.
 | Method | Rule | Status |
 |---|---|---|
 | carry | Commodities bought on 110 and sold on 116: the [Arbitrage method](#arbitrage-method) | enabled; graduated by the user on 2026-12-04 |
-| gear | The gear model's candidates (`packages/wow-ah/gear-model/`), carried 110 → 116 or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
+| gear | The gear model's candidates (`packages/wow-ah/gear-model/`) that are not high-end, carried 110 → 116 or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
+| highend | The same screen's epics, and rares requiring level 45+: pre-raid and end-game gear, larger stakes: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental since 2026-12-04 |
 | recipes | Recipes, pets and bags: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
 

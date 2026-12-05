@@ -139,12 +139,15 @@ const (
 	RecipeOwnLookback = 30 * 24 * time.Hour // own posts that never sold
 	GearWindow        = 5 * 24 * time.Hour  // the gear model's --since, back from now
 	GearSplitShare    = 0.6                 // its --split, this share into the window
-	GearMargin        = 0.10                // the model's p must beat break-even by this
 	GearRepostH       = 6                   // hours around a sale to look for the same seller's copies
 	GearRepostEnding  = 5                   // copper: price endings this close count as one seller's (recipes and gear)
 	GearMinGenuine116 = 3                   // genuine sales a 110→116 pick needs (the model's own minimum)
 	GearMinGenuine110 = 5                   // ...and a 110→110 resale
-	GearMinExpected   = 0.10                // expected profit per listing ÷ (buy + deposit): below it the gold is better left free
+	GearMinExpected   = 0.10                // expected profit over the selling horizon ÷ (buy + deposit): below it the gold is better left free
+	GearMaxPSell      = 0.60                // the market sell chance per 8h listing is capped here (auctions, as in flags)
+	GearMaxDeposits   = 0.5                 // the horizon's deposits (listings × deposit) may be at most this share of the net
+	HighEndReq        = 45                  // high-end gear: every epic, and rares (or unknown quality) requiring this level…
+	HighEndIlvl       = 50                  // …or, with no required level (engineering items), of this item level
 	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110, the one bought on
 )
 

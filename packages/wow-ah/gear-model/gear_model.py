@@ -228,7 +228,7 @@ def parse_args():
     p.add_argument('--level-window', type=int, default=10, help='levels req..req+N are scored')
     p.add_argument('--max-price', type=int, default=500000, help='CheapUpgrades max price (copper)')
     p.add_argument('--min-gain-pct', type=float, default=2.0)
-    p.add_argument('--margin', type=float, default=0.10, help='sell prob must beat break-even by this (absolute)')
+    p.add_argument('--margin', type=float, default=None, help='if set, the model sell prob must beat break-even by this (absolute); wow-trade judges candidates itself and leaves it unset')
     p.add_argument('--item-data', help='`wow-addons item-data export` directory (items.parquet, variants.parquet); '
                    'default <gear-dir>/itemdata')
     p.add_argument('--wowhead-items', default=os.path.join(HERE, 'itemdata', 'wowhead-missing.jsonl'),
@@ -926,7 +926,7 @@ def candidates(a, con, var, U, P, models):
             rows.append({'route': route, 'vid': vid, 'item_id': v.item_id, 'bonus': v.bonus, 'name': v['name'],
                          'suffix': v.suffix_name if isinstance(v.suffix_name, str) else
                                    ('—' if v.bonus == 0 else f'bonus {v.bonus}'),
-                         'suffix_source': v.suffix_source, 'req': v.req, 'quality': v.quality, 'slot': v.slot,
+                         'suffix_source': v.suffix_source, 'req': v.req, 'ilvl': v.ilvl, 'quality': v.quality, 'slot': v.slot,
                          'buy': buy, 'list_price': price, 'net': net, 'deposit': deposit,
                          'deposit_est': bool(v.vendor_is_est), 'p_sell_8h': p, 'break_even': be,
                          'exp_profit': p * net - (1 - p) * deposit, 'd_any': v.d_any_default, 'd_top_at_price': dt,
@@ -937,9 +937,11 @@ def candidates(a, con, var, U, P, models):
     c = pd.DataFrame(rows)
     if c.empty:
         return
-    # the model's p must clear break-even by the margin, and the destination's own record
-    # (8h sales / new listings of this item+bonus over the window) must clear break-even too
-    c = c[(c.p_sell_8h >= c.break_even + a.margin) & (c.emp_8h >= c.break_even)].copy()
+    # the destination's own record (8h sales / new listings of this item+bonus over
+    # the window) must clear break-even; with --margin the model's p must clear it by the margin too
+    c = c[c.emp_8h >= c.break_even].copy()
+    if a.margin is not None:
+        c = c[c.p_sell_8h >= c.break_even + a.margin].copy()
     c['roi_8h'] = c.exp_profit / c.buy
     c = c.sort_values('exp_profit', ascending=False)
     c.to_csv(os.path.join(a.out, 'candidates_all.csv'), index=False)

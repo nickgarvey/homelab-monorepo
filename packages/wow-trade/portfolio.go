@@ -45,6 +45,11 @@ type ScreenOut struct {
 	// Reports are each screen's whole report by method: every pick with its
 	// evidence and details, and what the rules dropped.
 	Reports map[string]*MethodReport
+
+	// The gear screen runs once for gear and highend.
+	gear    map[string]*MethodReport
+	gearErr error
+	gearRan bool
 }
 
 func (o *ScreenOut) keep(r *MethodReport) {
@@ -57,6 +62,7 @@ func (o *ScreenOut) keep(r *MethodReport) {
 var methods = []Method{
 	{ID: "carry", Enabled: true, Screen: carryScreen, GraduatedOn: "2026-12-04"},
 	{ID: "gear", Enabled: true, Screen: gearScreen},
+	{ID: "highend", Enabled: true, Screen: highEndScreen},
 	{ID: "recipes", Enabled: true, Screen: recipesScreen},
 }
 
@@ -92,18 +98,33 @@ func tierPicks(picks []*Pick, tier string) []*Pick {
 // than this, instead of running the model again (~1 min).
 const GearReuseAge = time.Hour
 
-func gearScreen(c ScreenCtx) ([]*Pick, []string, error) {
+func gearScreen(c ScreenCtx) ([]*Pick, []string, error)    { return gearMethodScreen(c, "gear") }
+func highEndScreen(c ScreenCtx) ([]*Pick, []string, error) { return gearMethodScreen(c, "highend") }
+
+// gearMethodScreen is the gear screen's picks for one of its methods (gear,
+// highend: isHighEnd). The model runs once per plan.
+func gearMethodScreen(c ScreenCtx, method string) ([]*Pick, []string, error) {
 	if c.NoGear {
 		return nil, []string{"skipped (--no-gear)"}, nil
 	}
-	reuse := false
-	if st, err := os.Stat(filepath.Join(gearDir(), "out", "candidates_all.csv")); err == nil && c.Now.Sub(st.ModTime()) < GearReuseAge {
-		reuse = true
+	var rs map[string]*MethodReport
+	var err error
+	if c.Out != nil && c.Out.gearRan {
+		rs, err = c.Out.gear, c.Out.gearErr
+	} else {
+		reuse := false
+		if st, serr := os.Stat(filepath.Join(gearDir(), "out", "candidates_all.csv")); serr == nil && c.Now.Sub(st.ModTime()) < GearReuseAge {
+			reuse = true
+		}
+		rs, err = runGear(c.Now, GearOptions{IntervalH: c.IntervalH, Reuse: reuse})
+		if c.Out != nil {
+			c.Out.gear, c.Out.gearErr, c.Out.gearRan = rs, err, true
+		}
 	}
-	r, err := runGear(c.Now, GearOptions{IntervalH: c.IntervalH, Reuse: reuse})
 	if err != nil {
 		return nil, nil, err
 	}
+	r := rs[method]
 	c.Out.keep(r)
 	return r.Picks, r.Notes, nil
 }

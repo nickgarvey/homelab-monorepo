@@ -27,7 +27,7 @@ Commands:
   status   the bank alt's portfolio by method, targets and deployable gold
   flags    wrong-house flags for everything the bank alt holds or has listed
   plan     spend the deployable gold on the methods' picks (carry, gear,
-           recipes; all bought on 110) and show each screen's evidence and
+           highend, recipes; all bought on 110) and show each screen's evidence and
            drops; write the plan record and the buy list
   advice   what to do with each item the bank alt holds or has listed (list
            on a house at a price, or stop), for the addon's bag rings,
@@ -69,7 +69,7 @@ first, and writes the plan record ($WOW_TRADE_PLANS, default
 ~/.local/share/wow-trade/plans/<UTC>.json) and the buy list ("Plan: <Mon D>,
 <h:mmam>" Pacific). Every pick is bought on 110: commodity carries (the
 doc's "Arbitrage method", with three tier tables), recipes, pets and bags,
-and gear (the gear model's picks). Besides the picks it shows each
+gear (the gear model's picks) and high-end gear (its epics and rares of level 45+). Besides the picks it shows each
 screen's evidence and what its rules dropped. Stops (exit 1) when the
 freshness gate fails. Before writing, the buy check (fresh --buy) runs: the
 Auctionator table of 110 must be from today and the file saved within 30

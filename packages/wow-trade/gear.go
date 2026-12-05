@@ -39,7 +39,8 @@ type GearCand struct {
 	Route                              string // 110->116 or 110->110
 	ItemID, Bonus                      int
 	Name, Suffix, HistSource, TopSpec  string
-	Req                                int
+	Req, Ilvl                          int
+	Quality                            string // POOR … EPIC; "" unknown
 	Buy, List, Net, Deposit            float64
 	DepositEst                         bool
 	PSell, BreakEven, ExpProfit, Emp8h float64
@@ -106,7 +107,7 @@ type GearOptions struct {
 	Reuse     bool // use the last model output instead of running it
 }
 
-func runGear(now time.Time, o GearOptions) (*MethodReport, error) {
+func runGear(now time.Time, o GearOptions) (map[string]*MethodReport, error) {
 	r := &MethodReport{Method: "gear", Generated: now.UTC(), IntervalH: o.IntervalH,
 		Picks: []*Pick{}, Details: map[string]any{}, Dropped: []Dropped{}}
 	g := gearDir()
@@ -141,7 +142,7 @@ func runGear(now time.Time, o GearOptions) (*MethodReport, error) {
 	r.DstSnapshot = newestSnapshot(wowahRoot(), HouseBlackwater).UTC().Format(time.RFC3339)
 	if len(cs) == 0 {
 		r.Notes = append(r.Notes, "the model found no candidates")
-		return r, nil
+		return splitGear(r, nil), nil
 	}
 
 	ids := []int{}
@@ -189,6 +190,7 @@ func runGear(now time.Time, o GearOptions) (*MethodReport, error) {
 	}
 
 	best := map[int]*Pick{}
+	var dropMethod []string // the method of each entry of r.Dropped, in order
 	for _, c := range cs {
 		buyHouse, sellHouse := HouseAlliance, HouseBlackwater
 		if c.Route == "110->110" {
@@ -208,6 +210,7 @@ func runGear(now time.Time, o GearOptions) (*MethodReport, error) {
 		pick, detail, drop := evalGear(c, gearParams{buyHouse, sellHouse, o.IntervalH}, mine, scan, info, own[key].SellThrough(sellHouse), listed)
 		if pick == nil {
 			r.Dropped = append(r.Dropped, *drop)
+			dropMethod = append(dropMethod, gearMethod(c))
 			continue
 		}
 		if b := best[c.ItemID]; b != nil && b.ExpectedUnit >= pick.ExpectedUnit {
@@ -229,8 +232,67 @@ func runGear(now time.Time, o GearOptions) (*MethodReport, error) {
 		}
 	}
 	sort.SliceStable(r.Picks, func(i, j int) bool { return r.Picks[i].ExpectedUnit > r.Picks[j].ExpectedUnit })
-	sort.SliceStable(r.Dropped, func(i, j int) bool { return r.Dropped[i].WindowBuys > r.Dropped[j].WindowBuys })
-	return r, nil
+	res := splitGear(r, dropMethod)
+	for _, m := range res {
+		m.Candidates = 0
+	}
+	for _, c := range cs {
+		res[gearMethod(c)].Candidates++
+	}
+	return res, nil
+}
+
+// isHighEnd: every epic, and rares or items of unknown quality requiring
+// level HighEndReq or more (engineering items, with no required level, by
+// item level HighEndIlvl). Pre-raid and end-game gear, bought by players
+// filling end-game slots rather than levelling; its stakes are larger, so
+// it is its own method (doc: "Gear demand", high-end gear).
+func isHighEnd(c GearCand) bool {
+	switch c.Quality {
+	case "EPIC", "LEGENDARY":
+		return true
+	case "RARE", "":
+		if c.Req > 0 {
+			return c.Req >= HighEndReq
+		}
+		return c.Ilvl >= HighEndIlvl
+	}
+	return false
+}
+
+// gearMethod is the method a gear candidate belongs to.
+func gearMethod(c GearCand) string {
+	if isHighEnd(c) {
+		return "highend"
+	}
+	return "gear"
+}
+
+// splitGear turns the screen's one report into one per method: picks by
+// their Method, drops by dropMethod (one per r.Dropped entry; nil: none).
+func splitGear(r *MethodReport, dropMethod []string) map[string]*MethodReport {
+	out := map[string]*MethodReport{}
+	for _, m := range []string{"gear", "highend"} {
+		cp := *r
+		cp.Method = m
+		cp.Picks, cp.Dropped, cp.Details = []*Pick{}, []Dropped{}, map[string]any{}
+		for _, p := range r.Picks {
+			if p.Method == m {
+				cp.Picks = append(cp.Picks, p)
+				if d, ok := r.Details[p.Key]; ok {
+					cp.Details[p.Key] = d
+				}
+			}
+		}
+		for i, d := range r.Dropped {
+			if i < len(dropMethod) && dropMethod[i] == m {
+				cp.Dropped = append(cp.Dropped, d)
+			}
+		}
+		sort.SliceStable(cp.Dropped, func(i, j int) bool { return cp.Dropped[i].WindowBuys > cp.Dropped[j].WindowBuys })
+		out[m] = &cp
+	}
+	return out
 }
 
 type gearParams struct {
@@ -324,20 +386,38 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		flags = append(flags, "deposit estimated")
 	}
 	be := breakEven(dep, net)
-	if c.PSell < be+GearMargin {
-		return drop(fmt.Sprintf("model sell chance %s under break-even %s + %s", pct(c.PSell), pct(be), pct(GearMargin)))
+	n := listingsIn(max(HorizonH, p.IntervalH), p.IntervalH)
+	if float64(int64(n)*dep) > GearMaxDeposits*float64(net) {
+		return drop(fmt.Sprintf("%d deposits of %s over the %dh horizon are over %s of the net %s", n, money(dep), max(HorizonH, p.IntervalH), pct(GearMaxDeposits), money(net)))
 	}
 
-	// The most to pay: net still MinNetSale, ROI MinROI, and the model's sell chance
-	// still clears break-even by the margin.
-	listNet := int64(math.Floor(float64(list) * (1 - ct)))
-	needNet := float64(MinNetSale)
-	if q := c.PSell - GearMargin; q > 0 && q < 1 {
-		needNet = math.Max(needNet, float64(dep)*(1-q)/q)
+	// The chance to sell in one listing: the key's own record at the
+	// destination (8h sales ÷ new listings over the model's window), scaled
+	// by the share of its sales that look real and to the interval, capped;
+	// the user's own sell-through when it counts.
+	pMkt := c.Emp8h
+	if len(sales) > 0 {
+		pMkt *= float64(d.Genuine) / float64(len(sales))
 	}
+	pMkt = math.Min(pMkt, GearMaxPSell)
+	pMkt = 1 - math.Pow(1-pMkt, float64(p.IntervalH)/8)
+	probe := &Pick{PSell: round2(pMkt), PSellSource: "market"}
+	ownEvidence(probe, ost)
+	ps := probe.PSell
+	pSold, fails := horizonOutcome(ps, n)
+
+	// The most to pay: net still MinNetSale and GearMaxDeposits of it, ROI
+	// MinROI, and the expected profit over the horizon still GearMinExpected
+	// of the gold at stake.
+	listNet := int64(math.Floor(float64(list) * (1 - ct)))
+	needNet := math.Max(float64(MinNetSale), float64(int64(n)*dep)/GearMaxDeposits)
 	limit := min(listNet-int64(math.Ceil(needNet)), int64(math.Floor(float64(listNet)/(1+MinROI))))
+	if pSold > 0 {
+		e := (pSold*float64(listNet) - fails*float64(dep) - GearMinExpected*float64(dep)) / (pSold + GearMinExpected)
+		limit = min(limit, int64(math.Floor(e)))
+	}
 	if limit < buy {
-		return drop(fmt.Sprintf("ROI under %s at the model's buy %s", pct(MinROI), money(buy)))
+		return drop(fmt.Sprintf("buy %s over the limit %s (sell chance %s per listing, %s within %d)", money(buy), money(max(limit, 0)), pct(ps), pct(pSold), n))
 	}
 
 	// The exact suffix in the latest scan of the buy house.
@@ -365,7 +445,7 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		key += ":" + strconv.Itoa(c.Bonus)
 	}
 	pick := &Pick{
-		Method: "gear", ItemID: c.ItemID, Key: key, Name: name,
+		Method: gearMethod(c), ItemID: c.ItemID, Key: key, Name: name,
 		BuyHouse: p.Buy, SellHouse: p.Sell, BuyLimit: limit, Qty: 1, Cost: cost,
 		ListPrice: list, NetUnit: net, TotalNet: net, ROI: round3(float64(net) / float64(cost)),
 		DepositUnit: dep, BreakEven: round3(be), Flags: flags,
@@ -375,11 +455,14 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 			Cap: 1, Listed: listed,
 		},
 	}
-	pick.PSell, pick.PSellSource = round2(c.PSell), "model"
+	pick.PSell, pick.PSellSource = round2(pMkt), "market"
 	ownEvidence(pick, ost)
-	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
+	pick.Listings = n
+	pSold, _ = horizonOutcome(pick.PSell, n)
+	pick.PSellHorizon = round2(pSold)
+	pick.ExpectedUnit = int64(math.Round(expectedUnit(pick.PSell, n, net, dep)))
 	if e := float64(pick.ExpectedUnit) / float64(cost+dep); e < GearMinExpected {
-		return drop(fmt.Sprintf("expected %s per listing is %s of the %s at stake, under %s", money(pick.ExpectedUnit), pct(e), money(cost+dep), pct(GearMinExpected)))
+		return drop(fmt.Sprintf("expected %s over %d listings is %s of the %s at stake, under %s", money(pick.ExpectedUnit), n, pct(e), money(cost+dep), pct(GearMinExpected)))
 	}
 	switch {
 	case c.HistSource == "variant" && d.Genuine >= 5 && be <= 0.10 && d.SameSeller == 0 && info != nil &&
@@ -564,8 +647,7 @@ func runGearModel(g, out string, since, split time.Time) error {
 	fmt.Fprintf(os.Stderr, "running the gear model (about a minute) into %s\n", out)
 	cmd := exec.Command("gear-model", "--gear-dir", g, "--out", out,
 		"--wowah-root", wowahRoot(), "--wowgd-root", wowgdRoot(),
-		"--since", since.Format("2006-01-02 15:04:05+00"), "--split", split.Format("2006-01-02 15:04:05+00"),
-		"--margin", strconv.FormatFloat(GearMargin, 'f', -1, 64))
+		"--since", since.Format("2006-01-02 15:04:05+00"), "--split", split.Format("2006-01-02 15:04:05+00"))
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("gear model: %v", err)
@@ -619,8 +701,9 @@ func parseCandidates(r io.Reader) ([]GearCand, error) {
 		in := func(k string) int { return int(fl(k)) }
 		out = append(out, GearCand{
 			Route: s("route"), ItemID: in("item_id"), Bonus: in("bonus"), Name: s("name"), Suffix: s("suffix"),
-			HistSource: s("hist_source"), TopSpec: s("top_spec"), Req: in("req"),
-			Buy: fl("buy"), List: fl("list_price"), Net: fl("net"), Deposit: fl("deposit"),
+			HistSource: s("hist_source"), TopSpec: s("top_spec"), Req: in("req"), Ilvl: in("ilvl"),
+			Quality: strings.ToUpper(strings.TrimSpace(s("quality"))),
+			Buy:     fl("buy"), List: fl("list_price"), Net: fl("net"), Deposit: fl("deposit"),
 			DepositEst: strings.EqualFold(s("deposit_est"), "true"),
 			PSell:      fl("p_sell_8h"), BreakEven: fl("break_even"), ExpProfit: fl("exp_profit"), Emp8h: fl("emp_8h"),
 			StrictSales: in("strict_sales"), Sales8h: in("sales_8h"), NewListings: in("new_listings"),
@@ -668,8 +751,12 @@ func runSQLOnDB(db, file string, vars map[string]any, out any) error {
 // writeGearScreen is plan's section on the gear screen: every pick with its
 // evidence, and what the rules dropped.
 func writeGearScreen(w io.Writer, r *MethodReport) {
-	fmt.Fprintf(w, "## Gear screen\n\nOne unit per item; every pick is an experiment for the doc's log. %d model candidates, %d picks.\n\n",
-		r.Candidates, len(r.Picks))
+	title, what := "Gear screen", "levelling and other gear"
+	if r.Method == "highend" {
+		title, what = "High-end gear screen", "epics, and rares from level 45"
+	}
+	fmt.Fprintf(w, "## %s\n\nOne unit per item (%s); p per listing from the item's own sales on the destination, expected profit over the %dh horizon. %d model candidates, %d picks.\n\n",
+		title, what, max(HorizonH, r.IntervalH), r.Candidates, len(r.Picks))
 	inputs := 0
 	for _, in := range r.Inputs {
 		if in.How == "kept" || in.How == "copied" {

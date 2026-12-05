@@ -642,8 +642,10 @@ func writePlanMarkdown(w io.Writer, r *PlanReport) {
 	if s := screens["recipes"]; s != nil {
 		writeRecipesScreen(w, s)
 	}
-	if s := screens["gear"]; s != nil {
-		writeGearScreen(w, s)
+	for _, m := range []string{"gear", "highend"} {
+		if s := screens[m]; s != nil {
+			writeGearScreen(w, s)
+		}
 	}
 }
 

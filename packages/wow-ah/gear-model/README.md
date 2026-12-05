@@ -74,7 +74,7 @@ the data (step 1).
 
 ## What it writes to `$OUT`
 
-- `candidates_all.csv`: every candidate that passed the break-even margin (what `wow-trade` reads).
+- `candidates_all.csv`: every candidate whose own record on the destination (8h sales ÷ new listings) clears its break-even, with the model's sell chance as a column; with `--margin`, only those whose model chance beats break-even by it too. `wow-trade` reads it and applies its own rules.
 - `work.duckdb`: the intermediate tables (`auctions`, `snap_var`, `U` upgrade rows, `dtop`, `cell_best`).
 
 ## Model in short

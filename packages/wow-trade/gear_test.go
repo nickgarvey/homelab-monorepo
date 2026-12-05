@@ -93,7 +93,7 @@ func TestEvalGear(t *testing.T) {
 		pick.NetUnit != 19530 || pick.DepositUnit != 1075 || pick.BuyHouse != 110 || pick.SellHouse != 116 {
 		t.Errorf("pick: %+v", pick)
 	}
-	if d.Genuine != 4 || d.SaleMed != 87522 || d.ScanKey != "1121" || pick.PSellSource != "model" {
+	if d.Genuine != 4 || d.SaleMed != 87522 || d.ScanKey != "1121" || pick.PSellSource != "market" || pick.PSell != 0.2 || pick.Listings != 3 {
 		t.Errorf("detail: %+v", d)
 	}
 
@@ -113,10 +113,10 @@ func TestEvalGear(t *testing.T) {
 		!strings.Contains(strings.Join(p.Flags, ","), "median") {
 		t.Errorf("median listing: %+v", p)
 	}
-	// A sell chance that clears break-even but expects under 10% of the gold at stake.
+	// A rare seller (2% per listing): the buy limit falls under the price.
 	low := lynx
-	low.PSell = 0.2
-	if p, _, drop := evalGear(low, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "under 10%") {
+	low.Emp8h = 0.02
+	if p, _, drop := evalGear(low, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "over the limit") {
 		t.Errorf("low expected: %v %+v", p, drop)
 	}
 	// The scan's price rose past the limit, or the scan didn't see it today.
@@ -224,5 +224,58 @@ CREATE TABLE auctions AS SELECT house, auction_id, item_id, bonus, first_seen::T
 	}
 	if s := got[11]; s.House != 110 || !s.genuine() {
 		t.Errorf("110 sale: %+v", s)
+	}
+}
+
+func TestEvalGearDepositsAndHighEnd(t *testing.T) {
+	cs, err := parseCandidates(strings.NewReader(candCSV))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lynx := cs[0]
+	to116 := gearParams{HouseAlliance, HouseBlackwater, 8}
+	scan := []ScanPrice{{Key: "1121", ItemID: 1121, LastMin: i64(48000), LastSeenDay: 2528}}
+	info := &ScanInfo{Realm: ScanRealmAlliance, NewestDay: 2528, NewestDate: "2026-12-03"}
+	sales := []GearSale{{House: 116, ItemID: 1121, UnitPrice: 79447}, {House: 116, ItemID: 1121, UnitPrice: 95598}, {House: 116, ItemID: 1121, UnitPrice: 120000}}
+	// A 1g deposit (vendor price) on 116: 3 deposits over 24h, 3g, over half of 1g95s net.
+	dear := lynx
+	dear.Deposit = 10000
+	if p, _, drop := evalGear(dear, to116, sales, scan, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "3 deposits") {
+		t.Errorf("deposits: %v %+v", p, drop)
+	}
+	// The method: epics always, rares and unknown quality from level 45 (item level 50 with no level).
+	for _, c := range []struct {
+		q         string
+		req, ilvl int
+		want      string
+	}{
+		{"EPIC", 36, 41, "highend"}, {"RARE", 45, 50, "highend"}, {"RARE", 44, 60, "gear"},
+		{"", 52, 57, "highend"}, {"UNCOMMON", 60, 65, "gear"}, {"RARE", 0, 50, "highend"}, {"RARE", 0, 45, "gear"},
+	} {
+		g := lynx
+		g.Quality, g.Req, g.Ilvl = c.q, c.req, c.ilvl
+		if got := gearMethod(g); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
+		if p, _, _ := evalGear(g, to116, sales, scan, info, OwnSellThrough{}, 0); p != nil && p.Method != c.want {
+			t.Errorf("%+v: pick method %s", c, p.Method)
+		}
+	}
+}
+
+func TestSplitGear(t *testing.T) {
+	r := &MethodReport{Method: "gear", Notes: []string{"n"}, Details: map[string]any{"1": 1, "2": 2},
+		Picks:   []*Pick{{Method: "gear", Key: "1"}, {Method: "highend", Key: "2"}},
+		Dropped: []Dropped{{Name: "a", WindowBuys: 1}, {Name: "b", WindowBuys: 5}, {Name: "c", WindowBuys: 3}}}
+	rs := splitGear(r, []string{"gear", "highend", "gear"})
+	g, h := rs["gear"], rs["highend"]
+	if len(g.Picks) != 1 || g.Picks[0].Key != "1" || len(g.Details) != 1 || g.Method != "gear" {
+		t.Errorf("gear: %+v", g)
+	}
+	if len(h.Picks) != 1 || h.Picks[0].Key != "2" || h.Details["2"] != 2 || h.Method != "highend" || len(h.Notes) != 1 {
+		t.Errorf("highend: %+v", h)
+	}
+	if len(g.Dropped) != 2 || g.Dropped[0].Name != "c" || len(h.Dropped) != 1 || h.Dropped[0].Name != "b" {
+		t.Errorf("drops: %+v / %+v", g.Dropped, h.Dropped)
 	}
 }
