@@ -24,7 +24,9 @@ function hooksecurefunc(t, name, hook)
   t[name] = function(...) local r = {orig(...)}; hook(...); return unpack(r) end
 end
 C_Timer = {After = function(_, f) timers[#timers + 1] = f end}
-C_EncodingUtil = {DeserializeCBOR = function(s) return {fromcbor = s, version = 2} end}
+-- CBOR strings named in cborParts decode to those tables.
+local cborParts = {}
+C_EncodingUtil = {DeserializeCBOR = function(s) return cborParts[s] or {fromcbor = s, version = 2} end}
 function LibStub() return {} end
 
 local msgs = {}
@@ -192,6 +194,25 @@ AUCTIONATOR_NEUTRAL_HOUSE_DATA = nil
 tipLines = {}
 Auctionator.Tooltip.AddAuctionTip(tipFrame, 9, "", false)
 assert(tipLines[1] == "Auction=9", tipLines[1])
+
+-- 9. a parts table (Auctionator's format for other realms) is decoded,
+-- nested parts included, and prices saved beside its parts are merged in
+cborParts.P1 = {version = 2, ["1"] = {m = 10, h = {["5"] = 10}}, ["2"] = {m = 20, h = {["4"] = 20}, l = {["4"] = 18}}}
+cborParts.P3 = {["3"] = {m = 30, h = {}}}
+AUCTIONATOR_PRICE_DATABASE["PvP Neutral"] = {
+  "P1", {"P3", serialized = true}, serialized = true,
+  ["2"] = {m = 25, h = {["4"] = 19, ["6"] = 25}, l = {["4"] = 17}, a = {["6"] = 3}},
+  ["4"] = {m = 40, h = {["6"] = 40}},
+}
+npcFaction = nil; ev(SHOW)
+local p = Database.db
+assert(AUCTIONATOR_PRICE_DATABASE["PvP Neutral"] == p, "decoded table stored back")
+assert(p.serialized == nil and p[1] == nil and p[2] == nil, "parts dropped")
+assert(p.version == 2 and p["1"].m == 10 and p["3"].m == 30 and p["4"].m == 40, "all items present")
+assert(p["2"].m == 25, "loose copy's last minimum wins")
+assert(p["2"].h["4"] == 20 and p["2"].h["6"] == 25, "daily highs: max of both")
+assert(p["2"].l["4"] == 17 and p["2"].a["6"] == 3, "daily lows: min of both")
+ev(HIDE); run(); run()
 
 assert(AUCTIONATOR_PRICE_DATABASE["PvP Alliance"] == faction)
 for _, m in ipairs(msgs) do assert(not m:find("not found"), m) end

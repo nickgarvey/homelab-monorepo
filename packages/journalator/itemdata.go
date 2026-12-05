@@ -11,7 +11,10 @@ import (
 // ItemData is what our AuctionatorNeutralHouse addon recorded about items
 // (AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA in AuctionatorNeutralHouse.lua, see
 // packages/wow-addons/AuctionatorNeutralHouse/ItemData.lua): vendor sell
-// prices, which auction deposits are a share of, and item names.
+// prices, which auction deposits are a share of, and item names. The addon
+// starts its item records over on each game build but keeps every sell price
+// it has seen in "sells", so an item not yet seen on this build takes its
+// sell price from there.
 type ItemData struct {
 	Sell  map[int64]int64     // vendor sell price in copper, by item id
 	names map[string][]string // item name -> item keys with that name
@@ -43,6 +46,18 @@ func LoadItemData(path string) (*ItemData, error) {
 				d.Sell[id] = sell
 			}
 			d.addName(getString(it, "name"), strconv.FormatInt(id, 10))
+		}
+	}
+	if sells := getTable(root, "sells"); sells != nil {
+		for _, k := range sells.Keys() {
+			id, ok := k.(int64)
+			sell, okSell := sells.Get(k).(int64)
+			if f, isFloat := sells.Get(k).(float64); isFloat {
+				sell, okSell = int64(f), true
+			}
+			if _, have := d.Sell[id]; ok && okSell && !have {
+				d.Sell[id] = sell
+			}
 		}
 	}
 	if variants := getTable(root, "variants"); variants != nil {

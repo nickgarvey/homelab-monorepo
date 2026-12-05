@@ -11,6 +11,10 @@
 --                      ("<itemID>:" with none): the suffixed name,
 --                      C_Item.GetItemStats of the link, and the tooltip's text
 --                      lines ("left\tright") from C_TooltipInfo.GetHyperlink.
+--   sells[itemID]   = the vendor sell price, kept across game builds: the
+--                     last one recorded on any build. journalator works out
+--                     a post's house from its deposit and this price, so a
+--                     new build must not take it away before a full scan.
 --   failed[key]     = seconds spent asking, for links the client never loaded.
 --   scannedBuild    = the game build a full scan was last read on.
 --   missing         = {at, total, count, failed}: of the items the collector
@@ -26,7 +30,7 @@
 --     listing with them, so every listed item and suffix is recorded at almost
 --     no extra cost to the server.
 --   * Search results are recorded too.
--- A new game build starts the data over. At login and after each full scan,
+-- A new game build starts the data over, except sells. At login and after each full scan,
 -- a chat line says how many items the collector last saw listed on either
 -- house (AUCTIONATOR_NEUTRAL_HOUSE_DATA, from AuctionatorNeutralHouse_Data)
 -- have no item data yet, so it is clear whether another full scan is needed.
@@ -73,8 +77,24 @@ local function Store()
   local build = Build()
   if type(store) ~= "table" or store.build ~= build or type(store.items) ~= "table"
       or type(store.variants) ~= "table" or type(store.failed) ~= "table" then
-    store = {build = build, items = {}, variants = {}, failed = {}, dataVersion = DATA_VERSION}
+    local sells = type(store) == "table" and type(store.sells) == "table" and store.sells or {}
+    if type(store) == "table" and type(store.items) == "table" then
+      for id, item in pairs(store.items) do
+        if type(item) == "table" and item.sell then
+          sells[id] = item.sell
+        end
+      end
+    end
+    store = {build = build, items = {}, variants = {}, failed = {}, sells = sells, dataVersion = DATA_VERSION}
     AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = store
+  end
+  if type(store.sells) ~= "table" then
+    store.sells = {}
+    for id, item in pairs(store.items) do
+      if type(item) == "table" and item.sell then
+        store.sells[id] = item.sell
+      end
+    end
   end
   if store.dataVersion ~= DATA_VERSION then
     store.failed = {}
@@ -278,6 +298,9 @@ local function Resolve(entry, now)
       name = plainName or name, sell = sell, ilvl = ilvl, req = req, quality = quality,
       class = class, subclass = subclass, equip = equip, bind = bind, seen = now,
     }
+    if sell then
+      store.sells[entry.id] = sell
+    end
   end
   if GEAR_CLASS[class] and store.variants[entry.key] == nil then
     local stats = C_Item.GetItemStats and C_Item.GetItemStats(link or entry.link) or nil

@@ -61,16 +61,76 @@ local function NeutralKey()
   return root .. " Neutral"
 end
 
+local function DecodeCBOR(s)
+  local success, decoded
+  if C_EncodingUtil then
+    success, decoded = pcall(C_EncodingUtil.DeserializeCBOR, s)
+  else
+    success, decoded = pcall(LibCBOR.Deserialize, LibCBOR, s)
+  end
+  return success and decoded or nil
+end
+
+-- Auctionator saves the tables of realms other than the character's as
+-- parts, {cbor, cbor, ..., serialized = true}, each part up to 10,000 items
+-- (PartsSerialize); a part may itself be a parts table. As DeserializeParts
+-- does, parts merge in order into one table.
+local function DecodeParts(raw)
+  local result = {}
+  local index = 1
+  while raw[index] ~= nil do
+    local part = raw[index]
+    if type(part) == "string" then
+      part = DecodeCBOR(part)
+    end
+    if type(part) == "table" and (part.serialized or type(part[1]) == "string") then
+      part = DecodeParts(part)
+    end
+    if type(part) == "table" then
+      for k, v in pairs(part) do
+        result[k] = v
+      end
+    end
+    index = index + 1
+  end
+  return result
+end
+
+-- One item's prices from two copies: the daily highs, lows and quantities of
+-- both, and the newer copy's last minimum.
+local function MergeItem(older, newer)
+  if type(older) ~= "table" or type(newer) ~= "table" then
+    return newer
+  end
+  local pick = {h = math.max, l = math.min, a = math.max}
+  for field, choose in pairs(pick) do
+    if type(older[field]) == "table" then
+      newer[field] = newer[field] or {}
+      for day, value in pairs(older[field]) do
+        local current = newer[field][day]
+        newer[field][day] = current == nil and value or choose(current, value)
+      end
+    end
+  end
+  return newer
+end
+
+-- The realm table at key, decoded and stored back in place so Auctionator's
+-- database writes to it. Prices an earlier version of this addon wrote
+-- beside a parts table's parts, which neither Auctionator nor journalator
+-- read there, are merged in.
 local function LoadRealmTable(key)
   local data = AUCTIONATOR_PRICE_DATABASE[key]
   if type(data) == "string" then
-    local success, decoded
-    if C_EncodingUtil then
-      success, decoded = pcall(C_EncodingUtil.DeserializeCBOR, data)
-    else
-      success, decoded = pcall(LibCBOR.Deserialize, LibCBOR, data)
+    data = DecodeCBOR(data)
+  elseif type(data) == "table" and (data.serialized or type(data[1]) == "string") then
+    local merged = DecodeParts(data)
+    for k, v in pairs(data) do
+      if type(k) == "string" and k ~= "serialized" then
+        merged[k] = MergeItem(merged[k], v)
+      end
     end
-    data = success and decoded or nil
+    data = merged
   end
   if type(data) ~= "table" then
     data = {version = 2}

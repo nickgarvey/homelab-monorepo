@@ -94,7 +94,7 @@ price goes ahead of you.
 | The forever-ah MCP (forever-ah.com) | 14-day hourly or daily lowest and median per house (`us-110`, `us-116`, …); `sold_per_day_estimate`; 14-day `market_value`; lowest price on every house | Its sales estimate probably counts cancellations as sales |
 | Game data: the WoW Forever MCP's game tools, plus DuckDB over `s3://wow-gamedata` | What items are for: recipes, quests, drops, vendors (see "Game data") | forever-db has no reagents; vendor prices are rare |
 | The user's Auctionator scans: `journalator auctionator`, on talos | Per item, the minimum price and units available at the user's last in-game scan, and the low and high minimum for each day of the last few weeks | Only the house the user scanned, which the file does not record; saved only after /reload or logout |
-| Item data from the game client: our addon's `ItemData.lua` (`AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA`), on talos; `nix run .#wow-addons -- item-data status`, and `item-data export DIR` for Parquet | Per item, the vendor sell price (what deposits are a share of), item level, required level, quality, class and slot; per gear item and random suffix, the suffixed name, `GetItemStats` and the tooltip lines | Gathered once per game build, whenever a full scan runs (`C_AuctionHouse.ReplicateItems`, which works only with the auction house open and once per 15 minutes): the user presses Full scan on the auction house's Homelab tab (Auctionator's own Scan button runs a browse scan, which fills nothing, unless "Use alternate slower scan mode by default" is ticked), then `/reload`. A new game build starts the data over, and until a full scan refills it journalator can't tell most posts' houses from their deposits. `item-data status` says "full scan: read on this build" or "not read on this build yet", and a chat line at login and after each full scan counts listed items still without data. Saved only after /reload or logout |
+| Item data from the game client: our addon's `ItemData.lua` (`AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA`), on talos; `nix run .#wow-addons -- item-data status`, and `item-data export DIR` for Parquet | Per item, the vendor sell price (what deposits are a share of), item level, required level, quality, class and slot; per gear item and random suffix, the suffixed name, `GetItemStats` and the tooltip lines | Gathered once per game build, whenever a full scan runs (`C_AuctionHouse.ReplicateItems`, which works only with the auction house open and once per 15 minutes): the user presses Full scan on the auction house's Homelab tab (Auctionator's own Scan button runs a browse scan, which fills nothing, unless "Use alternate slower scan mode by default" is ticked), then `/reload`. A new game build starts the data over, except each item's vendor sell price (`sells`, the last one seen on any build since 2026-12-04), which journalator uses for an item not yet seen on the new build, so posts still get their houses from their deposits. `item-data status` says "full scan: read on this build" or "not read on this build yet", and a chat line at login and after each full scan counts listed items still without data. Saved only after /reload or logout |
 
 Use ours for everything: what is listed now, listing-level behaviour,
 whether a price gap is normal or a spike (the hourly floor over the days we
@@ -133,7 +133,11 @@ What a scan is:
   `nix run .#wow-addons -- companion status` (the user can also untick it in
   game; its chat line on opening an auctioneer shows it is running):
   - installed: `PvP Neutral` is 116 and `PvP Alliance` is 110, but days
-    before 2026-11-29 in `PvP Alliance` may mix both houses;
+    before 2026-11-29 in `PvP Alliance` may mix both houses. Auctionator
+    saves the other house's table as CBOR parts; before version 1.15.0 the
+    addon wrote neutral scans beside those parts, where Auctionator doesn't
+    read them. journalator reads them, and the addon merges them in the next
+    time it loads the table (a neutral auctioneer or an item tooltip);
   - not installed: ask the user where they scanned.
 - WoW writes SavedVariables only on /reload or logout. Until then the file
   holds the previous save; `scan-info` shows when it was saved.

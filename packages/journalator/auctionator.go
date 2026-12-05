@@ -223,23 +223,58 @@ func decodeRealm(name string, v Value) (Realm, error) {
 	if !ok {
 		return r, fmt.Errorf("is a %T, not a table", v)
 	}
+	// Items saved beside a parts table's parts, as AuctionatorNeutralHouse
+	// wrote scans into the neutral table before it decoded parts; that
+	// addon merges them into the decoded table when it next loads it.
+	var loose *Table
 	if b, _ := t.Get("serialized").(bool); b {
 		r.Serialized = true
+		loose = t
 		var err error
 		if t, err = decodeParts(t); err != nil {
 			return r, err
 		}
 	}
+	items, err := realmItems(t)
+	if err != nil {
+		return r, err
+	}
+	if loose != nil {
+		extra, err := realmItems(loose)
+		if err != nil {
+			return r, err
+		}
+		at := map[string]int{}
+		for i, p := range items {
+			at[p.Key] = i
+		}
+		for _, p := range extra {
+			if i, ok := at[p.Key]; ok {
+				items[i] = mergePrices(items[i], p)
+			} else {
+				items = append(items, p)
+			}
+		}
+		sort.Slice(items, func(i, j int) bool { return items[i].Key < items[j].Key })
+	}
+	r.Items = items
+	return r, nil
+}
+
+// realmItems reads the item records of a realm table: its string keys, other
+// than "serialized", whose values are tables or CBOR strings.
+func realmItems(t *Table) ([]ItemPrices, error) {
+	var items []ItemPrices
 	for _, k := range t.SortedKeys() {
 		key, ok := k.(string)
-		if !ok {
+		if !ok || key == "serialized" {
 			continue
 		}
 		item := t.Get(k)
 		if s, ok := item.(string); ok {
 			d, err := decodeCBOR([]byte(s))
 			if err != nil {
-				return r, fmt.Errorf("item %q: %w", key, err)
+				return nil, fmt.Errorf("item %q: %w", key, err)
 			}
 			item = d
 		}
@@ -250,9 +285,35 @@ func decodeRealm(name string, v Value) (Realm, error) {
 		p := ItemPrices{ItemKey: ParseItemKey(key)}
 		p.Min, p.HasMin = getInt(rec, "m")
 		p.High, p.Low, p.Available = dayMap(rec, "h"), dayMap(rec, "l"), dayMap(rec, "a")
-		r.Items = append(r.Items, p)
+		items = append(items, p)
 	}
-	return r, nil
+	return items, nil
+}
+
+// mergePrices joins two records of one item: each day's highest high and
+// quantity and lowest low, and newer's last minimum when it has one.
+func mergePrices(older, newer ItemPrices) ItemPrices {
+	out := newer
+	if !out.HasMin {
+		out.Min, out.HasMin = older.Min, older.HasMin
+	}
+	join := func(a, b map[int64]int64, keep func(x, y int64) int64) map[int64]int64 {
+		m := make(map[int64]int64, len(a)+len(b))
+		for d, v := range a {
+			m[d] = v
+		}
+		for d, v := range b {
+			if cur, ok := m[d]; ok {
+				v = keep(cur, v)
+			}
+			m[d] = v
+		}
+		return m
+	}
+	out.High = join(older.High, newer.High, func(x, y int64) int64 { return max(x, y) })
+	out.Low = join(older.Low, newer.Low, func(x, y int64) int64 { return min(x, y) })
+	out.Available = join(older.Available, newer.Available, func(x, y int64) int64 { return max(x, y) })
+	return out
 }
 
 // decodeParts merges a parts table (see AuctionatorFile) into one realm

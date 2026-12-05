@@ -265,3 +265,43 @@ func TestScanDays(t *testing.T) {
 		t.Errorf("scanDay before midnight = %d", got)
 	}
 }
+
+// TestDecodeRealmLooseItems: items saved beside a parts table's parts are
+// read too, merged with the parts' record of the same item.
+func TestDecodeRealmLooseItems(t *testing.T) {
+	tbl := func(kv ...any) *Table {
+		out := NewTable()
+		for i := 0; i < len(kv); i += 2 {
+			if err := out.Set(kv[i], kv[i+1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return out
+	}
+	part := tbl("version", int64(2),
+		"1", tbl("m", int64(10), "h", tbl("5", int64(10))),
+		"2", tbl("m", int64(20), "h", tbl("4", int64(20)), "l", tbl("4", int64(18))))
+	realm := tbl(int64(1), part, "serialized", true,
+		"2", tbl("m", int64(25), "h", tbl("4", int64(19), "6", int64(25)), "l", tbl("4", int64(17)), "a", tbl("6", int64(3))),
+		"4", tbl("m", int64(40), "h", tbl("6", int64(40))))
+	r, err := decodeRealm("PvP Neutral", realm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]ItemPrices{}
+	var keys []string
+	for _, p := range r.Items {
+		got[p.Key] = p
+		keys = append(keys, p.Key)
+	}
+	if want := []string{"1", "2", "4"}; !reflect.DeepEqual(keys, want) {
+		t.Fatalf("keys %v, want %v", keys, want)
+	}
+	two := got["2"]
+	if two.Min != 25 || two.High[4] != 20 || two.High[6] != 25 || two.Low[4] != 17 || two.Available[6] != 3 {
+		t.Errorf("merged item 2 = %+v", two)
+	}
+	if got["4"].Min != 40 || got["1"].Min != 10 {
+		t.Errorf("items 1, 4 = %+v, %+v", got["1"], got["4"])
+	}
+}

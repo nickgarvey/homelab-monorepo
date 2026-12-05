@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -109,5 +112,26 @@ func TestCharacterFilter(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "received (1 seller invoices, value - cut)") {
 		t.Errorf("summary --character Main:\n%s", out.String())
+	}
+}
+
+// TestItemDataSells: an item without a record on this build takes its sell
+// price from "sells"; a record's own sell price wins over it.
+func TestItemDataSells(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "AuctionatorNeutralHouse.lua")
+	src := `AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = {
+["items"] = {[100] = {["name"] = "Alpha", ["sell"] = 10}},
+["sells"] = {[100] = 9, [600] = 25},
+}
+`
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d, err := LoadItemData(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[int64]int64{100: 10, 600: 25}; !reflect.DeepEqual(d.Sell, want) {
+		t.Errorf("Sell = %v, want %v", d.Sell, want)
 	}
 }

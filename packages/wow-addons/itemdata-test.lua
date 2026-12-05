@@ -170,6 +170,7 @@ check(Idle(), "the worker stops when the queue is empty")
 check(store.build == "1.16.0.64000" and store.dataVersion == 3, "build and data version recorded")
 local scarlet = store.items[10331]
 check(scarlet and scarlet.sell == 3403 and scarlet.req == 33 and scarlet.class == 4, "cached item recorded with its sell price")
+check(store.sells[10331] == 3403, "sell price kept in sells too")
 local v = store.variants["10331:"]
 check(v and v.name == "Scarlet Gauntlets" and v.stats.ITEM_MOD_STAMINA_SHORT == 1, "unsuffixed gear variant with stats")
 local whale = store.variants["9756:12719"]
@@ -290,6 +291,18 @@ AUCTIONATOR_NEUTRAL_HOUSE_DATA = {houses = {[110] = {items = {[9756] = {1, 1}}}}
 Fire("PLAYER_LOGIN")
 check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[9756] == nil and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.scannedBuild == nil
   and Last("1 of 1 items listed") ~= nil, "new build: data started over")
+check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.sells[9756] == 54 and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.sells[2589] == 13,
+  "new build: sell prices kept")
+
+-- 8b. Data saved without sells (on this build) has them filled from its items.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = {build = build, items = {[2589] = {name = "Linen Cloth", sell = 13}},
+  variants = {}, failed = {}, dataVersion = 3}
+AUCTIONATOR_NEUTRAL_HOUSE_DATA = {houses = {[110] = {items = {[2589] = {1, 1}}}}}
+dofile(path)
+Fire("PLAYER_LOGIN")
+check(AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.items[2589] ~= nil and AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA.sells[2589] == 13,
+  "data without sells: filled from its items")
 
 -- 9. A replicate row with no link yet: its item is loaded by id, and the
 -- row's link is read again later, so its suffix variant is recorded.
