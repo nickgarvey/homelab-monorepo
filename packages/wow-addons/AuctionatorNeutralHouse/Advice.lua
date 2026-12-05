@@ -6,7 +6,9 @@
 --
 -- It shows the advice three ways:
 -- - a ring around the item's bag slot: blue to list on Stormwind, orange
---   for Booty Bay, red to stop listing it;
+--   for Booty Bay, red to stop listing it; only on trading characters:
+--   Bankalt Gur unless turned off, any other character once `/trading on`
+--   (AUCTIONATOR_NEUTRAL_HOUSE_TRADING, per character);
 -- - a tooltip line: "List on <house> at <price>", after an expiry "Relist on
 --   <house> at ≤ <price> (step n of 3, sells at <target>)", or "Stop
 --   listing";
@@ -201,13 +203,34 @@ local function SetRing(button, rgb)
   ring:Show()
 end
 
+-- The character trading by default: the bank alt, as GetUnitName("player")
+-- gives it with spaces or dashes as one dash (Holdings.lua's FullName).
+local DEFAULT_TRADER = "Bankalt-Gur"
+
+local function IsDefaultTrader()
+  local full = GetUnitName and GetUnitName("player")
+  return type(full) == "string" and full:gsub("[%s%-]+", "-") == DEFAULT_TRADER
+end
+
+-- Whether this character shows the rings: its /trading setting, else true
+-- only for the bank alt. Saved variables load after this file runs, so it is
+-- read each time the bags are drawn.
+local function Trading()
+  local set = AUCTIONATOR_NEUTRAL_HOUSE_TRADING
+  if type(set) == "boolean" then
+    return set
+  end
+  return IsDefaultTrader()
+end
+
 local function UpdateBag(frame)
   if not (frame and frame:IsShown()) then
     return
   end
+  local trading = Trading()
   for _, button in ipairs(ItemButtons(frame)) do
     local bag = button.GetBagID and button:GetBagID() or frame:GetID()
-    SetRing(button, RingColour(Entry(GetItemID(bag, button:GetID()))))
+    SetRing(button, trading and RingColour(Entry(GetItemID(bag, button:GetID()))) or nil)
   end
 end
 
@@ -230,6 +253,28 @@ local function HookBags()
   local events = CreateFrame("Frame")
   events:RegisterEvent("BAG_UPDATE_DELAYED")
   events:SetScript("OnEvent", UpdateBags)
+end
+
+-- /trading on | off: show or hide the bag rings on this character; with no
+-- argument, say whether they are on.
+local function TradingCommand(arg)
+  arg = (arg or ""):lower():match("^%s*(.-)%s*$")
+  if arg == "on" or arg == "off" then
+    AUCTIONATOR_NEUTRAL_HOUSE_TRADING = arg == "on"
+    UpdateBags()
+  elseif arg ~= "" then
+    Auctionator.Utilities.Message("Neutral House: /trading on | off")
+    return
+  end
+  local why = type(AUCTIONATOR_NEUTRAL_HOUSE_TRADING) == "boolean" and "set by /trading"
+    or (IsDefaultTrader() and "the bank alt, by default" or "by default")
+  Auctionator.Utilities.Message(string.format("Neutral House: bag rings %s for this character (%s)",
+    Trading() and "on" or "off", why))
+end
+
+local function HookCommand()
+  SLASH_AUCTIONATORNEUTRALHOUSETRADING1 = "/trading"
+  SlashCmdList.AUCTIONATORNEUTRALHOUSETRADING = TradingCommand
 end
 
 -- The post check. The house is the open auctioneer's: Blackwater's
@@ -326,5 +371,6 @@ end
 if advice ~= nil or ns.buyList ~= nil then
   HookTooltip()
   HookBags()
+  HookCommand()
   HookPosts()
 end

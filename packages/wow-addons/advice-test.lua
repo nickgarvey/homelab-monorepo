@@ -50,6 +50,9 @@ local function Reset()
     return (g > 0 and g .. "g " or "") .. ((g > 0 or s > 0) and s .. "s " or "") .. cc .. "c"
   end
   function UnitFactionGroup() return npcFaction end
+  function GetUnitName() return "Bankalt Gur" end
+  SlashCmdList = {}
+  AUCTIONATOR_NEUTRAL_HOUSE_TRADING = nil
   UIErrorsFrame = {AddMessage = function(_, m) table.insert(errors, m) end}
   Auctionator = {
     Constants = {IsForever = true},
@@ -163,6 +166,37 @@ handlers.BAG_UPDATE_DELAYED(nil, "BAG_UPDATE_DELAYED")
 check(not Ring("ContainerFrame1", 1).shown, "ring hidden when the slot empties (BAG_UPDATE_DELAYED)")
 check(Ring("ContainerFrame2", 1) == nil, "closed bag: untouched")
 
+-- 3b. Rings only on trading characters: Bankalt Gur by default, others after
+-- /trading on; /trading off turns them off, Bankalt Gur's too.
+local function Trading(arg)
+  messages = {}
+  SlashCmdList.AUCTIONATORNEUTRALHOUSETRADING(arg)
+  return messages[#messages]
+end
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = ADVICE
+function GetUnitName() return "Fug Gur" end
+Load()
+check(SLASH_AUCTIONATORNEUTRALHOUSETRADING1 == "/trading", "/trading registered")
+bagSlots["0:1"] = 5750
+onShow.ContainerFrame1(ContainerFrame1)
+check(not (Ring("ContainerFrame1", 1) and Ring("ContainerFrame1", 1).shown), "another character: no ring by default")
+local said = Trading("")
+check(said and said:find("bag rings off for this character (by default)", 1, true), "/trading: off by default: " .. tostring(said))
+said = Trading(" ON ")
+check(AUCTIONATOR_NEUTRAL_HOUSE_TRADING == true and Ring("ContainerFrame1", 1).shown, "/trading on: saved, ring drawn at once")
+check(said and said:find("bag rings on for this character (set by /trading)", 1, true), "/trading on: says so: " .. tostring(said))
+Trading("off")
+check(AUCTIONATOR_NEUTRAL_HOUSE_TRADING == false and not Ring("ContainerFrame1", 1).shown, "/trading off: saved, ring hidden")
+said = Trading("maybe")
+check(said == "Neutral House: /trading on | off" and AUCTIONATOR_NEUTRAL_HOUSE_TRADING == false, "/trading with a bad argument: usage, nothing changed")
+function GetUnitName() return "Bankalt-Gur" end
+AUCTIONATOR_NEUTRAL_HOUSE_TRADING = nil
+said = Trading("")
+check(said and said:find("(the bank alt, by default)", 1, true), "Bankalt-Gur spelt with a dash: trading by default: " .. tostring(said))
+Trading("off")
+check(not Ring("ContainerFrame1", 1).shown, "the bank alt turned off: no ring")
+
 -- 4. Combined bags: buttons from the frame, bag from each button.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = ADVICE
@@ -221,7 +255,7 @@ AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = nil
 local show, postItem = Auctionator.Tooltip.ShowTipWithPricingDBKey, C_AuctionHouse.PostItem
 Load()
 check(Auctionator.Tooltip.ShowTipWithPricingDBKey == show and C_AuctionHouse.PostItem == postItem
-  and next(handlers) == nil and next(onShow) == nil, "no advice: nothing hooked")
+  and next(handlers) == nil and next(onShow) == nil and next(SlashCmdList) == nil, "no advice: nothing hooked")
 
 if failures > 0 then
   print(failures .. " failed")
