@@ -38,10 +38,12 @@ type PlanItem struct {
 	Cost         int64   `json:"cost"`
 	Deposits     int64   `json:"deposits"`        // at the interval, for every unit
 	TotalNet     int64   `json:"total_net"`       // if every unit sells
-	Expected     int64   `json:"expected_profit"` // qty × (p × net − (1 − p) × deposit)
+	Expected     int64   `json:"expected_profit"` // qty × expectedUnit over the pick's listings
 	PerGold      float64 `json:"expected_per_gold"`
 	PSell        float64 `json:"p_sell"`
 	PSellSource  string  `json:"p_sell_source"`
+	Listings     int     `json:"listings,omitempty"`       // carries: listings in the selling horizon
+	PSellHorizon float64 `json:"p_sell_horizon,omitempty"` // carries: chance a unit sells within them
 	Tier         string  `json:"tier,omitempty"`
 	FullQty      int     `json:"full_qty"` // the pick's size cap
 	ReducedByCap bool    `json:"reduced,omitempty"`
@@ -72,6 +74,7 @@ type PlanReport struct {
 	Generated      time.Time     `json:"generated"`
 	Name           string        `json:"name"`
 	IntervalH      int           `json:"interval_h"`
+	HorizonH       int           `json:"horizon_h"` // carry selling horizon (--horizon)
 	DryRun         bool          `json:"dry_run"`
 	Forced         bool          `json:"forced"`
 	GateProblems   []string      `json:"gate_problems"`
@@ -113,13 +116,13 @@ func planItemFromPick(p *Pick, qty int) PlanItem {
 	it := PlanItem{
 		ItemID: p.ItemID, Key: p.Key, Name: p.Name, Method: p.Method, BuyHouse: p.BuyHouse, SellHouse: p.SellHouse,
 		Qty: qty, MaxUnit: limit, ListUnit: p.ListPrice, Cost: cost, Deposits: int64(qty) * p.DepositUnit,
-		PSell: p.PSell, PSellSource: p.PSellSource, Tier: p.Tier, FullQty: p.Qty, ReducedByCap: qty < p.Qty,
+		PSell: p.PSell, PSellSource: p.PSellSource, Listings: p.Listings, PSellHorizon: p.PSellHorizon, Tier: p.Tier, FullQty: p.Qty, ReducedByCap: qty < p.Qty,
 	}
 	if qty > 0 {
 		c := cut(p.SellHouse)
 		net := int64(float64(p.ListPrice)*(1-c)) - cost/int64(qty)
 		it.TotalNet = net * int64(qty)
-		it.Expected = int64(math.Round(float64(qty) * (p.PSell*float64(net) - (1-p.PSell)*float64(p.DepositUnit))))
+		it.Expected = int64(math.Round(float64(qty) * expectedUnit(p.PSell, p.Listings, net, p.DepositUnit)))
 		if s := it.spend(); s > 0 {
 			it.PerGold = round3(float64(it.Expected) / float64(s))
 		}
@@ -309,7 +312,7 @@ type PlanOpts struct {
 // freshness gate (or, for a written plan, the buy check) stops the plan.
 func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error) {
 	capGold, dry, force, noGear, tier := o.Cap, o.Dry, o.Force, o.NoGear, o.Tier
-	r := &PlanReport{Generated: now.UTC(), Name: planName(now), IntervalH: intervalH, DryRun: dry, Forced: force,
+	r := &PlanReport{Generated: now.UTC(), Name: planName(now), IntervalH: intervalH, HorizonH: max(HorizonH, intervalH), DryRun: dry, Forced: force,
 		Cap: capGold, Tier: tier, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
 	in, err := gatherFresh(now, intervalH, false)
 	if err != nil {
@@ -440,8 +443,9 @@ func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
 		Name      string    `json:"name"`
 		Created   int64     `json:"created"`
 		IntervalH int       `json:"interval_h"`
+		HorizonH  int       `json:"horizon_h"`
 		Items     []recItem `json:"items"`
-	}{Name: r.Name, Created: now.Unix(), IntervalH: r.IntervalH}
+	}{Name: r.Name, Created: now.Unix(), IntervalH: r.IntervalH, HorizonH: r.HorizonH}
 	for _, it := range items {
 		rec.Items = append(rec.Items, recItem{it.ItemID, it.Key, it.Name, it.Method, it.BuyHouse, it.SellHouse, it.Qty, it.MaxUnit, it.ListUnit})
 	}
@@ -500,7 +504,7 @@ func buyListTSV(items []PlanItem) string {
 }
 
 func writePlanMarkdown(w io.Writer, r *PlanReport) {
-	fmt.Fprintf(w, "## %s (%dh listings)\n\n", r.Name, r.IntervalH)
+	fmt.Fprintf(w, "## %s (%dh listings, carries over a %dh horizon)\n\n", r.Name, r.IntervalH, r.HorizonH)
 	if r.BuyCheckFailed {
 		fmt.Fprintln(w, "**Buy check failed; nothing written.**")
 		for _, s := range r.GateProblems {
@@ -572,9 +576,9 @@ func writePlanMarkdown(w io.Writer, r *PlanReport) {
 			if it.ReducedByCap {
 				qty = fmt.Sprintf("%d of %d", it.Qty, it.FullQty)
 			}
-			fmt.Fprintf(w, "| %s (%s) | %d→%d | %s | %s | %s | %s | %s | %s | %s (%s) | %s | %s |\n",
+			fmt.Fprintf(w, "| %s (%s) | %d→%d | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
 				it.Name, it.Key, it.BuyHouse, it.SellHouse, qty, money(it.MaxUnit), money(it.Cost), money(it.Deposits),
-				money(it.ListUnit), money(it.TotalNet), pct(it.PSell), it.PSellSource, money(it.Expected), pct(it.PerGold))
+				money(it.ListUnit), money(it.TotalNet), pSellText(it.PSell, it.PSellSource, it.PSellHorizon, it.Listings), money(it.Expected), pct(it.PerGold))
 			cost += it.Cost
 			dep += it.Deposits
 			net += it.TotalNet
@@ -654,4 +658,13 @@ func buyCheck(r *PlanReport, now time.Time, o PlanOpts) int {
 		return 1
 	}
 	return 0
+}
+
+// pSellText is a plan line's chance to sell: per listing, and for a pick
+// relisted over a horizon also within all its listings.
+func pSellText(p float64, source string, pHorizon float64, listings int) string {
+	if listings > 1 {
+		return fmt.Sprintf("%s (%s); %s in %d listings", pct(p), source, pct(pHorizon), listings)
+	}
+	return fmt.Sprintf("%s (%s)", pct(p), source)
 }

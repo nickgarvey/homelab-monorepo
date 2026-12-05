@@ -109,16 +109,16 @@ func row(id int, name string, floor, src int64, vendorSell int64) CarryRow {
 	}
 }
 
-var params = CarryParams{Src: HouseAlliance, Dst: HouseBlackwater, IntervalH: 8,
+var params = CarryParams{Src: HouseAlliance, Dst: HouseBlackwater, IntervalH: 8, HorizonH: 8,
 	SettleStart: time.Date(2026, 12, 3, 5, 0, 0, 0, time.UTC), Hours: listingHours(time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC), 8)}
 
 func TestEvalCarryTonight(t *testing.T) {
-	// Goblin Rocket Fuel: 386 window buys over 5 days → cap 23.
+	// Goblin Rocket Fuel: 1500 buys over 116 hours, 103 per 8h horizon → cap 31.
 	p, d := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 0)
 	if d != nil {
 		t.Fatalf("GRF dropped: %s", d.Reason)
 	}
-	if p.Qty != 23 || p.ListPrice != 2399 || p.BuyLimit != 1853 || p.NetUnit != 2039-1400 {
+	if p.Qty != 31 || p.ListPrice != 2399 || p.BuyLimit != 1853 || p.NetUnit != 2039-(30*1400+1450)/31 {
 		t.Errorf("GRF pick: %+v", p)
 	}
 	if p.Tier != "conservative" {
@@ -127,16 +127,16 @@ func TestEvalCarryTonight(t *testing.T) {
 	// The buy limit is the most a unit may cost: 20s 39c net after the cut,
 	// 10% ROI → 18s 53c, not the 14s seen.
 	// Units held unlisted count against the cap like listed ones.
-	if p, _ := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 15); p == nil || p.Qty != 8 {
+	if p, _ := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 15); p == nil || p.Qty != 16 {
 		t.Errorf("15 held: %+v", p)
 	}
-	// With 20 held, 3 more net 19s 17c: under the 35s a line must flow.
-	if _, d := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 20); d == nil || !strings.Contains(d.Reason, "the line nets") {
-		t.Errorf("20 held: %+v", d)
+	// With 26 held, 5 more net 31s 95c: under the 35s a line must flow.
+	if _, d := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 26); d == nil || !strings.Contains(d.Reason, "the line nets") {
+		t.Errorf("26 held: %+v", d)
 	}
 
-	// The same with 24 already listed: nothing more to buy.
-	if _, d := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 24); d == nil || !strings.Contains(d.Reason, "already listed") {
+	// The same with 31 already listed: nothing more to buy.
+	if _, d := evalCarry(row(9061, "Goblin Rocket Fuel", 2399, 1400, 0), params, nil, 31); d == nil || !strings.Contains(d.Reason, "already listed") {
 		t.Errorf("listed units not taken off the cap: %+v", d)
 	}
 
@@ -276,5 +276,43 @@ func TestHeldStock(t *testing.T) {
 	held := heldStock(hs)
 	if held[[2]int{9061, 116}] != 17 || held[[2]int{9061, 110}] != 12 || held[[2]int{6948, 116}] != 0 {
 		t.Errorf("%v", held)
+	}
+}
+
+func TestCarryHorizon(t *testing.T) {
+	// A 2h listing sized to a 24h horizon: 1500 buys over 116 hours is 310
+	// a day, so the cap is 93, not 30% of the 2h window's buys; each unit
+	// gets 12 listings.
+	p2 := params
+	p2.IntervalH, p2.HorizonH = 2, 24
+	p2.Hours = listingHours(time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC), 2)
+	r := row(9061, "Goblin Rocket Fuel", 2399, 1400, 0)
+	r.SrcLadder = []Level{{1400, 200}}
+	p, d := evalCarry(r, p2, nil, 0)
+	if d != nil {
+		t.Fatalf("dropped: %s", d.Reason)
+	}
+	if p.Evidence.Cap != 93 || p.Qty != 93 || p.Listings != 12 {
+		t.Errorf("cap %d qty %d listings %d", p.Evidence.Cap, p.Qty, p.Listings)
+	}
+	// A horizon shorter than the interval is the interval.
+	p2.HorizonH = 0
+	if p, _ := evalCarry(r, p2, nil, 0); p == nil || p.Listings != 1 {
+		t.Errorf("horizon under the interval: %+v", p)
+	}
+}
+
+func TestHorizonOutcome(t *testing.T) {
+	// p 50% over 2 listings: sells within them 75%; expires 0.5 + 0.25 times.
+	if s, f := horizonOutcome(0.5, 2); s != 0.75 || f != 0.75 {
+		t.Errorf("horizonOutcome(0.5, 2) = %v, %v", s, f)
+	}
+	// One listing is the old rule: p × net − (1 − p) × deposit.
+	if e := expectedUnit(0.5, 1, 100, 10); e != 45 {
+		t.Errorf("one listing: %v", e)
+	}
+	// Never sells: every listing loses its deposit.
+	if e := expectedUnit(0, 12, 100, 10); e != -120 {
+		t.Errorf("never sells: %v", e)
 	}
 }

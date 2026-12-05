@@ -115,7 +115,7 @@ func budgetSuffix(t TierPlan) string {
 func evidenceText(p *Pick, intervalH int) string {
 	e := p.Evidence
 	parts := []string{
-		fmt.Sprintf("%.0f bought per %dh (%.1f days)", e.BuysPerInterval, intervalH, e.Days),
+		boughtText(p, intervalH),
 		fmt.Sprintf("%d fills in %d h", e.Fills, e.FillHours),
 		fmt.Sprintf("floor %s-%s", money(e.FloorMin), money(e.FloorMax)),
 	}
@@ -131,7 +131,7 @@ func evidenceText(p *Pick, intervalH int) string {
 	if e.OwnResolved > 0 {
 		parts = append(parts, fmt.Sprintf("own %d/%d sold", e.OwnSold, e.OwnResolved))
 	}
-	parts = append(parts, fmt.Sprintf("p %s (%s)", pct(p.PSell), p.PSellSource))
+	parts = append(parts, "p "+pSellText(p.PSell, p.PSellSource, p.PSellHorizon, p.Listings))
 	for _, f := range p.Flags {
 		parts = append(parts, f)
 	}
@@ -143,4 +143,15 @@ func evidenceText(p *Pick, intervalH int) string {
 		parts = append(parts, "vendors: "+strings.Join(v, ", "))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// boughtText is the demand a pick rests on: buys per listing, and for a
+// carry the buys over its selling horizon, which its size is 30% of.
+func boughtText(p *Pick, intervalH int) string {
+	e := p.Evidence
+	s := fmt.Sprintf("%.0f bought per %dh", e.BuysPerInterval, intervalH)
+	if p.Listings > 1 {
+		s += fmt.Sprintf(", %.0f per %dh", e.BuysPerHorizon, p.Listings*intervalH)
+	}
+	return s + fmt.Sprintf(" (%.1f days)", e.Days)
 }

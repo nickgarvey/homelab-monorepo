@@ -72,7 +72,7 @@ const (
 	MinNetUnit     = 150                // net per unit after the cut, copper
 	MinROI         = 0.10               // total net ÷ cost: below this the gold is better left free
 	MaxBreakEven   = 0.35               // deposit ÷ (deposit + net)
-	DemandShare    = 0.30               // buy at most this share of real buys over the listing interval
+	DemandShare    = 0.30               // buy at most this share of real buys over the selling horizon (HorizonH)
 	MinFills       = 3                  // partial fills on the destination over the lookback
 	MinFillHours   = 4                  // ...in at least this many hours
 	OwnMinListings = 2                  // own listings of an item at a house before own sell-through counts...
@@ -143,6 +143,14 @@ const (
 	GearMinExpected   = 0.10                // expected profit per listing ÷ (buy + deposit): below it the gold is better left free
 	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110, the one bought on
 )
+
+// HorizonH is the carry selling horizon in hours: how long a carry's stock
+// may take to sell, relisted every check interval (the user's rule,
+// 2026-12-04: a short listing is no reason to buy less, since unsold units
+// are relisted). Carries are sized to DemandShare of the destination's real
+// buys over it, and their expected profit counts every listing in it. A var
+// so `plan --horizon` can set it.
+var HorizonH = 24
 
 // The user's click-worth rule (2026-12-04): every line of a plan must flow
 // at least 35s if it all sells. An item that doesn't stack (gear, recipes)

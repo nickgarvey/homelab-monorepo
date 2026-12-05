@@ -576,8 +576,16 @@ to this one.
 - **Check interval:** the user confirms when they next check the auction
   house (2h, 8h or 24h). It is the listing length, and every deposit and
   break-even is scored at it.
-- **Sizing:** at most 30% of the destination's real buys over the listing
-  window, minus what is already listed and what the bank alt holds
+- **Selling horizon:** how long a carry's stock may take to sell, relisted
+  every check interval (`plan --horizon`, default 24h; the user's rule,
+  2026-12-04). A short interval means more listings, not smaller buys: at
+  2h a unit gets 12 listings in 24h. A carry's expected profit counts them
+  all: the chance it sells within them (1 − (1 − p)^n, p per listing) ×
+  net, less the deposits of the listings expected to expire (Σ (1 − p)^k).
+  On 2026-12-04 at 2h, sizing to the listing window instead deployed 6.9g
+  of 61g; the 24h horizon deployed 39g, carry's whole share.
+- **Sizing:** at most 30% of the destination's real buys over the selling
+  horizon (carries; every hour of the day), minus what is already listed and what the bank alt holds
   unlisted in bags, bank or mail (the user's rule; held stock counts so a
   plan run after a buy doesn't buy the same units again).
 - **Click-worth:** every line must flow at least 35s if it all sells: per

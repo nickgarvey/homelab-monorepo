@@ -106,6 +106,7 @@ func scanLadder(ladder []Level, scanMin, available int64) []Level {
 // Evidence is what a pick rests on; every method fills what applies.
 type Evidence struct {
 	BuysPerInterval float64  `json:"buys_per_interval"` // real buys on the destination in the listing window's hours, per interval
+	BuysPerHorizon  float64  `json:"buys_per_horizon"`  // carries: real buys on the destination over the selling horizon, every hour of the day
 	Buys            int64    `json:"buys"`              // real buys over the lookback
 	Fills           int      `json:"fills"`
 	FillHours       int      `json:"fill_hours"`
@@ -122,7 +123,7 @@ type Evidence struct {
 	OwnSold         int      `json:"own_sold"`
 	OwnResolved     int      `json:"own_resolved"`     // units sold, expired or cancelled
 	OwnSellThrough  *float64 `json:"own_sell_through"` // sold ÷ resolved; the chance to sell when it rests on 3+ listings
-	Cap             int      `json:"cap"`              // 30% of buys per interval, before what is listed
+	Cap             int      `json:"cap"`              // 30% of buys over the horizon (carries) or per interval, before what is listed
 	Listed          int      `json:"listed"`           // the user's units already listed on the destination
 	Vendors         []string `json:"vendors,omitempty"`
 }
@@ -130,25 +131,29 @@ type Evidence struct {
 // Pick is one recommended trade. The shape is shared by every method
 // (carry, recipes, gear): later commands allocate and plan from it.
 type Pick struct {
-	Method       string   `json:"method"`
-	ItemID       int      `json:"item_id"`
-	Key          string   `json:"key"`
-	Name         string   `json:"name"`
-	BuyHouse     int      `json:"buy_house"`
-	SellHouse    int      `json:"sell_house"`
-	BuyLimit     int64    `json:"buy_limit"` // highest unit price to pay
-	Qty          int      `json:"qty"`
-	Cost         int64    `json:"cost"`       // walking the source's listings for qty
-	ListPrice    int64    `json:"list_price"` // per unit on the destination
-	NetUnit      int64    `json:"net_unit"`   // list × (1 − cut) − average buy
-	TotalNet     int64    `json:"total_net"`
-	ROI          float64  `json:"roi"`
-	DepositUnit  int64    `json:"deposit_unit"`  // at the listing interval
-	BreakEven    float64  `json:"break_even"`    // deposit ÷ (deposit + net)
-	PSell        float64  `json:"p_sell"`        // chance a unit sells within one listing
-	PSellSource  string   `json:"p_sell_source"` // own (the user's history) or market (real buys vs the queue)
-	ExpectedUnit int64    `json:"expected_unit"` // p × net − (1 − p) × deposit, per unit per listing
-	Tier         string   `json:"tier"`          // conservative, balanced or high: the safest table it fits
+	Method      string  `json:"method"`
+	ItemID      int     `json:"item_id"`
+	Key         string  `json:"key"`
+	Name        string  `json:"name"`
+	BuyHouse    int     `json:"buy_house"`
+	SellHouse   int     `json:"sell_house"`
+	BuyLimit    int64   `json:"buy_limit"` // highest unit price to pay
+	Qty         int     `json:"qty"`
+	Cost        int64   `json:"cost"`       // walking the source's listings for qty
+	ListPrice   int64   `json:"list_price"` // per unit on the destination
+	NetUnit     int64   `json:"net_unit"`   // list × (1 − cut) − average buy
+	TotalNet    int64   `json:"total_net"`
+	ROI         float64 `json:"roi"`
+	DepositUnit int64   `json:"deposit_unit"`  // at the listing interval
+	BreakEven   float64 `json:"break_even"`    // deposit ÷ (deposit + net)
+	PSell       float64 `json:"p_sell"`        // chance a unit sells within one listing
+	PSellSource string  `json:"p_sell_source"` // own (the user's history) or market (real buys vs the queue)
+	// Listings is how many listings a unit gets before it counts as unsold:
+	// for carries the selling horizon ÷ the interval; 0 or 1 is one listing.
+	Listings     int      `json:"listings,omitempty"`
+	PSellHorizon float64  `json:"p_sell_horizon,omitempty"` // carries: chance a unit sells within its Listings
+	ExpectedUnit int64    `json:"expected_unit"`            // expectedUnit(): per unit over its Listings (one listing: p × net − (1 − p) × deposit)
+	Tier         string   `json:"tier"`                     // conservative, balanced or high: the safest table it fits
 	Flags        []string `json:"flags"`
 	Evidence     Evidence `json:"evidence"`
 
@@ -168,6 +173,7 @@ type Dropped struct {
 type CarryParams struct {
 	Src, Dst    int
 	IntervalH   int
+	HorizonH    int       // selling horizon: sizing and the listings a unit gets
 	SettleStart time.Time // start of the settle window (latest snapshot − SettleWindow)
 	Hours       []int     // UTC hours of the listing window
 }
@@ -309,11 +315,52 @@ func perInterval(windowBuys int64, windowPairs, hours int) (float64, float64) {
 	return float64(windowBuys) / days, days
 }
 
+// perHorizon is the real buys over a horizon of h hours, from every hour of
+// the lookback: buys per snapshot pair (about an hour) × h.
+func perHorizon(buys int64, pairs, h int) float64 {
+	if pairs == 0 {
+		return 0
+	}
+	return float64(buys) / float64(pairs) * float64(h)
+}
+
 // sizeCap is the user's rule: at most DemandShare of the real buys over the
-// listing interval, minus what is already listed there or held unlisted.
-func sizeCap(buysPerInterval float64, listed int) (cap int, size int) {
-	cap = int(math.Floor(DemandShare * buysPerInterval))
+// selling horizon, minus what is already listed there or held unlisted.
+func sizeCap(buysPerHorizon float64, listed int) (cap int, size int) {
+	cap = int(math.Floor(DemandShare * buysPerHorizon))
 	return cap, cap - listed
+}
+
+// listingsIn is how many listings of intervalH hours fit in the horizon, at
+// least one.
+func listingsIn(horizonH, intervalH int) int {
+	if intervalH <= 0 {
+		return 1
+	}
+	return max(1, horizonH/intervalH)
+}
+
+// horizonOutcome is, for a unit relisted up to n times with chance p of
+// selling in each listing, the chance it sells within them and the expected
+// number of listings that expire (each losing its deposit): Σ (1 − p)^k for
+// k = 1..n.
+func horizonOutcome(p float64, n int) (pSold, fails float64) {
+	n = max(1, n)
+	q := 1 - p
+	stay := 1.0
+	for k := 0; k < n; k++ {
+		stay *= q
+		fails += stay
+	}
+	return 1 - stay, fails
+}
+
+// expectedUnit is the expected profit of one unit over n listings: the
+// chance it sells within them × net, less the deposits of the listings
+// expected to expire. With n = 1 it is p × net − (1 − p) × deposit.
+func expectedUnit(p float64, n int, net, deposit int64) float64 {
+	pSold, fails := horizonOutcome(p, n)
+	return pSold*float64(net) - fails*float64(deposit)
 }
 
 // pSellMarket estimates the chance a unit sells within one listing: the
@@ -417,13 +464,15 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	}
 
 	bpi, days := perInterval(r.WindowBuys, r.WindowPairs, len(p.Hours))
+	horizonH := max(p.HorizonH, p.IntervalH)
+	bph := perHorizon(r.Buys, r.Pairs, horizonH)
 	listed := max(own.ListedAt(p.Dst), heldListed)
-	capN, size := sizeCap(bpi, listed)
+	capN, size := sizeCap(bph, listed)
 	if size < 1 {
 		if listed > 0 {
 			return drop(fmt.Sprintf("cap %d already listed or held (%d)", capN, listed))
 		}
-		return drop(fmt.Sprintf("too few buys in the listing window (%.1f per %dh)", bpi, p.IntervalH))
+		return drop(fmt.Sprintf("too few buys over the %dh horizon (%.1f)", horizonH, bph))
 	}
 	// The buy limit is the most a unit may cost and still clear every rule:
 	// the minimum net, the jump guard (maxUnit), break-even and ROI. Prices
@@ -464,7 +513,7 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 		ListPrice: list, NetUnit: net, TotalNet: net * int64(qty), ROI: round3(float64(net*int64(qty)) / float64(cost)),
 		DepositUnit: dep, BreakEven: round3(be), Flags: flags, ladder: r.SrcLadder, cut: c,
 		Evidence: Evidence{
-			BuysPerInterval: round1(bpi), Buys: r.Buys, Fills: r.Fills, FillHours: r.FillHours, WindowFills: r.WindowFills,
+			BuysPerInterval: round1(bpi), BuysPerHorizon: round1(bph), Buys: r.Buys, Fills: r.Fills, FillHours: r.FillHours, WindowFills: r.WindowFills,
 			Days: round1(days), FloorMin: r.SettledMin, FloorMax: r.SettledMax, FloorNow: r.NowFloor, FloorHours: r.SettledHours,
 			PriorFloor: prior, Ahead: ahead, SrcAvail: avail,
 			Cap: capN, Listed: listed, Vendors: elsewhere,
@@ -472,7 +521,10 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	}
 	pick.PSell, pick.PSellSource = round2(pSellMarket(bpi, ahead, qty)), "market"
 	ownEvidence(pick, ost)
-	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
+	pick.Listings = listingsIn(horizonH, p.IntervalH)
+	pSold, _ := horizonOutcome(pick.PSell, pick.Listings)
+	pick.PSellHorizon = round2(pSold)
+	pick.ExpectedUnit = int64(math.Round(expectedUnit(pick.PSell, pick.Listings, net, dep)))
 	pick.Tier = carryTier(pick, r, spread, jumped, ost)
 	return pick, nil
 }

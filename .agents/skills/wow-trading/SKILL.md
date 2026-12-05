@@ -35,7 +35,9 @@ nix run .#wow-trade -- <command> --md    # markdown for the report; JSON without
 
 Every command that scores listings takes `--interval 2h|8h|24h`: when the
 user can next check the auction house, which is the listing length. It is
-the only thing to ask. Propose **2h** between 5pm and 9pm US Pacific and
+the only thing to ask. Carries are sized to a 24h selling horizon
+(`plan --horizon`) whatever the interval: unsold units are relisted each
+interval, so a 2h interval means more listings, not smaller buys. Propose **2h** between 5pm and 9pm US Pacific and
 **8h** otherwise, and ask the user to confirm it before `plan`. Don't ask
 for a budget: `plan` spends the bank alt's deployable gold. The user may
 give a cap (`--cap GOLD`). For a review-only question, use the proposed
@@ -211,8 +213,8 @@ item are usually other suffixes, so check the exact one.
 
 The user's rules, which the commands apply and you must not override (the
 numbers are in `packages/wow-trade/config.go` and the doc's "Allocation"):
-size to at most 30% of the destination's real buys over the listing
-window; every line flows at least 35s if it all sells; carries also net
+size carries to at most 30% of the destination's real buys over the
+selling horizon (24h), relisting each interval; every line flows at least 35s if it all sells; carries also net
 1.5s per unit; deposits are scored at the check interval; 30% of the
 bankroll stays as cash; buy lists are named by type and Pacific time. For
 a long result, publish a page (Artifact) and give the link.
