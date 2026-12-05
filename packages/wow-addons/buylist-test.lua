@@ -98,13 +98,30 @@ check(lines[1] == "Auction: x" and lines[2] == "Buy list: 26 at ≤ 6s 29c" and 
   "buy line after Auctionator's: " .. tostring(lines[2]))
 check(#Tooltip(2589) == 1, "no line for an item not on the list")
 
+-- 3b. Items bought on 116 go to a second list, named for Booty Bay.
+Reset(true)
+AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 3500, name = "Plan: Dec 4, 9:30pm", items = {
+  LIST.items[1],
+  {id = 17050, name = "Chan's Imperial Robes", qty = 1, max = 90000, list = 337200, house = 110, buy = 116},
+}}
+Load()
+handler(nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
+check(#created == 2 and created[1].name == "Plan: Dec 4, 9:30pm" and #created[1].strings == 1
+  and created[2].name == "Plan: Dec 4, 9:30pm (Booty Bay)" and #created[2].strings == 1
+  and created[2].strings[1]:find("Chan's Imperial Robes", 1, true) ~= nil,
+  "one list per buy house")
+check(messages[2] and messages[2]:find('"Plan: Dec 4, 9:30pm (Booty Bay)": 1 items, 9g 0s 0c', 1, true) ~= nil,
+  "chat line per list: " .. tostring(messages[2]))
+lines = Tooltip(17050)
+check(lines[2] == "Buy list: 1 at ≤ 9g 0s 0c in Booty Bay", "tooltip says where to buy: " .. tostring(lines[2]))
+
 -- 4. No API: a message, no error.
 Reset(false)
 AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 4000, name = "x", items = LIST.items}
 Load()
 local ok = pcall(handler, nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
 check(ok and messages[1] and messages[1]:find("API not found", 1, true) ~= nil, "missing API: message, no error")
-check(AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED == 3000, "missing API: stamp not advanced")
+check(AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED == 3500, "missing API: stamp not advanced")
 
 -- 5. No list: no frame, no tooltip hook, nothing shared.
 Reset(true)

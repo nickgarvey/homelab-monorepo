@@ -160,13 +160,21 @@ func runGear(now time.Time, o GearOptions) (map[string]*MethodReport, error) {
 	}, &sales); err != nil {
 		return nil, err
 	}
-	scan, info, serr := readScan(ScanRealmAlliance, ids)
-	if serr != nil {
-		r.Notes = append(r.Notes, "Auctionator scan unreadable ("+serr.Error()+"); buy prices unchecked")
-	} else {
-		r.Scan = info
-		r.Notes = append(r.Notes, fmt.Sprintf("buy prices checked against Auctionator's %s scan of %s (file saved %s, %s ago)",
-			info.Realm, info.NewestDate, info.Saved.In(pacific).Format("Jan 2 3:04pm"), dur(now.Sub(info.Saved).Round(time.Minute))))
+	// Buy prices: the Auctionator scan of the house each route buys on.
+	scans := map[int][]ScanPrice{}
+	infos := map[int]*ScanInfo{}
+	for _, h := range []int{HouseAlliance, HouseBlackwater} {
+		scan, info, serr := readScan(scanRealm(h), ids)
+		if serr != nil {
+			r.Notes = append(r.Notes, fmt.Sprintf("Auctionator scan of %d unreadable (%s); buy prices on %d unchecked", h, serr.Error(), h))
+			continue
+		}
+		scans[h], infos[h] = scan, info
+		if h == HouseAlliance {
+			r.Scan = info
+		}
+		r.Notes = append(r.Notes, fmt.Sprintf("buy prices on %d checked against Auctionator's %s scan of %s (file saved %s, %s ago)",
+			h, info.Realm, info.NewestDate, info.Saved.In(pacific).Format("Jan 2 3:04pm"), dur(now.Sub(info.Saved).Round(time.Minute))))
 	}
 
 	held, hnote, err := heldListings()
@@ -192,10 +200,7 @@ func runGear(now time.Time, o GearOptions) (map[string]*MethodReport, error) {
 	best := map[int]*Pick{}
 	var dropMethod []string // the method of each entry of r.Dropped, in order
 	for _, c := range cs {
-		buyHouse, sellHouse := HouseAlliance, HouseBlackwater
-		if c.Route == "110->110" {
-			sellHouse = HouseAlliance
-		}
+		buyHouse, sellHouse := gearRoute(c.Route)
 		var mine []GearSale
 		for _, s := range sales {
 			if s.House == sellHouse && s.ItemID == c.ItemID && (c.HistSource != "variant" || s.Bonus == c.Bonus) {
@@ -207,7 +212,7 @@ func runGear(now time.Time, o GearOptions) (map[string]*MethodReport, error) {
 		if c.Bonus != 0 {
 			key += ":" + strconv.Itoa(c.Bonus)
 		}
-		pick, detail, drop := evalGear(c, gearParams{buyHouse, sellHouse, o.IntervalH}, mine, scan, info, own[key].SellThrough(sellHouse), listed)
+		pick, detail, drop := evalGear(c, gearParams{buyHouse, sellHouse, o.IntervalH}, mine, scans[buyHouse], infos[buyHouse], own[key].SellThrough(sellHouse), listed)
 		if pick == nil {
 			r.Dropped = append(r.Dropped, *drop)
 			dropMethod = append(dropMethod, gearMethod(c))
@@ -809,4 +814,16 @@ func gearEvidence(p *Pick, d *GearDetail) string {
 	}
 	parts = append(parts, p.Flags...)
 	return strings.Join(parts, "; ")
+}
+
+// gearRoute is a candidate route's buy and sell houses: 110->116 (the
+// default), 110->110 (resale) or 116->110 (bought at Booty Bay).
+func gearRoute(route string) (buy, sell int) {
+	switch route {
+	case "110->110":
+		return HouseAlliance, HouseAlliance
+	case "116->110":
+		return HouseBlackwater, HouseAlliance
+	}
+	return HouseAlliance, HouseBlackwater
 }

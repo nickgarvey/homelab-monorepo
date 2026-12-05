@@ -66,12 +66,15 @@ interval without asking.
    drops, and carry's three tier tables sized to the same budget (see
    "Report"). Present them with your checks.
 6. **Write it** once the user agrees: have them scan at the Alliance
-   auctioneer (110, where every pick is bought) and `/reload`, then run the
+   auctioneer (110, where most picks are bought), and at the Booty Bay
+   auctioneer too when the plan has 116→110 gear (bought on 116), then
+   `/reload` and run the
    same `plan` without `--dry-run`. `plan --help` covers the buy check it
    runs first and `--no-scan` (only when the user asks to buy on the
    collector's prices). Say which picks the scan dropped. Then tell the
    user to `/reload`: the next auctioneer turns the buy list into an Auctionator
-   shopping list capped at each buy limit, and since the cap checks only
+   shopping list capped at each buy limit (a second list, "<name> (Booty
+   Bay)", holds what is bought on 116), and since the cap checks only
    the cheapest listing, they check the price per unit in the buy dialog.
 7. **If over 30 minutes pass before they buy**, have them scan and `/reload`
    again and rerun the `plan` from step 6; the new list replaces the old.

@@ -429,7 +429,7 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 		r.Notes = append(r.Notes, "nothing to buy")
 		return r, 0, nil
 	}
-	if code := buyCheck(r, now, o); code != 0 || dry {
+	if code := buyCheck(r, now, o, items); code != 0 || dry {
 		return r, code, nil
 	}
 	if err := writePlan(r, items, now); err != nil {
@@ -489,8 +489,8 @@ func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
 }
 
 // buyListTSV is the buy list: item id, name, quantity, max buy per unit, list
-// price per unit and the house to list on, one line per item id (the addon
-// keys by id).
+// price per unit, the house to list on and the house to buy on, one line per
+// item id (the addon keys by id).
 func buyListTSV(items []PlanItem) string {
 	type line struct {
 		id         int
@@ -498,13 +498,14 @@ func buyListTSV(items []PlanItem) string {
 		qty        int
 		max, list_ int64
 		sellHouse  int
+		buyHouse   int
 	}
 	var order []int
 	byID := map[int]*line{}
 	for _, it := range items {
 		l := byID[it.ItemID]
 		if l == nil {
-			l = &line{id: it.ItemID, name: it.Name, list_: it.ListUnit, sellHouse: it.SellHouse}
+			l = &line{id: it.ItemID, name: it.Name, list_: it.ListUnit, sellHouse: it.SellHouse, buyHouse: it.BuyHouse}
 			byID[it.ItemID] = l
 			order = append(order, it.ItemID)
 		}
@@ -512,11 +513,11 @@ func buyListTSV(items []PlanItem) string {
 		l.max = max(l.max, it.MaxUnit)
 	}
 	var b strings.Builder
-	b.WriteString("# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\n")
+	b.WriteString("# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\tbuy house\n")
 	for _, id := range order {
 		l := byID[id]
 		name := tsvName(l.name)
-		fmt.Fprintf(&b, "%d\t%s\t%d\t%d\t%d\t%d\n", l.id, name, l.qty, l.max, l.list_, l.sellHouse)
+		fmt.Fprintf(&b, "%d\t%s\t%d\t%d\t%d\t%d\t%d\n", l.id, name, l.qty, l.max, l.list_, l.sellHouse, l.buyHouse)
 	}
 	return b.String()
 }
@@ -656,28 +657,44 @@ func ratio(a, b int64) float64 {
 	return float64(a) / float64(b)
 }
 
-// buyCheck runs the buy check (fresh --buy) on 110, where every pick is
-// bought. A dry run and --no-scan only note a stale scan; a written plan
-// stops (exit 1) on one.
-func buyCheck(r *PlanReport, now time.Time, o PlanOpts) int {
-	saved, scan := gatherScan()
-	c := scanCheck(now, saved, scan)
-	if c.OK {
-		r.Notes = append(r.Notes, fmt.Sprintf("buy check: %s %s, %s old", c.Name, c.Detail, c.Age))
-		return 0
+// buyCheck runs the buy check (fresh --buy) on every house the plan buys
+// on: 110, and 116 for 116→110 gear. A dry run and --no-scan only note a
+// stale scan; a written plan stops (exit 1) on one.
+func buyCheck(r *PlanReport, now time.Time, o PlanOpts, items []PlanItem) int {
+	houses := []int{}
+	for _, h := range []int{HouseAlliance, HouseBlackwater} {
+		for _, it := range items {
+			if it.BuyHouse == h {
+				houses = append(houses, h)
+				break
+			}
+		}
 	}
-	switch {
-	case o.Dry:
-		r.Notes = append(r.Notes, fmt.Sprintf("buy check: %s: %s (a written plan needs it)", c.Name, c.Detail))
-	case o.NoScan:
-		r.Notes = append(r.Notes, fmt.Sprintf("buy check: %s: %s; written anyway (--no-scan): buy prices from the collector, check the price per unit in the buy dialog", c.Name, c.Detail))
-	default:
-		r.GateProblems = append(r.GateProblems, c.Name+": "+c.Detail)
-		r.BuyCheckFailed = true
-		r.Notes = append(r.Notes, "buy check failed: nothing written; scan at the Alliance auctioneer and /reload, or --no-scan when the user asks to buy without a scan")
-		return 1
+	code := 0
+	for _, h := range houses {
+		saved, scan := gatherScanHouse(h)
+		c := scanCheckHouse(now, saved, scan, h)
+		if c.OK {
+			r.Notes = append(r.Notes, fmt.Sprintf("buy check: %s %s, %s old", c.Name, c.Detail, c.Age))
+			continue
+		}
+		where := "the Alliance auctioneer"
+		if h == HouseBlackwater {
+			where = "the Booty Bay auctioneer"
+		}
+		switch {
+		case o.Dry:
+			r.Notes = append(r.Notes, fmt.Sprintf("buy check: %s: %s (a written plan needs it)", c.Name, c.Detail))
+		case o.NoScan:
+			r.Notes = append(r.Notes, fmt.Sprintf("buy check: %s: %s; written anyway (--no-scan): buy prices from the collector, check the price per unit in the buy dialog", c.Name, c.Detail))
+		default:
+			r.GateProblems = append(r.GateProblems, c.Name+": "+c.Detail)
+			r.BuyCheckFailed = true
+			r.Notes = append(r.Notes, fmt.Sprintf("buy check failed: nothing written; scan at %s and /reload, or --no-scan when the user asks to buy without a scan", where))
+			code = 1
+		}
 	}
-	return 0
+	return code
 }
 
 // pSellText is a plan line's chance to sell: per listing, and for a pick

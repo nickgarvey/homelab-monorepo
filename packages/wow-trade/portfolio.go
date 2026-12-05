@@ -126,6 +126,9 @@ func gearMethodScreen(c ScreenCtx, method string) ([]*Pick, []string, error) {
 	}
 	r := rs[method]
 	c.Out.keep(r)
+	if method != "gear" {
+		return r.Picks, nil, nil // the shared screen's notes are in gear's
+	}
 	return r.Picks, r.Notes, nil
 }
 

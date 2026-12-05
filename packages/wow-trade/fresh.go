@@ -201,37 +201,59 @@ func writeFreshText(w io.Writer, cs []Check) {
 	}
 }
 
-// scanCheck is the buy check on 110, the house bought on: its Auctionator
-// table was scanned today (the client's scan day) and the file saved within
-// FreshScan. The file's save time alone says nothing about a table: every
-// /reload saves it, with the other house's old scan inside. Pure, for the
-// tests; info is nil when the table is missing.
+// scanCheck is the buy check on 110, where most picks are bought; see
+// scanCheckHouse.
 func scanCheck(now, saved time.Time, info *ScanInfo) Check {
-	name := fmt.Sprintf("scan %d", HouseAlliance)
+	return scanCheckHouse(now, saved, info, HouseAlliance)
+}
+
+// scanCheckHouse is the buy check on a house picks are bought on: its
+// Auctionator table was scanned today (the client's scan day) and the file
+// saved within FreshScan. The file's save time alone says nothing about a
+// table: every /reload saves it, with the other house's old scan inside.
+// Pure, for the tests; info is nil when the table is missing.
+func scanCheckHouse(now, saved time.Time, info *ScanInfo, house int) Check {
+	realm := scanRealm(house)
+	name := fmt.Sprintf("scan %d", house)
 	hint := "scan at the Alliance auctioneer, then /reload"
+	if house == HouseBlackwater {
+		hint = "scan at the Booty Bay auctioneer, then /reload"
+	}
 	switch {
 	case saved.IsZero():
 		return Check{Name: name, Detail: "Auctionator.lua not found; " + hint}
 	case info == nil:
-		return Check{Name: name, Detail: fmt.Sprintf("no %s table in the scan; %s", ScanRealmAlliance, hint)}
+		return Check{Name: name, Detail: fmt.Sprintf("no %s table in the scan; %s", realm, hint)}
 	case info.Today != 0 && info.NewestDay < info.Today:
 		return Check{Name: name, Age: ago(now, saved),
-			Detail: fmt.Sprintf("the %s table is from %s, not today; %s", ScanRealmAlliance, info.NewestDate, hint)}
+			Detail: fmt.Sprintf("the %s table is from %s, not today; %s", realm, info.NewestDate, hint)}
 	case now.Sub(saved) > FreshScan:
 		return Check{Name: name, Age: ago(now, saved),
 			Detail: fmt.Sprintf("saved over %s ago; %s", dur(FreshScan), hint)}
 	}
 	return Check{Name: name, OK: true, Age: ago(now, saved),
-		Detail: fmt.Sprintf("fresh (%s table of %s)", ScanRealmAlliance, info.NewestDate)}
+		Detail: fmt.Sprintf("fresh (%s table of %s)", realm, info.NewestDate)}
+}
+
+// scanRealm is Auctionator's table for a house (our AuctionatorNeutralHouse
+// addon files Blackwater under PvP Neutral).
+func scanRealm(house int) string {
+	if house == HouseBlackwater {
+		return ScanRealmNeutral
+	}
+	return ScanRealmAlliance
 }
 
 // gatherScan reads 110's scan table for the buy check.
-func gatherScan() (time.Time, *ScanInfo) {
+func gatherScan() (time.Time, *ScanInfo) { return gatherScanHouse(HouseAlliance) }
+
+// gatherScanHouse reads one house's scan table for the buy check.
+func gatherScanHouse(house int) (time.Time, *ScanInfo) {
 	saved := savedVarTime("Auctionator.lua")
 	if saved.IsZero() {
 		return saved, nil
 	}
-	if _, info, err := readScan(ScanRealmAlliance, nil); err == nil {
+	if _, info, err := readScan(scanRealm(house), nil); err == nil {
 		return saved, info
 	}
 	return saved, nil

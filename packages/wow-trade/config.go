@@ -148,7 +148,8 @@ const (
 	GearMaxDeposits   = 0.5                 // the horizon's deposits (listings × deposit) may be at most this share of the net
 	HighEndReq        = 45                  // high-end gear: every epic, and rares (or unknown quality) requiring this level…
 	HighEndIlvl       = 50                  // …or, with no required level (engineering items), of this item level
-	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110, the one bought on
+	ScanRealmAlliance = "PvP Alliance"      // Auctionator's table for house 110, where most picks are bought
+	ScanRealmNeutral  = "PvP Neutral"       // ...and for 116 (our addon's name), where 116→110 gear is bought
 )
 
 // HorizonH is the carry selling horizon in hours: how long a carry's stock

@@ -454,8 +454,8 @@ Measured on 2026-12-04 over the gear model's window (2026-11-29 to 12-05,
 
   The deposit rule separates the winners on 110→116 though the
   high-deposit items sold more often: Blackwater's 8h deposit is the whole
-  vendor price. 116→110 pays a 5% cut and a 20% deposit (not yet a route
-  `plan` takes). Suffixed 110→116 almost never has 3 sales of one suffix.
+  vendor price. 116→110 pays a 5% cut and a 20% deposit; `plan` takes it since
+  2026-12-04. Suffixed 110→116 almost never has 3 sales of one suffix.
 - Buying gear under its vendor price to vendor it is taken by bots: 55,510
   such listings on 110 in five days, 47g of margin in all.
 - Buyers split by quality more than level: rares and epics requiring
@@ -496,6 +496,12 @@ level, as engineering items) and **gear** (the rest). The rules, and why:
   half the net ([Where the gear money is](#where-the-gear-money-is)).
 - **The buy limit** is the most that still clears the 35s net, the deposit
   rule, a 10% ROI and the 10% expected return.
+- **Routes:** 110 → 116 (the item's 116 sales, 3+), 110 → 110 resale and
+  116 → 110 (bought at Booty Bay, its 110 sales, 5+ real ones, bought at
+  70% of the list price or less, listed 1c under 110's cheapest copy). A
+  116 → 110 buy is checked against the PvP Neutral scan and goes on a
+  second shopping list, "<plan name> (Booty Bay)"; the buy check then needs
+  a fresh scan of both houses.
 - **The click-worth minimum per sale** ([Allocation](#allocation)); and
   no item over 8% of the bankroll (the item cap), so a 30g high-end piece
   waits for a bigger bankroll.
@@ -599,7 +605,7 @@ in `packages/wow-trade/portfolio.go`.
 | Method | Rule | Status |
 |---|---|---|
 | carry | Commodities bought on 110 and sold on 116: the [Arbitrage method](#arbitrage-method) | enabled; graduated by the user on 2026-12-04 |
-| gear | The gear model's candidates (`packages/wow-ah/gear-model/`) that are not high-end, carried 110 → 116 or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
+| gear | The gear model's candidates (`packages/wow-ah/gear-model/`) that are not high-end, carried 110 → 116, bought at Booty Bay for 110, or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
 | highend | The same screen's epics, and rares requiring level 45+: pre-raid and end-game gear, larger stakes: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental since 2026-12-04 |
 | recipes | Recipes, pets and bags: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |

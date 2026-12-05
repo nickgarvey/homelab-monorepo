@@ -98,3 +98,19 @@ func TestFreshChecks(t *testing.T) {
 		t.Errorf("missing 110 table passed: %+v", cs)
 	}
 }
+
+func TestScanCheckHouse(t *testing.T) {
+	now := time.Date(2026, 12, 5, 5, 0, 0, 0, time.UTC)
+	info := &ScanInfo{Realm: ScanRealmNeutral, NewestDay: 2529, NewestDate: "2026-12-04", Today: 2529}
+	if c := scanCheckHouse(now, now.Add(-5*time.Minute), info, HouseBlackwater); !c.OK || c.Name != "scan 116" || !strings.Contains(c.Detail, "PvP Neutral") {
+		t.Errorf("fresh 116: %+v", c)
+	}
+	old := *info
+	old.NewestDay, old.NewestDate = 2528, "2026-12-03"
+	if c := scanCheckHouse(now, now.Add(-5*time.Minute), &old, HouseBlackwater); c.OK || !strings.Contains(c.Detail, "Booty Bay auctioneer") {
+		t.Errorf("old 116: %+v", c)
+	}
+	if scanRealm(HouseAlliance) != ScanRealmAlliance || scanRealm(HouseBlackwater) != ScanRealmNeutral {
+		t.Error("realms")
+	}
+}

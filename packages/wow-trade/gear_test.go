@@ -279,3 +279,11 @@ func TestSplitGear(t *testing.T) {
 		t.Errorf("drops: %+v / %+v", g.Dropped, h.Dropped)
 	}
 }
+
+func TestGearRoute(t *testing.T) {
+	for route, want := range map[string][2]int{"110->116": {110, 116}, "110->110": {110, 110}, "116->110": {116, 110}} {
+		if b, s := gearRoute(route); b != want[0] || s != want[1] {
+			t.Errorf("%s: %d→%d", route, b, s)
+		}
+	}
+}
