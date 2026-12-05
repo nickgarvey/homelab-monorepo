@@ -293,3 +293,47 @@ func TestFlagSmoothieHorizon(t *testing.T) {
 		t.Errorf("expected %d, want %d", o.Expected, want)
 	}
 }
+
+// Plans: Thorium Bracers on 110, 2026-12-04: a week of sales from 50s to
+// 2g, the last two days at 1g 50s-2g, 40 copies from 1g 47s 80c. The week's
+// median (99s) would undercut the cheapest copy by half; the recent sales
+// say what sells now.
+func TestFlagRecentSales(t *testing.T) {
+	oneListing(t)
+	m := MarketRow{Kind: "auction", Floor: 14780, Ladder: []Level{{14780, 40}}, Units: 40, Sales: 9, Buys: 9, Hours: 168,
+		SaleMedian: 9900, SalePrices: []int64{5000, 5600, 6300, 9900, 9900, 10000, 15000, 15100, 19600},
+		RecentPrices: []int64{15000, 15100, 19600}}
+	it := FlagItem{Key: "12684", ItemID: 12684, Name: "Plans: Thorium Bracers", Units: 1, Here: 116, VendorSell: 3000, Unvendorable: true,
+		Market: map[int]MarketRow{110: m}, Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{}}
+	if o := outlook(it, 110, 2); o.Price != 14780 {
+		t.Errorf("priced at %d, want the 1g 47s 80c floor (recent median 1g 51s is above it)", o.Price)
+	}
+	if got := saleTarget(m); got != 19600 {
+		t.Errorf("step-down target %d, want the recent 80th percentile 1g 96s", got)
+	}
+	// With no recent list, the week's sales stand.
+	m.RecentPrices = nil
+	if got := saleTarget(m); got != 15000 {
+		t.Errorf("week's target %d", got)
+	}
+}
+
+// Plans: Thorium Bracers, last posted on 116 at 7g 99s and now held: 116
+// sells it at 4g-5g, so it is priced there at the recent median, not at
+// the 7g 99s ask the house shows.
+func TestFlagUnlistedPricedAtSales(t *testing.T) {
+	oneListing(t)
+	m := MarketRow{Kind: "auction", Floor: 79890, Ladder: []Level{{79890, 4}}, Units: 4, Sales: 16, Buys: 16, Hours: 168,
+		SaleMedian: 45000, SalePrices: []int64{40000, 40000, 45000, 45000, 50000, 50000},
+		RecentPrices: []int64{40000, 45000, 45000, 50000}}
+	it := FlagItem{Key: "12684", ItemID: 12684, Name: "Plans: Thorium Bracers", Units: 1, Here: 116, VendorSell: 3000, Unvendorable: true,
+		Market: map[int]MarketRow{116: m}, Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{}}
+	if o := outlook(it, 116, 2); o.Price != 45000 {
+		t.Errorf("held, priced at %d on 116; want the recent median 4g 50s", o.Price)
+	}
+	// Listed there, our own price stands.
+	it.Listed, it.ListPrice = 1, 79900
+	if o := outlook(it, 116, 2); o.Price != 79900 {
+		t.Errorf("listed, priced at %d", o.Price)
+	}
+}

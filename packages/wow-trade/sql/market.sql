@@ -85,6 +85,17 @@ CREATE TEMP TABLE sold AS
   SELECT house, key, sum(units)::BIGINT AS buys, count(*) AS sales, median(price)::BIGINT AS sale_median,
          list(price ORDER BY price) FILTER (kind = 'auction') AS sale_prices
   FROM sales GROUP BY house, key;
+-- Recent auction sales per key: those of the last 48h before the house's
+-- latest snapshot, and at least the latest 3. What sells now: a 7-day
+-- median lags a market that moves (Plans: Thorium Bracers on 110 sold at
+-- 50-63s on 2026-11-29 and 1g 50s-2g on 12-04; the 7-day median was 99s).
+CREATE TEMP TABLE recent AS
+  SELECT s.house, s.key, list(s.price ORDER BY s.price) AS recent_prices
+  FROM (SELECT s.*, row_number() OVER (PARTITION BY s.house, s.key ORDER BY s.t0 DESC) AS rn
+        FROM sales s WHERE s.kind = 'auction') s
+  JOIN lastsnap l USING (house)
+  WHERE s.t0 >= l.t - INTERVAL 48 HOUR OR s.rn <= 3
+  GROUP BY 1, 2;
 CREATE TEMP TABLE covered AS
   SELECT house, coalesce(sum(epoch(t1) - epoch(t0)) / 3600.0, 0) AS hours FROM pairs WHERE t1 IS NOT NULL GROUP BY 1;
 CREATE TEMP TABLE kinds AS SELECT DISTINCT key, kind FROM c;
@@ -108,12 +119,14 @@ SELECT g.house, g.item_id, g.key, coalesce(any_value(kd.kind), '') AS kind,
        coalesce(any_value(s.buys), 0) AS buys, coalesce(any_value(s.sales), 0) AS sales,
        coalesce(any_value(s.sale_median), 0) AS sale_median,
        coalesce(any_value(s.sale_prices), []) AS sale_prices,
+       coalesce(any_value(rc.recent_prices), []) AS recent_prices,
        round(coalesce(any_value(v.hours), 0), 2) AS hours,
        strftime(any_value(l.t), '%Y-%m-%dT%H:%M:%SZ') AS snapshot
 FROM grid g
 JOIN lastsnap l USING (house)
 LEFT JOIN latest x USING (house, key)
 LEFT JOIN sold s USING (house, key)
+LEFT JOIN recent rc USING (house, key)
 LEFT JOIN covered v USING (house)
 LEFT JOIN kinds kd USING (key)
 LEFT JOIN it i ON i.item_id = g.item_id

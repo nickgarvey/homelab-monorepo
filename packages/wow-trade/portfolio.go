@@ -291,8 +291,11 @@ type MarketRow struct {
 	Sales      int64   `json:"sales"`       // sales (fills or auctions) over the lookback
 	SaleMedian int64   `json:"sale_median"` // median unit price of those sales
 	SalePrices []int64 `json:"sale_prices"` // auctions: each sale's unit price, cheapest first
-	Hours      float64 `json:"hours"`       // hours of snapshots behind the sales
-	Snapshot   string  `json:"snapshot"`
+	// RecentPrices are the auction sales of the last 48h before the latest
+	// snapshot, and at least the latest 3, cheapest first: what sells now.
+	RecentPrices []int64 `json:"recent_prices"`
+	Hours        float64 `json:"hours"` // hours of snapshots behind the sales
+	Snapshot     string  `json:"snapshot"`
 }
 
 // unitsAtOrBelow counts the latest listings priced at or below a price.

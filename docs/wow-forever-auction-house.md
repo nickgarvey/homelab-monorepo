@@ -650,6 +650,12 @@ fewer than 3 sales. Only sales at or above the price count: a buyer who
 paid 75s would not have paid our 3g. Counting every sale put p at the 60%
 cap for nearly every recipe on 116 (Formula: Enchant Gloves - Mining
 listed at 3.15g with 25 sales at 75s-2.99g in a week: 60%, now 0%).
+An auction not listed by us now is priced at the cheapest copy, or at the
+median of its recent sales (the last 48h, at least the latest 3) when that
+is lower; a week's median lags a market that moves. Our own listing is
+priced as listed. Plans: Thorium Bracers on 2026-12-04, held after a 7g 99s
+listing on 116 expired: 116 was priced at its 7g 99s ask, not its 4g-5g
+sales, and the flags said move to 110 at the week's 99s median.
 The recipes screen takes its p the same way, from the sales at or above
 its list price.
 
@@ -724,8 +730,8 @@ the game reads it at login or `/reload`.
   judged: a high first try is reasonable when the asks are high or nothing
   is listed. After each expiry period (failures collected within 30 minutes
   count once) the price steps along a straight line from that first price
-  to what sells there (the 80th percentile of the key's 7-day sales, at least
-  3 of them), reaching it after 3 expiries; with no sales to go by, 20% off
+  to what sells there (the 80th percentile of the key's recent sales: those
+  of the last 48h, at least the latest 3; the week needs at least 3), reaching it after 3 expiries; with no sales to go by, 20% off
   per expiry. Recipe: Superior Spellblasting Potion, listed on 116 at 8g99s
   on 2026-12-04 against six sales of 1g44s-4g20s: 7g33s after the first
   expiry, then 5g66s, then 4g01s.

@@ -181,10 +181,14 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 			o.Note = fmt.Sprintf("not enough evidence on %d (%d sales of this key)", house, m.Sales)
 			return o
 		}
-		// Copies above the key's median sale have not been selling: price
-		// at the median when it is lower.
-		if !here && m.SaleMedian > 0 && (price == 0 || m.SaleMedian < price) {
-			price = m.SaleMedian
+		// Copies above the key's median recent sale have not been selling:
+		// price at that median when it is lower. Recent, because a week's
+		// median lags a market that moves (recentSales).
+		// Our own listing is the price at its house; an item not listed
+		// now is priced like any other house.
+		listedHere := here && it.Listed > 0 && it.ListPrice > 0
+		if med := recentMedian(m); !listedHere && med > 0 && (price == 0 || med < price) {
+			price = med
 		}
 	}
 	if price <= 0 {

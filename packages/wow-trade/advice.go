@@ -147,14 +147,47 @@ func planEntries(recs []planRecord, now time.Time) map[string]planEntry {
 }
 
 // saleTarget is what sells of an auction key on a house: the TargetQuantile
-// of its sales, 0 with fewer than AuctionMinSales.
+// of its recent sales, 0 with fewer than AuctionMinSales sales in the week.
 func saleTarget(m MarketRow) int64 {
-	if m.Kind != "auction" || len(m.SalePrices) < AuctionMinSales {
+	ps := recentSales(m)
+	if m.Kind != "auction" || len(m.SalePrices) < AuctionMinSales || len(ps) == 0 {
 		return 0
 	}
-	ps := append([]int64(nil), m.SalePrices...)
+	return quantile(ps, TargetQuantile)
+}
+
+// recentSales is what an auction key sells for now: the sales of the last
+// 48h (at least the latest 3; RecentPrices), else the week's.
+func recentSales(m MarketRow) []int64 {
+	if len(m.RecentPrices) > 0 {
+		return m.RecentPrices
+	}
+	return m.SalePrices
+}
+
+// recentMedian is the median of the recent sales (the middle two averaged,
+// as DuckDB's median), else the week's SaleMedian.
+func recentMedian(m MarketRow) int64 {
+	ps := append([]int64(nil), m.RecentPrices...)
+	if len(ps) == 0 {
+		return m.SaleMedian
+	}
 	sort.Slice(ps, func(i, j int) bool { return ps[i] < ps[j] })
-	return ps[int(math.Round(TargetQuantile*float64(len(ps)-1)))]
+	n := len(ps)
+	if n%2 == 1 {
+		return ps[n/2]
+	}
+	return (ps[n/2-1] + ps[n/2]) / 2
+}
+
+// quantile is the q-th of the prices (nearest rank); 0 with none.
+func quantile(prices []int64, q float64) int64 {
+	if len(prices) == 0 {
+		return 0
+	}
+	ps := append([]int64(nil), prices...)
+	sort.Slice(ps, func(i, j int) bool { return ps[i] < ps[j] })
+	return ps[int(math.Round(q*float64(len(ps)-1)))]
 }
 
 // stepDown is the price after n expiries of a run that started at start:
