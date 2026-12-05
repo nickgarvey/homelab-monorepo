@@ -128,10 +128,11 @@ func runRecipes(now time.Time, intervalH int) (*MethodReport, error) {
 		}
 	}
 
-	held, hnote, err := heldListings()
+	holdings, hnote, err := readHoldings()
 	if err != nil {
 		return nil, err
 	}
+	held := heldStock(holdings)
 	if hnote != "" {
 		r.Notes = append(r.Notes, hnote+"; listed units come from Journalator only")
 	}
@@ -165,6 +166,11 @@ func runRecipes(now time.Time, intervalH int) (*MethodReport, error) {
 		r.Details[pick.Key] = detail
 	}
 	sort.SliceStable(r.Picks, func(i, j int) bool { return r.Picks[i].ExpectedUnit > r.Picks[j].ExpectedUnit })
+	heldWrits := writsHeld(holdings)
+	var capped []Dropped
+	r.Picks, capped = capWrits(r.Picks, r.Details, heldWrits)
+	r.Dropped = append(r.Dropped, capped...)
+	r.Notes = append(r.Notes, fmt.Sprintf("writs: at most %d held or listed at once; %d held now, %d picked", RecipeMaxWrits, heldWrits, countWrits(r.Picks, r.Details)))
 	sort.SliceStable(r.Dropped, func(i, j int) bool { return r.Dropped[i].WindowBuys > r.Dropped[j].WindowBuys })
 	r.Notes = append(r.Notes, fmt.Sprintf("sales: at most one per item per hour, over %s of 116 data", dur(time.Duration(windowH*float64(time.Hour)))))
 	return r, nil
@@ -178,6 +184,80 @@ func heldListings() (map[[2]int]int, string, error) {
 		return nil, "", err
 	}
 	return heldStock(holdings), hnote, nil
+}
+
+// writsHeld counts the Craftsman's Writs the bank alt holds or has listed:
+// each is one more to relist by hand.
+func writsHeld(holdings []Holding) int {
+	n := 0
+	for _, h := range holdings {
+		if h.Name == nil || h.Count == nil || !strings.HasPrefix(*h.Name, "Craftsman's Writ") {
+			continue
+		}
+		switch h.Location {
+		case "auction":
+			if h.Status == nil || *h.Status == "active" {
+				n += *h.Count
+			}
+		case "bags", "bank", "mail":
+			if sameCharacter(h.Character, BankAlt) {
+				n += *h.Count
+			}
+		}
+	}
+	return n
+}
+
+func isWrit(p *Pick, details map[string]any) bool {
+	d, ok := details[p.Key].(*RecipeDetail)
+	return ok && d.Kind == "writ"
+}
+
+func countWrits(picks []*Pick, details map[string]any) int {
+	n := 0
+	for _, p := range picks {
+		if isWrit(p, details) {
+			n += p.Qty
+		}
+	}
+	return n
+}
+
+// capWrits keeps the writ picks with the best expected profit per gold (the
+// order plan spends in) until held + picked reaches RecipeMaxWrits, and drops
+// the rest. Other picks pass unchanged, in their order.
+func capWrits(picks []*Pick, details map[string]any, held int) ([]*Pick, []Dropped) {
+	var writs []*Pick
+	for _, p := range picks {
+		if isWrit(p, details) {
+			writs = append(writs, p)
+		}
+	}
+	perGold := func(p *Pick) float64 {
+		return float64(p.ExpectedUnit) / float64(max(p.Cost/int64(max(p.Qty, 1)), 1))
+	}
+	sort.SliceStable(writs, func(i, j int) bool { return perGold(writs[i]) > perGold(writs[j]) })
+	room := max(RecipeMaxWrits-held, 0)
+	over := map[*Pick]bool{}
+	var dropped []Dropped
+	for _, p := range writs {
+		if p.Qty <= room {
+			room -= p.Qty
+			continue
+		}
+		over[p] = true
+		d := details[p.Key].(*RecipeDetail)
+		delete(details, p.Key)
+		dropped = append(dropped, Dropped{ItemID: p.ItemID, Name: p.Name, WindowBuys: int64(d.Sales),
+			Reason: fmt.Sprintf("writ cap: at most %d writs held or listed, %d held now", RecipeMaxWrits, held)})
+	}
+	out := []*Pick{}
+	for _, p := range picks {
+		if !over[p] {
+			out = append(out, p)
+		}
+	}
+	return out, dropped
 }
 
 // evalRecipe applies the rule to one row: one unit, bought at the source's

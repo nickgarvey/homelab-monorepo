@@ -211,3 +211,50 @@ func TestRecipeWritMinSales(t *testing.T) {
 		t.Error("recipeMinSales")
 	}
 }
+
+func TestCapWrits(t *testing.T) {
+	str := func(s string) *string { return &s }
+	num := func(n int) *int { return &n }
+	mk := func(key, kind string, exp, cost int64) (*Pick, *RecipeDetail) {
+		return &Pick{Key: key, Name: key, Qty: 1, Cost: cost, ExpectedUnit: exp}, &RecipeDetail{Kind: kind, Sales: 5}
+	}
+	details := map[string]any{}
+	var picks []*Pick
+	add := func(key, kind string, exp, cost int64) {
+		p, d := mk(key, kind, exp, cost)
+		picks = append(picks, p)
+		details[key] = d
+	}
+	add("recipe", "recipe", 100, 100)
+	for i, perGold := range []int64{10, 50, 30, 40, 20, 60} {
+		add("writ"+strconv.Itoa(i), "writ", perGold, 100)
+	}
+	// 3 held (2 listed, 1 in bags) leave room for the 3 best per gold.
+	holdings := []Holding{
+		{Character: BankAlt, Location: "auction", Name: str("Craftsman's Writ: A"), Count: num(2)},
+		{Character: BankAlt, Location: "bags", Name: str("Craftsman's Writ: B"), Count: num(1)},
+		{Character: "Fug Gur", Location: "bags", Name: str("Craftsman's Writ: C"), Count: num(4)},
+		{Character: BankAlt, Location: "bags", Name: str("Plans: Thorium Bracers"), Count: num(1)},
+	}
+	held := writsHeld(holdings)
+	if held != 3 {
+		t.Fatalf("writsHeld = %d, want 3", held)
+	}
+	out, dropped := capWrits(picks, details, held)
+	var got []string
+	for _, p := range out {
+		got = append(got, p.Key)
+	}
+	if want := "recipe writ1 writ3 writ5"; strings.Join(got, " ") != want {
+		t.Errorf("kept %v, want %s", got, want)
+	}
+	if len(dropped) != 3 || !strings.Contains(dropped[0].Reason, "writ cap") {
+		t.Errorf("dropped %+v", dropped)
+	}
+	if _, ok := details["writ0"]; ok {
+		t.Error("detail of a dropped writ kept")
+	}
+	if out, _ := capWrits(picks, map[string]any{"writ0": &RecipeDetail{Kind: "writ"}}, 9); len(out) != len(picks)-1 {
+		t.Errorf("over the cap already: kept %d of %d", len(out), len(picks))
+	}
+}

@@ -616,6 +616,12 @@ hours on 2+ days in place of 8 (`RecipeMinSalesWrit`). A writ starts a
 level-60 quest and has no drop or vendor source in forever-db; its vendor
 sell price is 1c, so relisting on 116 costs nothing.
 
+Writs cost gold little and labour a lot: they sell slowly and each one is
+relisted by hand. So at most 6 are held or listed at once (the user's rule,
+2026-12-05; `RecipeMaxWrits`): the screen counts the writs the bank alt
+holds or has listed and keeps the best writ picks by expected profit per
+gold up to the cap, dropping the rest as "writ cap".
+
 Measured on 2026-12-04 (replay every 8h from 11-30 20:00 to 12-04 04:00
 UTC, sales known only up to the decision, a sale counted as above): about
 40 writs sold 5-21 times each on 116 at 2-4× 110's floor (Azure Silk Hood

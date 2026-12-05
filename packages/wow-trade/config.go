@@ -133,6 +133,7 @@ const (
 	RecipeWindow       = 60 * time.Hour      // sales counted over this
 	RecipeMinSales     = 8                   // hours with a cheapest-copy sale on the destination
 	RecipeMinSalesWrit = 5                   // ...for Craftsman's Writs (doc: "Craftsman's Writs")
+	RecipeMaxWrits     = 6                   // writs held or listed at once, a plan's buys included: each needs relisting by hand (the user's rule)
 	RecipeMinDays      = 2                   // ...on at least this many days
 	RecipeMaxBuy       = 100000              // 10g: the most to pay on the source
 	RecipeMaxDeposit   = 1.0 / 3             // deposit at the interval ÷ net
