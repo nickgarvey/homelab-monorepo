@@ -15,8 +15,12 @@
 --   relist        a new auction of the same item+bonus at +-15% appears in the
 --                 snapshot it was last seen in or the next one (cancel/expire and repost)
 --   relist_any    the same with any bonus of the item (bots repost suffix items this way)
---   sale_strict   van_long, no relist of either kind, and (where the vendor sell
---                 price is known) unit price above 1.25x that price
+--   pulled        van_long, and another copy of the same item+bonus at the identical
+--                 unit price vanished with LONG or VERY_LONG left in the same
+--                 snapshot: one seller pulling a batch, not buyers (four copies of
+--                 Mighty Armsplints of the Prophet at 55g 28s 46c on 110, 2026-12-06)
+--   sale_strict   van_long, not pulled, no relist of either kind, and (where the
+--                 vendor sell price is known) unit price above 1.25x that price
 --   sale_8h       sale_strict within 8h of first sighting (a stand-in for "sold
 --                 during one 8h listing")
 
@@ -89,19 +93,26 @@ CREATE OR REPLACE TEMP TABLE rel AS
            AND n.unit_price BETWEEN v.unit_price * 0.85 AND v.unit_price * 1.15
   GROUP BY 1, 2;
 
+CREATE OR REPLACE TEMP TABLE pulled AS
+  SELECT house, auction_id FROM ev
+  WHERE vanished AND last_long
+  QUALIFY count(*) OVER (PARTITION BY house, item_id, bonus, unit_price, last_seen) >= 2;
+
 CREATE OR REPLACE TABLE auctions AS
   SELECT e.house, e.auction_id, e.item_id, e.bonus, e.first_seen, e.last_seen,
          e.first_time_left, e.last_time_left, e.unit_price, e.sightings, e.is_new, e.vanished,
          e.vanished AND e.last_long AS van_long,
          coalesce(r.relist, false) AS relist, coalesce(r.relist_any, false) AS relist_any,
          v.vendor_price,
-         e.vanished AND e.last_long AND r.auction_id IS NULL
+         p.auction_id IS NOT NULL AS pulled,
+         e.vanished AND e.last_long AND r.auction_id IS NULL AND p.auction_id IS NULL
            AND (v.vendor_price IS NULL OR e.unit_price > 1.25 * v.vendor_price) AS sale_strict,
-         e.vanished AND e.last_long AND r.auction_id IS NULL
+         e.vanished AND e.last_long AND r.auction_id IS NULL AND p.auction_id IS NULL
            AND (v.vendor_price IS NULL OR e.unit_price > 1.25 * v.vendor_price)
            AND e.last_seen - e.first_seen < INTERVAL 8 HOUR AS sale_8h
   FROM ev e
   LEFT JOIN rel r USING (house, auction_id)
+  LEFT JOIN pulled p USING (house, auction_id)
   LEFT JOIN vendor v USING (item_id);
 
 -- Cheapest single-unit buyout per item+bonus per snapshot: what CheapUpgrades
