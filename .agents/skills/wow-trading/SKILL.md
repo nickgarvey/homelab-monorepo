@@ -123,7 +123,13 @@ The commands apply the rules; you look for what the rules can't see.
   before calling a sweep demand.
 - **Market p is optimistic.** It is capped at 95% for commodities and 60%
   for auctions, where it rests on a handful of sales of the exact key. Prefer
-  own history; say when p is market-only. Every command takes the same own
+  own history; say when p is market-only. Gear picks in `plan` are the
+  exception: their p is `xgb`, the XGBoost sell model's calibrated chance at
+  the list price (doc: "How gear picks are made"), with no cap. Held-out
+  listings it put at 60%+ sold about that often, but a pick is a copy we
+  would list, not one it has seen, so check its high p against the sales in
+  the evidence. The flags outlook for held gear still uses the capped market
+  p. Every command takes the same own
   sell-through (doc: "Own sell-through"): sold ÷ (sold + expired),
   counted once there are 2+ listings and 3+ units sold or expired at that
   house in 7 days. Cancels to reprice are left out (they cost about 1c and
