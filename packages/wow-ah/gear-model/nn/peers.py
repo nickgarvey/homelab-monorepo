@@ -128,6 +128,20 @@ def add_peer(df):
     return df
 
 
+def add_attrs(con, d):
+    """The peer attributes the deep models embed (kind: armor class or weapon type; band: the 5-level
+    band) from pattr, merged onto rows with item_id and bonus."""
+    a = con.sql("SELECT item_id, bonus, kind, band FROM pattr").df()
+    d = d.copy()
+    for k in ('item_id', 'bonus'):
+        a[k] = a[k].astype('int64')
+        d[k] = d[k].astype('int64')
+    d = d.drop(columns=[c for c in ('kind', 'band') if c in d]).merge(a, on=['item_id', 'bonus'], how='left')
+    d['kind'] = d.kind.fillna('?')
+    d['band'] = d.band.fillna('?')
+    return d
+
+
 def fair_ticks(con, times):
     """fair_asof at each time, stacked with a column tick (for merge_asof onto listings)."""
     out = []

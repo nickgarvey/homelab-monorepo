@@ -148,6 +148,17 @@ func TestEvalGear(t *testing.T) {
 		!strings.Contains(strings.Join(p.Flags, ","), "peer price 6g 50s (the item's suffixes)") {
 		t.Errorf("within the peer price: %+v %+v", p, drop)
 	}
+	// The network price limits it the same way.
+	peer.NetFair = 50000
+	if p, _, drop := evalGear(peer, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0); p != nil ||
+		!strings.Contains(drop.Reason, "over 1.25× the network price 5g") {
+		t.Errorf("over the network price: %v %+v", p, drop)
+	}
+	peer.NetFair = 70000
+	if p, _, drop := evalGear(peer, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0); p == nil ||
+		!strings.Contains(strings.Join(p.Flags, ","), "network price 7g") {
+		t.Errorf("within the network price: %+v %+v", p, drop)
+	}
 	// No scan at all: kept, flagged unchecked.
 	if p, _, _ := evalGear(lynx, to116, real(46950, 79447, 95598), nil, nil, OwnSellThrough{}, 0); p == nil || p.Cost != 49800 ||
 		!strings.Contains(strings.Join(p.Flags, ","), "unchecked") {

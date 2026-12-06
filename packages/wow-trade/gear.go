@@ -49,9 +49,10 @@ type GearCand struct {
 	NNowDest                           int
 	XgbP                               float64 // the XGBoost sell model's p per 8h listing at List
 	XgbPMed, XgbMedPrice               float64 // its p at the median sale (XgbMedPrice, >= List)
-	HasXgb                             bool    // the model ran with --sell-model xgb
+	HasXgb                             bool    // the model ran with a sell model (--sell-model xgb or dnn); Xgb* hold its p
 	PeerFair                           float64 // the sell house's peer price (0 when no group of similar gear prices it)
 	PeerLevel, PeerNKey, PeerDropped   int     // 0 the item's other suffixes, 1-3 wider groups, -1 own sales alone; own sales counted and dropped as one-off
+	NetFair                            float64 // the sell house's network price (gear-model/nn/pricenet.py; 0 when the model wrote none)
 }
 
 // xgbPAt is the XGBoost p at a list price: the model's p at its list price
@@ -68,15 +69,16 @@ func xgbPAt(c GearCand, price float64) float64 {
 	return c.XgbP + t*(c.XgbPMed-c.XgbP)
 }
 
-// gearSellModel is where the gear screen's p per listing comes from: "xgb"
-// (the XGBoost sell model recalibrated on past candidates, gear-model
-// --sell-model xgb; the default) or "market" (the key's own 8h sales ÷ new
-// listings, capped). WOW_TRADE_GEAR_SELL overrides it.
+// gearSellModel is where the gear screen's p per listing comes from: "dnn"
+// (the deep sell model recalibrated on past candidates, gear-model
+// --sell-model dnn; the default), "xgb" (the XGBoost one) or "market" (the
+// key's own 8h sales ÷ new listings, capped). WOW_TRADE_GEAR_SELL overrides it.
 func gearSellModel() string {
-	if envOr("WOW_TRADE_GEAR_SELL", "xgb") == "market" {
-		return "market"
+	switch m := envOr("WOW_TRADE_GEAR_SELL", "dnn"); m {
+	case "market", "xgb":
+		return m
 	}
-	return "xgb"
+	return "dnn"
 }
 
 // GearSale is one row of sql/gear_sales.sql.
@@ -446,6 +448,12 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 			flags = append(flags, fmt.Sprintf("%d one-off sales far above similar gear left out", c.PeerDropped))
 		}
 	}
+	if c.NetFair > 0 {
+		if float64(list) > GearMaxOverNet*c.NetFair {
+			return drop(fmt.Sprintf("list %s is over %g× the network price %s", money(list), GearMaxOverNet, money(int64(c.NetFair))))
+		}
+		flags = append(flags, fmt.Sprintf("network price %s", money(int64(c.NetFair))))
+	}
 	net := netAt(list)
 	if net < MinNetSale {
 		return drop(fmt.Sprintf("net %s under %s (buy %s, list %s)", money(net), money(MinNetSale), money(buy), money(list)))
@@ -468,9 +476,9 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 	// its sales that look real, capped; then scaled to the interval. The user's own sell-through overrides either when it counts.
 	pMkt, src := c.Emp8h, "market"
 	if c.HasXgb {
-		pMkt, src = xgbPAt(c, float64(list)), "xgb"
+		pMkt, src = xgbPAt(c, float64(list)), gearSellModel()
 		if float64(list) > c.XgbMedPrice*1.01 {
-			flags = append(flags, fmt.Sprintf("xgb p is at %s at most, listed higher", money(int64(c.XgbMedPrice))))
+			flags = append(flags, fmt.Sprintf("%s p is at %s at most, listed higher", src, money(int64(c.XgbMedPrice))))
 		}
 	} else {
 		if len(sales) > 0 {
@@ -727,7 +735,7 @@ func runGearModel(g, out string, since, split time.Time) error {
 	if err := os.RemoveAll(out); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "running the gear model (about 30 seconds) into %s\n", out)
+	fmt.Fprintf(os.Stderr, "running the gear model (about 2 minutes) into %s\n", out)
 	cmd := exec.Command("gear-model", "--gear-dir", g, "--out", out,
 		"--wowah-root", wowahRoot(), "--wowgd-root", wowgdRoot(),
 		"--since", since.Format("2006-01-02 15:04:05+00"), "--split", split.Format("2006-01-02 15:04:05+00"),
@@ -798,6 +806,9 @@ func parseCandidates(r io.Reader) ([]GearCand, error) {
 			last := &out[len(out)-1]
 			last.PeerFair, last.PeerLevel, last.PeerNKey, last.PeerDropped = fl("peer_fair"), in("peer_level"), in("peer_n_key"), in("peer_dropped")
 		}
+		if s("net_fair") != "" {
+			out[len(out)-1].NetFair = fl("net_fair")
+		}
 		if _, ok := col["xgb_p_sell_8h"]; ok {
 			out[len(out)-1].XgbP, out[len(out)-1].HasXgb = fl("xgb_p_sell_8h"), true
 			out[len(out)-1].XgbPMed, out[len(out)-1].XgbMedPrice = fl("xgb_p_sell_8h_med"), fl("xgb_med_price")
@@ -847,9 +858,12 @@ func writeGearScreen(w io.Writer, r *MethodReport) {
 	if r.Method == "highend" {
 		title, what = "High-end gear screen", "epics, and rares from level 45"
 	}
-	src := "the XGBoost sell model at the list price"
-	if gearSellModel() == "market" {
+	src := "the deep sell model at the list price"
+	switch gearSellModel() {
+	case "market":
 		src = "the item's own sales on the destination"
+	case "xgb":
+		src = "the XGBoost sell model at the list price"
 	}
 	fmt.Fprintf(w, "## %s\n\nOne unit per item (%s); p per listing from %s, expected profit over the %dh horizon. %d model candidates, %d picks.\n\n",
 		title, what, src, max(HorizonH, r.IntervalH), r.Candidates, len(r.Picks))

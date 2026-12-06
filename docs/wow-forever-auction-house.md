@@ -522,20 +522,27 @@ unknown quality requiring level 45+, or item level 50+ when they require no
 level, as engineering items; disabled since 2026-12-05) and **gear** (the
 rest). The rules, and why:
 
-- **The sell chance comes from the XGBoost sell model, recalibrated on
-  candidates.** p per listing is its chance of a strict sale within 8h at
-  the list price (`packages/wow-ah/gear-model/nn/xgbsell.py`; the
-  gear-model README, "XGBoost sell model"), scaled to the interval; the
-  user's own sell-through replaces it when it counts. The model learns from
-  every gear listing on both houses (price, levels, quality, slot,
-  competition, the demand features, and the key's, item's and other
-  house's 8h sales and listings as of the listing). Its p is then
-  recalibrated on the screen's own candidates of the last 24h, replayed
-  every 4h and settled on whether their first 8h listing would have sold,
-  by route and list price ÷ median sale. A candidate needs that p at or
-  above its break-even. `WOW_TRADE_GEAR_SELL=market` goes back to the
-  key's own 8h sales ÷ new listings, times the share of sales that look
-  real, capped at 60%. The gear screen marks p's source `xgb` or `market`.
+- **The sell chance comes from the deep sell model, recalibrated on
+  candidates.** p per listing is its chance of a sale within 8h at the list
+  price (`packages/wow-ah/gear-model/nn/dnnsell.py`; the gear-model README,
+  "Sale labels" and "Peer price"), scaled to the interval; the user's own
+  sell-through replaces it when it counts. The model is a network trained on
+  every gear listing on both houses, labelled with the chance each was sold
+  within 8h, on price, levels, quality, slot, competition, the demand
+  features, the key's, item's and other house's expected 8h sales and
+  listings, and the peer price, with learned embeddings of the item, its
+  suffix, slot, type, quality and level band (the item's own id hidden 80%
+  of the time in training, so it judges an item as gear of its kind). It
+  was chosen on 2026-12-06: AUC 0.884 on 110 and 0.843 on 116 on held-out
+  listings against XGBoost's 0.876 and 0.827, and the best or tied sell
+  model in the 8h replay. Its p is then recalibrated on the screen's own
+  candidates of the last 24h, replayed every 4h and settled on whether their
+  first 8h listing would have sold, by route and list price ÷ median sale. A
+  candidate needs that p at or above its break-even.
+  `WOW_TRADE_GEAR_SELL=xgb` uses the XGBoost sell model instead (`nn/xgbsell.py`),
+  `market` the key's own 8h sales ÷ new listings, times the share of sales
+  that look real, capped at 60%. The gear screen marks p's source `dnn`,
+  `xgb` or `market`.
 - **Why the recalibration** (measured 2026-12-06: the screen replayed every
   8h from 12-02 to 12-06 on collector data, XGBoost retrained daily, each
   candidate settled on the sales that followed, 11 rounds and 18.6k
@@ -563,7 +570,7 @@ rest). The rules, and why:
   (69g realised); calibrated XGBoost picks expected 14% and sold 10%
   (293g), better than the own record in 95% of resamples by item. An MLP
   with item embeddings on a GPU tied XGBoost and was not adopted.
-- **The list price is judged against similar gear.** Each candidate has a
+- **The list price is judged against similar gear, twice.** Each candidate has a
   peer price: what the item's other suffixes, or failing enough of them
   gear of the same slot, type, quality, level band (and suffix), sold for,
   with the key's own sales weighed in by their number and one-off sales
@@ -572,8 +579,14 @@ rest). The rules, and why:
   (unsold copies at vendor, sales as chances: gear-model README, "Sale
   labels") the screen lost 15% per gold-day at 24h with no limit; at 1.25×
   it made +15% at 24h and +29% at 48h, the tightest limit tried and the
-  best at both. The evidence column shows the peer price and which group
-  set it.
+  best at both. It also has a network price (`nn/pricenet.py`): what a
+  network trained on likely sales prices it at from its stats (suffix
+  included), levels and the specs that want it, with the key's own sales
+  weighed in by their number; on held-out sales it was the closest
+  estimate, most of all for items with few or no sales (gear-model README,
+  "Price network"). A pick listed above 1.25× it is dropped too; with both
+  limits the deep model made +88g at 24h and +135g at 48h in the replay.
+  The evidence column shows both prices and which group set the peer price.
 - **Expected profit over the selling horizon**, as carries: the chance to
   sell within the horizon's listings (3 at 8h) × net, less the deposits of
   the listings expected to expire; at least 10% of buy plus deposit.

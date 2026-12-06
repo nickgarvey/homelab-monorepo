@@ -172,14 +172,7 @@ def load_listings(con, listings, suffix_names):
 
 
 def add_attrs(con, d):
-    a = con.sql("SELECT item_id, bonus, kind, band FROM pattr").df()
-    for k in ('item_id', 'bonus'):
-        a[k] = a[k].astype('int64')
-        d[k] = d[k].astype('int64')
-    d = d.drop(columns=[c for c in ('kind', 'band') if c in d]).merge(a, on=['item_id', 'bonus'], how='left')
-    d['kind'] = d.kind.fillna('?')
-    d['band'] = d.band.fillna('?')
-    return d
+    return peers.add_attrs(con, d)
 
 
 def train_dnn(L, t, seeds=3):

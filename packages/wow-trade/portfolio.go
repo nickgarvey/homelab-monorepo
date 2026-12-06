@@ -99,7 +99,7 @@ func tierPicks(picks []*Pick, tier string) []*Pick {
 }
 
 // GearReuseAge: plan reuses the gear model's last output when it is younger
-// than this, instead of running the model again (~30 s).
+// than this, instead of running the model again (~2 minutes).
 const GearReuseAge = time.Hour
 
 func gearScreen(c ScreenCtx) ([]*Pick, []string, error)    { return gearMethodScreen(c, "gear") }

@@ -103,6 +103,16 @@ the data (step 1).
   headline pick (best gain per gold, CheapUpgrades' ranking, price <= 50g) among what is listed on that house
   at that snapshot. A listing only gets its item's `d_top` if it is the cheapest of that item+suffix.
 
+## Deep sell model
+
+`nn/dnnsell.py`, run by `--sell-model dnn` (the default, and wow-trade's):
+the XGBoost sell model's training, Platt calibration and recalibration on
+replayed candidates (below), with the network of `nn/dnn.py` (the mean of
+three trainings, about 40 s together on the RTX 5090) in place of XGBoost,
+on the same features plus the peer price features. Why it was chosen:
+"Peer price". With it and the price network a gear run takes about 2
+minutes.
+
 ## XGBoost sell model
 
 `nn/xgbsell.py`, run by `--sell-model xgb`: one XGBoost model for both

@@ -133,10 +133,12 @@ class SellModel:
         df['first_seen'] = pd.to_datetime(df.first_seen, utc=True)
         df = bo.add_hist(df)
         df['sale_8h'] = df.sale_8h.astype(bool)
+        self.gm, self.a, self.con = gm, a, con
+        df = self.prep_listings(df)
         cut = df.first_seen.max() - pd.Timedelta('24h')
         tr, va = df[df.first_seen < cut], df[df.first_seen >= cut]
-        gm.log(f'xgb sell model: train {len(tr)}, calibrate {len(va)} (from {cut:%Y-%m-%d %H:%M} UTC)')
-        self.f = bo.fit_gbm(tr, va, use_ids=True)
+        gm.log(f'{self.NAME} sell model: train {len(tr)}, calibrate {len(va)} (from {cut:%Y-%m-%d %H:%M} UTC)')
+        self.f = self.fit(tr, va)
         pv = self.f(va)
         self.cal = {h: bo.platt(pv[va.house.values == h], bo.label(va)[va.house.values == h])
                     for h in (110, 116)}
@@ -150,6 +152,8 @@ class SellModel:
         last = last.tz_convert('UTC') if last.tzinfo else last.tz_localize('UTC')
         times = pd.date_range(cut.ceil('4h'), last - pd.Timedelta('9h'), freq='4h')
         rc = candreplay.replay(con, times, last)
+        if len(rc):
+            rc = self.prep_at(rc)
         if len(rc) >= RECAL_MIN and rc.sold8.nunique() == 2:
             p = self._p(rc)
             self.recal = LogisticRegression(C=1.0, max_iter=2000).fit(
@@ -167,6 +171,20 @@ class SellModel:
                    'about twice too high on candidates')
         self.k, self.i, self.o = hist['k'], hist['i'], hist['o']
         self.now = con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0]
+
+    NAME = 'xgb'
+
+    def prep_listings(self, df):
+        """Extra inputs for the training listings (none for XGBoost)."""
+        return df
+
+    def prep_at(self, d):
+        """Extra inputs for rows scored as of their column t (none for XGBoost)."""
+        return d
+
+    def fit(self, tr, va):
+        """The listing model: XGBoost with the item id as a category."""
+        return bo.fit_gbm(tr, va, use_ids=True)
 
     def _p(self, d):
         """The listing model's p: XGBoost, Platt-calibrated per house."""
@@ -201,6 +219,7 @@ class SellModel:
         d['first_seen'] = pd.Timestamp(self.now).tz_convert('UTC') if pd.Timestamp(self.now).tzinfo else pd.Timestamp(self.now, tz='UTC')
         d['is_cheapest'] = True
         d = bo.add_hist(d)
+        d = self.prep_at(d.assign(t=d.first_seen))
         p = self._p(d)
         if self.recal is None:
             return p

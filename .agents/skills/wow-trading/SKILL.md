@@ -62,7 +62,7 @@ interval without asking.
 5. **Plan**: `wow-trade plan --interval <i> --dry-run --md [--cap GOLD]`.
    Spends the deployable gold on the methods' picks, most underweight method
    first; what the methods leave undeployed overflows into the graduated
-   ones. `--no-gear` skips the gear model (about 30 seconds; its output is
+   ones. `--no-gear` skips the gear model (about 2 minutes; its output is
    reused for an hour). Its markdown ends with each screen's evidence and
    drops, and carry's three tier tables sized to the same budget (see
    "Report"). Present them with your checks.
@@ -125,10 +125,12 @@ The commands apply the rules; you look for what the rules can't see.
 - **Market p is optimistic.** It is capped at 95% for commodities and 60%
   for auctions, where it rests on a handful of sales of the exact key. Prefer
   own history; say when p is market-only. Gear picks in `plan` are the
-  exception: their p is `xgb`, the XGBoost sell model recalibrated on the
-  last day's gear candidates (doc: "How gear picks are made"). In the
-  replay, every gear rule lost money when unsold copies were marked at
-  vendor, so treat gear expected profit as optimistic. Every command takes the same own
+  exception: their p is `dnn`, the deep sell model recalibrated on the
+  last day's gear candidates (doc: "How gear picks are made"), and a pick
+  listed over 1.25x its peer price or its network price is dropped. Gear
+  sales are known only as chances (gear-model README, "Sale labels"), and
+  the replay's gains rest on those, so treat gear expected profit as
+  optimistic until the ledger confirms it. Every command takes the same own
   sell-through (doc: "Own sell-through"): sold ÷ (sold + expired),
   counted once there are 2+ listings and 3+ units sold or expired at that
   house in 7 days. Cancels to reprice are left out (they cost about 1c and

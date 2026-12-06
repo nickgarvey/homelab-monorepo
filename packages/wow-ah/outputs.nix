@@ -27,7 +27,8 @@ let
     pathsToLink = [ "/bin" "/etc" ];
   };
 
-  # The gear demand model (gear-model/README.md) with its Python environment,
+  # The gear demand model (gear-model/README.md) with its Python environment
+  # (torch with CUDA for the deep sell model and the price network, nn/),
   # so it runs without nix-shell. Commands:
   #   gear-model --gear-dir G --out OUT ...   the model (gear_model.py)
   #   gear-model-inputs G                     inputs.sql: gear_items, gear_sources,
@@ -37,7 +38,7 @@ let
   #   gear-model-gearquest DATA_LUA STATS ROLLS  tools/gearquest_dump.lua
   gear-model =
     let
-      python = cpkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn pyarrow ] ++ [ xgboostCuda ]);
+      python = cpkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn pyarrow torch ] ++ [ xgboostCuda ]);
       src = pkgs.lib.fileset.toSource {
         root = ./.;
         fileset = pkgs.lib.fileset.unions [ ./gear-model ./duckdb ];

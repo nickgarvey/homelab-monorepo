@@ -229,9 +229,10 @@ def parse_args():
     p.add_argument('--level-window', type=int, default=10, help='levels req..req+N are scored')
     p.add_argument('--max-price', type=int, default=500000, help='CheapUpgrades max price (copper)')
     p.add_argument('--min-gain-pct', type=float, default=2.0)
-    p.add_argument('--sell-model', choices=['market', 'xgb'], default='xgb',
-                   help='xgb: score candidates with the XGBoost sell model (nn/xgbsell.py) as xgb_p_sell_8h and '
-                        'keep those it puts at break-even or better; market: keep those whose own record does')
+    p.add_argument('--sell-model', choices=['market', 'xgb', 'dnn'], default='dnn',
+                   help='dnn: score candidates with the deep sell model (nn/dnnsell.py), xgb: with the XGBoost one '
+                        '(nn/xgbsell.py), either written as xgb_p_sell_8h, and keep those it puts at break-even or '
+                        'better; market: keep those whose own record does')
     p.add_argument('--margin', type=float, default=None, help='if set, the model sell prob must beat break-even by this (absolute); wow-trade judges candidates itself and leaves it unset')
     p.add_argument('--item-data', help='`wow-addons item-data export` directory (items.parquet, variants.parquet); '
                    'default <gear-dir>/itemdata')
@@ -286,8 +287,8 @@ def main():
     log('auctions.sql')
     con.execute(open(os.path.join(HERE, 'auctions.sql')).read())
     hist = None
-    if a.sell_model == 'xgb':
-        sys.path.insert(0, os.path.join(HERE, 'nn'))
+    sys.path.insert(0, os.path.join(HERE, 'nn'))
+    if a.sell_model in ('xgb', 'dnn'):
         import xgbsell
         # the sell model's history queries need only the auctions: run them while items are scored
         hist = xgbsell.start_history(con)
@@ -310,6 +311,9 @@ def main():
     sm = None
     if a.sell_model == 'xgb':
         sm = xgbsell.SellModel(sys.modules[__name__], a, con, variants, hist)
+    elif a.sell_model == 'dnn':
+        import dnnsell
+        sm = dnnsell.DnnSellModel(sys.modules[__name__], a, con, variants, hist)
     candidates(a, con, variants, U, P, models, sm)
     with open(os.path.join(a.out, 'sell_model.txt'), 'w') as f:
         f.write(a.sell_model + '\n')
@@ -1008,7 +1012,7 @@ def candidates(a, con, var, U, P, models, sm=None):
     if c.empty:
         return
     # the destination's own record (8h sales / new listings of this item+bonus over
-    # the window) must clear break-even, or with --sell-model xgb that model's p;
+    # the window) must clear break-even, or with --sell-model xgb or dnn that model's p;
     # with --margin the logistic model's p must clear it by the margin too
     if sm is not None:
         c['xgb_p_sell_8h'] = sm.score(xrows)
@@ -1025,26 +1029,42 @@ def candidates(a, con, var, U, P, models, sm=None):
     c.to_csv(os.path.join(a.out, 'candidates_all.csv'), index=False)
 
 
+NET_K = 3  # the key's own sales' weight against the price network (deploy-research/gear/pricebench.py)
+
+
 def add_peer_price(a, con, c):
-    """The sell house's peer fair price of each candidate as of the latest snapshot (nn/peers.py):
-    peer_fair (copper, empty when no group prices it), peer_level (0 the item's other suffixes,
-    1-3 wider groups of similar gear, -1 the key's own sales alone), peer_n_key and peer_dropped
-    (own sales counted, and dropped as one-off outliers). wow-trade drops a pick listed far above it."""
+    """Two prices of what similar gear sells for on each candidate's sell house, as of the latest
+    snapshot, for wow-trade's list-price limits:
+    - peer_fair (nn/peers.py; empty when no group prices it), with peer_level (0 the item's other
+      suffixes, 1-3 wider groups of similar gear, -1 the key's own sales alone), peer_n_key and
+      peer_dropped (own sales counted, and dropped as one-off outliers);
+    - net_fair (nn/pricenet.py): the key's own median sale shrunk toward the price network's estimate
+      from its stats and the specs that want it, (n x own + NET_K x network) / (n + NET_K), the mean
+      of two trainings."""
     sys.path.insert(0, os.path.join(HERE, 'nn'))
     import peers
+    import pricenet
     peers.prepare(con, os.path.join(a.gear_dir, 'suffix_names.parquet'))
     now = pd.Timestamp(con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0])
     f = peers.fair_asof(con, now)[['house', 'item_id', 'bonus', 'fair', 'peer_level', 'n_key', 'n_dropped']]
     f = f.rename(columns={'fair': 'peer_fair', 'n_key': 'peer_n_key', 'n_dropped': 'peer_dropped'})
     c = c.copy()
     c['house'] = c.route.str.split('->').str[1].astype(int)
-    for k in ('item_id', 'bonus'):
+    for k in ('item_id', 'bonus', 'house'):
         c[k] = c[k].astype('int64')
-        f[k] = f[k].astype('int64')
-    f['house'] = f.house.astype('int64')
-    c = c.merge(f, on=['house', 'item_id', 'bonus'], how='left').drop(columns='house')
-    log(f'peer price: {c.peer_fair.notna().sum()} of {len(c)} candidates priced by similar gear')
-    return c
+        if k in f:
+            f[k] = f[k].astype('int64')
+    c = c.merge(f, on=['house', 'item_id', 'bonus'], how='left')
+    T = pricenet.item_table(con)
+    S = pricenet.sales(con)
+    fs = [pricenet.fit(S, T, seed=s, epochs=150, patience=10) for s in (1, 2)]
+    net = np.mean([fn(c) for fn in fs], axis=0)
+    own = S.groupby(['house', 'item_id', 'bonus']).lp.agg(['median', 'size']).reset_index()
+    o = c[['house', 'item_id', 'bonus']].merge(own, on=['house', 'item_id', 'bonus'], how='left')
+    n = o['size'].fillna(0).values
+    c['net_fair'] = np.exp((n * o['median'].fillna(0).values + NET_K * net) / (n + NET_K))
+    log(f'peer price: {c.peer_fair.notna().sum()} of {len(c)} candidates priced by similar gear; network price for all')
+    return c.drop(columns='house')
 
 
 if __name__ == '__main__':
