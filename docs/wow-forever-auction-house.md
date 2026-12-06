@@ -913,7 +913,14 @@ the game reads it at login or `/reload`.
 - **Action:** stop (a stop flag: vendor, or hold when no merchant buys it), else list on the other
   house (a move flag), else list on the sell house at the list price of the
   newest plan record within 7 days that bought it, else list where it is
-  listed. Commodities list at the floor.
+  listed, else (held, never listed) list on the house that expects more
+  over the selling horizon. An item neither house can judge gets no
+  advice, and Fug Gur's items none at all. Commodities list at the floor.
+  A merchant's price comes from the collector's item records, else from
+  the game client's item data (the gear model's `itemdata/`): Battle.net
+  has no record of most gear, and with a vendor price of 0 the advice
+  never said to vendor Tunnel Pick (49s 63c at a merchant, 49s 50c on
+  110) on 2026-12-05.
 - **Step-down (auctions):** a price run is an item's posts at one house
   since it last sold there. Its first price is the user's and is never
   judged: a high first try is reasonable when the asks are high or nothing
