@@ -47,6 +47,34 @@ type GearCand struct {
 	StrictSales, Sales8h, NewListings  int
 	SaleMin, SaleP25, SaleMed, SaleMax float64
 	NNowDest                           int
+	XgbP                               float64 // the XGBoost sell model's p per 8h listing at List
+	XgbPMed, XgbMedPrice               float64 // its p at the median sale (XgbMedPrice, >= List)
+	HasXgb                             bool    // the model ran with --sell-model xgb
+}
+
+// xgbPAt is the XGBoost p at a list price: the model's p at its list price
+// and at the median sale, interpolated in log price between them and held at
+// the nearer end outside.
+func xgbPAt(c GearCand, price float64) float64 {
+	if c.XgbMedPrice <= c.List*1.0001 || price <= c.List {
+		return c.XgbP
+	}
+	if price >= c.XgbMedPrice {
+		return c.XgbPMed
+	}
+	t := math.Log(price/c.List) / math.Log(c.XgbMedPrice/c.List)
+	return c.XgbP + t*(c.XgbPMed-c.XgbP)
+}
+
+// gearSellModel is where the gear screen's p per listing comes from: "xgb"
+// (the XGBoost sell model, gear-model --sell-model xgb; the default) or
+// "market" (the key's own 8h sales ÷ new listings, capped). WOW_TRADE_GEAR_SELL
+// overrides it.
+func gearSellModel() string {
+	if envOr("WOW_TRADE_GEAR_SELL", "xgb") == "market" {
+		return "market"
+	}
+	return "xgb"
 }
 
 // GearSale is one row of sql/gear_sales.sql.
@@ -422,17 +450,26 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		return drop(fmt.Sprintf("%d deposits of %s over the %dh horizon are over %s of the net %s", n, money(dep), max(HorizonH, p.IntervalH), pct(GearMaxDeposits), money(net)))
 	}
 
-	// The chance to sell in one listing: the key's own record at the
-	// destination (8h sales ÷ new listings over the model's window), scaled
-	// by the share of its sales that look real and to the interval, capped;
-	// the user's own sell-through when it counts.
-	pMkt := c.Emp8h
-	if len(sales) > 0 {
-		pMkt *= float64(d.Genuine) / float64(len(sales))
+	// The chance to sell in one listing: the XGBoost sell model's calibrated
+	// p at the list price (it weighs the key's record, the price and the
+	// competition), or with WOW_TRADE_GEAR_SELL=market the key's own record
+	// at the destination (8h sales ÷ new listings over the model's window)
+	// scaled by the share of its sales that look real, capped; then scaled to
+	// the interval. The user's own sell-through overrides either when it counts.
+	pMkt, src := c.Emp8h, "market"
+	if c.HasXgb {
+		pMkt, src = xgbPAt(c, float64(list)), "xgb"
+		if float64(list) > c.XgbMedPrice*1.01 {
+			flags = append(flags, fmt.Sprintf("xgb p is at %s at most, listed higher", money(int64(c.XgbMedPrice))))
+		}
+	} else {
+		if len(sales) > 0 {
+			pMkt *= float64(d.Genuine) / float64(len(sales))
+		}
+		pMkt = math.Min(pMkt, GearMaxPSell)
 	}
-	pMkt = math.Min(pMkt, GearMaxPSell)
 	pMkt = 1 - math.Pow(1-pMkt, float64(p.IntervalH)/8)
-	probe := &Pick{PSell: round2(pMkt), PSellSource: "market"}
+	probe := &Pick{PSell: round2(pMkt), PSellSource: src}
 	ownEvidence(probe, ost)
 	ps := probe.PSell
 	pSold, fails := horizonOutcome(ps, n)
@@ -488,7 +525,7 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 			Cap: 1, Listed: listed,
 		},
 	}
-	pick.PSell, pick.PSellSource = round2(pMkt), "market"
+	pick.PSell, pick.PSellSource = round2(pMkt), src
 	ownEvidence(pick, ost)
 	if p.Buy == HouseBlackwater {
 		pick.WaitH = p.IntervalH // held until the next loop reaches Stormwind
@@ -683,7 +720,8 @@ func runGearModel(g, out string, since, split time.Time) error {
 	fmt.Fprintf(os.Stderr, "running the gear model (about a minute) into %s\n", out)
 	cmd := exec.Command("gear-model", "--gear-dir", g, "--out", out,
 		"--wowah-root", wowahRoot(), "--wowgd-root", wowgdRoot(),
-		"--since", since.Format("2006-01-02 15:04:05+00"), "--split", split.Format("2006-01-02 15:04:05+00"))
+		"--since", since.Format("2006-01-02 15:04:05+00"), "--split", split.Format("2006-01-02 15:04:05+00"),
+		"--sell-model", gearSellModel())
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("gear model: %v", err)
@@ -746,6 +784,10 @@ func parseCandidates(r io.Reader) ([]GearCand, error) {
 			SaleMin: fl("sale_min"), SaleP25: fl("sale_p25"), SaleMed: fl("sale_med"), SaleMax: fl("sale_max"),
 			NNowDest: in("n_now_dest"),
 		})
+		if _, ok := col["xgb_p_sell_8h"]; ok {
+			out[len(out)-1].XgbP, out[len(out)-1].HasXgb = fl("xgb_p_sell_8h"), true
+			out[len(out)-1].XgbPMed, out[len(out)-1].XgbMedPrice = fl("xgb_p_sell_8h_med"), fl("xgb_med_price")
+		}
 	}
 	return out, nil
 }
@@ -791,8 +833,12 @@ func writeGearScreen(w io.Writer, r *MethodReport) {
 	if r.Method == "highend" {
 		title, what = "High-end gear screen", "epics, and rares from level 45"
 	}
-	fmt.Fprintf(w, "## %s\n\nOne unit per item (%s); p per listing from the item's own sales on the destination, expected profit over the %dh horizon. %d model candidates, %d picks.\n\n",
-		title, what, max(HorizonH, r.IntervalH), r.Candidates, len(r.Picks))
+	src := "the XGBoost sell model at the list price"
+	if gearSellModel() == "market" {
+		src = "the item's own sales on the destination"
+	}
+	fmt.Fprintf(w, "## %s\n\nOne unit per item (%s); p per listing from %s, expected profit over the %dh horizon. %d model candidates, %d picks.\n\n",
+		title, what, src, max(HorizonH, r.IntervalH), r.Candidates, len(r.Picks))
 	inputs := 0
 	for _, in := range r.Inputs {
 		if in.How == "kept" || in.How == "copied" {

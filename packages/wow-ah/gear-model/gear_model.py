@@ -228,6 +228,9 @@ def parse_args():
     p.add_argument('--level-window', type=int, default=10, help='levels req..req+N are scored')
     p.add_argument('--max-price', type=int, default=500000, help='CheapUpgrades max price (copper)')
     p.add_argument('--min-gain-pct', type=float, default=2.0)
+    p.add_argument('--sell-model', choices=['market', 'xgb'], default='xgb',
+                   help='xgb: score candidates with the XGBoost sell model (nn/xgbsell.py) as xgb_p_sell_8h and '
+                        'keep those it puts at break-even or better; market: keep those whose own record does')
     p.add_argument('--margin', type=float, default=None, help='if set, the model sell prob must beat break-even by this (absolute); wow-trade judges candidates itself and leaves it unset')
     p.add_argument('--item-data', help='`wow-addons item-data export` directory (items.parquet, variants.parquet); '
                    'default <gear-dir>/itemdata')
@@ -297,7 +300,15 @@ def main():
 
     d_top(a, con, U, P, specs, variants)
     models = train_models(a, con, variants)
-    candidates(a, con, variants, U, P, models)
+    sm = None
+    if a.sell_model == 'xgb':
+        import sys
+        sys.path.insert(0, os.path.join(HERE, 'nn'))
+        import xgbsell
+        sm = xgbsell.SellModel(sys.modules[__name__], a, con, variants)
+    candidates(a, con, variants, U, P, models, sm)
+    with open(os.path.join(a.out, 'sell_model.txt'), 'w') as f:
+        f.write(a.sell_model + '\n')
     log('done')
 
 
@@ -775,7 +786,7 @@ def train_models(a, con, var):
 
 # ---------------------------------------------------------------------------
 
-def candidates(a, con, var, U, P, models):
+def candidates(a, con, var, U, P, models, sm=None):
     """Gear flips from the latest snapshots: buy on 110, list on 116 (or relist on 110)."""
     log('candidates')
     # deposit estimate where Battle.net has no vendor price: 1.25x a fit on item level, quality and slot
@@ -866,7 +877,7 @@ def candidates(a, con, var, U, P, models):
     s110 = second[second.house == 110].set_index('vid')
     ni = {(r.house, r.item_id): r.n_item for r in nitem.itertuples()}
     vv = var.set_index('vid')
-    rows = []
+    rows, xrows, xrows_med, med_prices = [], [], [], []
     # (route, vid, buy): every variant listed on 110 for 110->116 and 110->110,
     # and every variant listed on 116 for 116->110 (bought at Booty Bay)
     starts = []
@@ -941,6 +952,14 @@ def candidates(a, con, var, U, P, models):
         m, sc, cols = models[house]
         Xc = design(feat, BASE + MODEL_FEATS, BASE_CATS).reindex(columns=cols, fill_value=0)
         p = float(m.predict_proba(sc.transform(Xc))[:, 1][0])
+        if sm is not None:
+            base = dict(feat.iloc[0].to_dict(), house=house, item_id=int(v.item_id), bonus=int(v.bonus))
+            xrows.append(dict(base, unit_price=price))
+            # also at the median sale, where wow-trade may list instead
+            med = max(price, float(h.sale_med)) if not pd.isna(h.sale_med) else price
+            med_prices.append(med)
+            xrows_med.append(dict(base, unit_price=med, log_price=math.log(max(med, 1)),
+                                  ld_top_default=math.log10(d_top_at(house, vid, med) + 1e-5)))
         rows.append({'route': route, 'vid': vid, 'item_id': v.item_id, 'bonus': v.bonus, 'name': v['name'],
                      'suffix': v.suffix_name if isinstance(v.suffix_name, str) else
                                ('—' if v.bonus == 0 else f'bonus {v.bonus}'),
@@ -956,8 +975,15 @@ def candidates(a, con, var, U, P, models):
     if c.empty:
         return
     # the destination's own record (8h sales / new listings of this item+bonus over
-    # the window) must clear break-even; with --margin the model's p must clear it by the margin too
-    c = c[c.emp_8h >= c.break_even].copy()
+    # the window) must clear break-even, or with --sell-model xgb that model's p;
+    # with --margin the logistic model's p must clear it by the margin too
+    if sm is not None:
+        c['xgb_p_sell_8h'] = sm.score(xrows)
+        c['xgb_med_price'] = med_prices
+        c['xgb_p_sell_8h_med'] = sm.score(xrows_med)
+        c = c[c.xgb_p_sell_8h >= c.break_even].copy()
+    else:
+        c = c[c.emp_8h >= c.break_even].copy()
     if a.margin is not None:
         c = c[c.p_sell_8h >= c.break_even + a.margin].copy()
     c['roi_8h'] = c.exp_profit / c.buy

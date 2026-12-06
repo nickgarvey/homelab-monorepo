@@ -74,7 +74,8 @@ the data (step 1).
 
 ## What it writes to `$OUT`
 
-- `candidates_all.csv`: every candidate whose own record on the destination (8h sales ÷ new listings) clears its break-even, with the model's sell chance as a column; with `--margin`, only those whose model chance beats break-even by it too. `wow-trade` reads it and applies its own rules.
+- `candidates_all.csv`: every candidate whose sell chance clears its break-even, with the logistic model's sell chance as a column. With `--sell-model xgb` (the default, and what `wow-trade` runs) the chance is the XGBoost model's (`xgb_p_sell_8h` at the list price, `xgb_p_sell_8h_med` at `xgb_med_price`, the median sale); with `--sell-model market` it is the candidate's own record on the destination (8h sales ÷ new listings). With `--margin`, the logistic model's chance must beat break-even by it too. `wow-trade` reads it and applies its own rules.
+- `sell_model.txt`: which sell model the run used; `wow-trade` reuses an output only from the same one.
 - `work.duckdb`: the intermediate tables (`auctions`, `snap_var`, `U` upgrade rows, `dtop`, `cell_best`).
 
 ## Model in short
@@ -101,6 +102,50 @@ the data (step 1).
 - `d_any` = population share for which the item is an upgrade; `d_top` = share for which it is the
   headline pick (best gain per gold, CheapUpgrades' ranking, price <= 50g) among what is listed on that house
   at that snapshot. A listing only gets its item's `d_top` if it is the cheapest of that item+suffix.
+
+## XGBoost sell model
+
+`nn/xgbsell.py`, run by `--sell-model xgb`: one XGBoost model for both
+houses (CPU, about 15 s) on every new gear listing of the window, label a
+strict sale within 8h, with the logistic model's features, the item id as
+a category, and history as of the listing: the key's and the item's 8h
+sales, new listings and mean log sale price, over everything and the last
+72h, and the item's on the other house, counting only listings first seen
+10h+ before (so their outcome was known). It early-stops on the last 24h
+of labelled listings and is Platt-calibrated per house on them. A
+candidate is scored as the cheapest copy at its list price, with history
+as of each house's latest snapshot, and again at its median sale.
+
+The research tools beside it, run with `nix build .#gear-model-nn` (CUDA
+torch and XGBoost):
+
+- `nn/dataset.py`: the per-listing features as Parquet.
+- `nn/bakeoff.py`: the own record, the logistic model (with and without
+  history), XGBoost and an MLP with item embeddings on a time split
+  (`--val`, `--test`, `--test-end`), with a shuffled-label leak check.
+- `nn/replay.py`: 110→116 carries over the test listings, picked by each
+  model, with a bootstrap over items.
+
+Measured on 2026-12-05 over 2026-11-29 to 12-06, four test days each
+trained only on the days before (116 cheapest copies of keys with 3+
+sales):
+
+| Test day | Own record AUC | Logistic | Logistic + history | XGBoost | MLP |
+|---|---|---|---|---|---|
+| 12-02 | 0.650 | 0.701 | 0.734 | 0.730 | 0.727 |
+| 12-03 | 0.668 | 0.691 | 0.729 | 0.750 | 0.753 |
+| 12-04 | 0.687 | 0.705 | 0.737 | 0.770 | 0.773 |
+| 12-05 | 0.696 | 0.694 | 0.721 | 0.752 | 0.757 |
+
+In the carry replay over those days (2,847 carries that cleared the gear
+filters, one per key per 4h, 7.1% sold within 8h), the own record picked
+1,286 expecting 27% and sold 7.8% (69g realised); calibrated XGBoost picked
+637 expecting 14% and sold 9.7% (293g), the MLP 650 at 11.2% (355g); both
+beat the own record in 95-98% of resamples by item, and neither beat the
+other. Held-out listings XGBoost put at 60%+ sold 66%. The MLP grid
+(learning rate, dropout, weight decay, id dropout, embedding size, width
+and depth) moved AUC by under 0.005, so XGBoost, which needs no GPU, is the
+one in use.
 
 ## Suffixed items on 116
 

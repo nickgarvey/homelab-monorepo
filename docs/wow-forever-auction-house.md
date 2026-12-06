@@ -513,16 +513,31 @@ after an expiry moves a third of the way toward what sells.
 its output while under an hour old) and applies these rules to its
 candidates, for two methods: **highend** (every epic, and rares or items of
 unknown quality requiring level 45+, or item level 50+ when they require no
-level, as engineering items) and **gear** (the rest). The rules, and why:
+level, as engineering items; disabled since 2026-12-05) and **gear** (the
+rest). The rules, and why:
 
-- **The sell chance comes from the item's own sales, not the model.** p per
-  listing is the key's 8h sales ÷ new listings on the destination over the
-  model's window, times the share of its sales that look real, capped at
-  60% (auctions, as in the flags) and scaled to the interval; the user's
-  own sell-through replaces it when it counts. The model's p is shown as
-  evidence only: until 2026-12-04 it had to beat break-even by 10 points,
-  which dropped Lightforge Bracers (31g90s on 110, 12 sales at 55-105g on
-  116, a 5% break-even) and left two picks of 34.
+- **The sell chance comes from the XGBoost sell model.** p per listing is
+  its calibrated chance of a strict sale within 8h at the list price
+  (`packages/wow-ah/gear-model/nn/xgbsell.py`; the gear-model README,
+  "XGBoost sell model"), scaled to the interval; the user's own sell-through
+  replaces it when it counts. It learns from every gear listing on both
+  houses over the window: price, levels, quality, slot, competition, the
+  demand features, and the key's, item's and other house's 8h sales and
+  listings as of the listing. A candidate also needs that p at or above its
+  break-even. `WOW_TRADE_GEAR_SELL=market` goes back to the key's own 8h
+  sales ÷ new listings, times the share of sales that look real, capped at
+  60%. The gear screen marks p's source `xgb` or `market`.
+- **Why XGBoost replaced the key's own record** (2026-12-05, four test days
+  from 12-02 to 12-05, each trained only on the days before): on 116's
+  cheapest copies of keys with 3+ sales, its AUC was 0.73-0.77 against
+  0.65-0.70 for the own record and 0.69-0.71 for the logistic model; the
+  own record was overconfident at the top (its top tenth said 38%, 22%
+  sold; XGBoost's said 37%, 34% sold). Replaying 110→116 carries over those
+  days (the 116 listings that cleared the gear rules, one per key per 4h,
+  7% sold within 8h), picks by the own record expected 27% and sold 8%
+  (69g realised); calibrated XGBoost picks expected 14% and sold 10%
+  (293g), better than the own record in 95% of resamples by item. An MLP
+  with item embeddings on a GPU tied XGBoost and was not adopted.
 - **Expected profit over the selling horizon**, as carries: the chance to
   sell within the horizon's listings (3 at 8h) × net, less the deposits of
   the listings expected to expire; at least 10% of buy plus deposit.
@@ -563,9 +578,9 @@ level, as engineering items) and **gear** (the rest). The rules, and why:
   searches the base name, and the cap hides the item while its cheapest
   copy of the wanted suffix is above the cap. So "not on the shopping list"
   means "not available at the price".
-- **The model's sell chance is optimistic**, which is why it no longer
-  decides. For Lei of Lilies it predicted 56% per 8h, where the item's own
-  history on 116 was 25%.
+- **The logistic model's sell chance is optimistic** (shown as "model p"
+  in the evidence). For Lei of Lilies it predicted 56% per 8h, where the
+  item's own history on 116 was 25%.
 
 ### Experiment log
 
@@ -705,8 +720,8 @@ in `packages/wow-trade/portfolio.go`.
 | Method | Rule | Status |
 |---|---|---|
 | carry | Commodities bought on 110 and sold on 116: the [Arbitrage method](#arbitrage-method) | enabled; graduated by the user on 2026-12-04 |
-| gear | The gear model's candidates (`packages/wow-ah/gear-model/`) that are not high-end, carried 110 → 116, bought at Booty Bay for 110, or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental |
-| highend | The same screen's epics, and rares requiring level 45+: pre-raid and end-game gear, larger stakes: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental since 2026-12-04 |
+| gear | The gear model's candidates (`packages/wow-ah/gear-model/`) that are not high-end, carried 110 → 116, bought at Booty Bay for 110, or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental, weight 2 in the experiment slice |
+| highend | The same screen's epics, and rares requiring level 45+: pre-raid and end-game gear, larger stakes: [How gear picks are made](#how-gear-picks-are-made) | disabled by the user on 2026-12-05; its share went to gear |
 | recipes | Recipes, pets, bags and Craftsman's Writs: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
 
@@ -723,7 +738,10 @@ to this one.
 - **The split** (the user's rule, 2026-12-04): 25% of the bankroll is the
   cash buffer, 30% the experiment slice, and the other 45% the proven
   slice. No method may hold more than 45%.
-- **Experiments:** unproven methods share the 30% slice evenly. While no
+- **Experiments:** unproven methods share the 30% slice by their slice
+  weights (`SliceWeight` in the registry, 1 unless set): gear has 2 since
+  2026-12-05 (the user's rule; highend's share), so gear gets 20% and
+  recipes 10%. While no
   method has graduated, every enabled method is an experiment and they
   split the whole bankroll evenly, each at most 45%.
 - **Graduation:** a method is proven after at least 20 finished listings

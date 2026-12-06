@@ -29,6 +29,9 @@ type Method struct {
 	// GraduatedOn, when set, is the date the user graduated the method by
 	// hand, ahead of the graduation rule. Demotion still applies.
 	GraduatedOn string
+	// SliceWeight is the method's weight in the experiment slice while it is
+	// unproven: the slice is split in proportion to it (0 counts as 1).
+	SliceWeight float64
 }
 
 // ScreenCtx is what a screen gets from `wow-trade plan`.
@@ -61,8 +64,8 @@ func (o *ScreenOut) keep(r *MethodReport) {
 // methods is the registry, in report order. A new method is one line here.
 var methods = []Method{
 	{ID: "carry", Enabled: true, Screen: carryScreen, GraduatedOn: "2026-12-04"},
-	{ID: "gear", Enabled: true, Screen: gearScreen},
-	{ID: "highend", Enabled: true, Screen: highEndScreen},
+	{ID: "gear", Enabled: true, Screen: gearScreen, SliceWeight: 2}, // highend's share too (the user's call, 2026-12-05)
+	{ID: "highend", Enabled: false, Screen: highEndScreen},          // off (the user's call, 2026-12-05)
 	{ID: "recipes", Enabled: true, Screen: recipesScreen},
 }
 
@@ -114,7 +117,12 @@ func gearMethodScreen(c ScreenCtx, method string) ([]*Pick, []string, error) {
 	} else {
 		reuse := false
 		if st, serr := os.Stat(filepath.Join(gearDir(), "out", "candidates_all.csv")); serr == nil && c.Now.Sub(st.ModTime()) < GearReuseAge {
-			reuse = true
+			// only an output of the same sell model (a missing record is "market")
+			m := "market"
+			if b, rerr := os.ReadFile(filepath.Join(gearDir(), "out", "sell_model.txt")); rerr == nil {
+				m = strings.TrimSpace(string(b))
+			}
+			reuse = m == gearSellModel()
 		}
 		rs, err = runGear(c.Now, GearOptions{IntervalH: c.IntervalH, Reuse: reuse})
 		if c.Out != nil {
@@ -425,6 +433,7 @@ var locations = []string{"bags", "bank", "mail", "auction", "held"}
 type MethodStat struct {
 	Method      string           `json:"method"`
 	Enabled     bool             `json:"enabled"`
+	sliceWeight float64          // Method.SliceWeight
 	HasScreen   bool             `json:"has_screen"`
 	State       string           `json:"state"` // graduated, experimental, demoted, inactive, unmanaged
 	AtCost      map[string]int64 `json:"at_cost"`
@@ -541,7 +550,7 @@ func computePortfolio(in PortfolioInput) *Portfolio {
 		if s == nil {
 			s = &MethodStat{Method: id, AtCost: map[string]int64{}}
 			if m, ok := methodByID(id); ok {
-				s.Enabled, s.HasScreen = m.Enabled, m.Screen != nil
+				s.Enabled, s.HasScreen, s.sliceWeight = m.Enabled, m.Screen != nil, m.SliceWeight
 			}
 			stats[id] = s
 		}
@@ -764,9 +773,17 @@ func graduated(s *MethodStat) bool {
 	return s.Finished >= GraduateListings && s.Days >= GraduateDays && s.RealisedAll > 0
 }
 
+// weight is the method's weight in the experiment slice (Method.SliceWeight).
+func (s *MethodStat) weight() float64 {
+	if s.sliceWeight > 0 {
+		return s.sliceWeight
+	}
+	return 1
+}
+
 // setTargets gives each enabled method its target share of the bankroll:
 // unproven (experimental or demoted) methods split the experiment slice
-// evenly, proven ones split the rest by 7-day return per gold-day, each held
+// by their slice weights, proven ones split the rest by 7-day return per gold-day, each held
 // to MethodCap. With nothing proven, every enabled method is an experiment
 // and they split everything evenly, each held to MethodCap.
 func setTargets(ms []*MethodStat, bankroll int64, notes []string) (noneGraduated bool, _ []string) {
@@ -796,8 +813,12 @@ func setTargets(ms []*MethodStat, bankroll int64, notes []string) (noneGraduated
 		}
 	} else {
 		if len(exper) > 0 {
+			var sum float64
 			for _, s := range exper {
-				s.TargetShare = math.Min(ExperimentSlice/float64(len(exper)), MethodCap)
+				sum += s.weight()
+			}
+			for _, s := range exper {
+				s.TargetShare = math.Min(ExperimentSlice*s.weight()/sum, MethodCap)
 			}
 		} else {
 			notes = append(notes, fmt.Sprintf("no unproven method: the %.0f%% experiment slice stays cash", ExperimentSlice*100))

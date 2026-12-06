@@ -173,7 +173,8 @@ in
     wow-forever-mcp = wow-ah.forever-mcp;
     wow-forever-mcp-image = wow-ah.forever-mcp-image;
     gear-model = wow-ah.gear-model;
-    wow-gamedata = wow-gamedata.package;
+    gear-model-nn = wow-ah.gear-model-nn;
+    wow-gamedata =wow-gamedata.package;
     wow-gamedata-image = wow-gamedata.image;
     homelab-secrets = homelab-secrets.package;
     journalator = journalator.package;

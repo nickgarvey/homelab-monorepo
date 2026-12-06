@@ -91,6 +91,17 @@ func TestGraduatedByHand(t *testing.T) {
 	}
 }
 
+func TestExperimentSliceWeights(t *testing.T) {
+	withMethods(t, []Method{{ID: "carry", Enabled: true, GraduatedOn: "2026-12-04"},
+		{ID: "gear", Enabled: true, SliceWeight: 2}, {ID: "highend", Enabled: false}, {ID: "recipes", Enabled: true}})
+	p := computePortfolio(PortfolioInput{Now: tnow, Ledger: &Ledger{Lots: []Lot{sold("carry", 1, 5, 10000, 10, 1, 1)}}, Holdings: gold(100), Market: Market{}})
+	gear, high, rec := stat(p, "gear"), stat(p, "highend"), stat(p, "recipes")
+	// The 30% slice splits 2:1 between gear and recipes; disabled highend gets nothing.
+	if math.Abs(gear.TargetShare-ExperimentSlice*2/3) > 0.001 || math.Abs(rec.TargetShare-ExperimentSlice/3) > 0.001 || high.TargetShare != 0 {
+		t.Errorf("shares gear %v highend %v recipes %v", gear.TargetShare, high.TargetShare, rec.TargetShare)
+	}
+}
+
 func TestPortfolioNoneGraduated(t *testing.T) {
 	withMethods(t, []Method{{ID: "carry", Enabled: true}, {ID: "gear", Enabled: true}})
 	// 100g free; carry holds 10 units at 1g listed with 1s of deposits out.

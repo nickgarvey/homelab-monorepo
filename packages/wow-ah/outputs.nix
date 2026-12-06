@@ -23,7 +23,7 @@ let
   #   gear-model-gearquest DATA_LUA STATS ROLLS  tools/gearquest_dump.lua
   gear-model =
     let
-      python = pkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn pyarrow ]);
+      python = pkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn pyarrow xgboost ]);
       src = pkgs.lib.fileset.toSource {
         root = ./.;
         fileset = pkgs.lib.fileset.unions [ ./gear-model ./duckdb ];
@@ -54,9 +54,20 @@ let
         makeWrapper ${pkgs.lua}/bin/lua $out/bin/gear-model-gearquest \
           --add-flags $share/gear-model/tools/gearquest_dump.lua
       '';
+
+  # Python with CUDA torch and XGBoost for the gear sell-model experiments
+  # (gear-model/nn/). Its own nixpkgs instance, so gear-model stays CPU-only
+  # and free; torch comes from cache.nixos-cuda.org. XGBoost is the CPU build
+  # (no binary cache has the CUDA one).
+  gear-model-nn =
+    let
+      cpkgs = import nixpkgs { inherit system; config = { allowUnfree = true; cudaSupport = true; }; };
+    in
+    cpkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn pyarrow torch ]
+      ++ [ pkgs.python3Packages.xgboost ]);
 in
 {
-  inherit package gear-model;
+  inherit package gear-model gear-model-nn;
 
   # The same package with the API as its main program (`nix run .#wow-ah-api`).
   # meta is not part of the derivation, so this builds nothing new.
