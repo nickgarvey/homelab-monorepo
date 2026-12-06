@@ -757,7 +757,8 @@ to this one.
 
 - **The split** (the user's rule, 2026-12-04): 25% of the bankroll is the
   cash buffer, 30% the experiment slice, and the other 45% the proven
-  slice. No method may hold more than 45%.
+  slice. No method's target is over 45%; only overflow (see Rebalancing)
+  takes a graduated method past it.
 - **Experiments:** unproven methods share the 30% slice by their slice
   weights (`SliceWeight` in the registry, 1 unless set): gear has 2 since
   2026-12-05 (the user's rule; highend's share), so gear gets 20% and
@@ -773,7 +774,8 @@ to this one.
 - **Proven methods** split the 45% proven slice in proportion to their
   7-day realised return per gold-day (realised profit ÷ gold of cost × days
   held; trades that sell within hours give large figures), each capped at
-  45%. Share over the caps stays cash.
+  45%. Share over the caps is left out of the targets (plan's overflow may
+  still spend it).
 - **Demotion:** a proven method with a negative 7-day return goes back to
   the experiment slice.
 - **Cash buffer:** 25% of the bankroll stays as gold (the user's rule).
@@ -787,7 +789,12 @@ to this one.
   `plan` offers each method with a positive gap (target − current) a share
   of the deployable gold proportional to its gap, capped at the gap, best
   expected profit per gold first within each pick's size cap. Gold a method
-  can't absorb passes to the others by remaining gap; the rest stays cash.
+  can't absorb passes to the others by remaining gap. **Overflow** (the
+  user's rule, 2026-12-06): gold still undeployed after that goes to the
+  graduated methods past their targets and past the 45% method cap, in
+  proportion to what their picks could still take. The cash buffer, the item
+  cap and each pick's size cap still bound it. With no graduated method the
+  rest stays cash. `plan` reports a method's overflow (`overflow` in JSON).
 - **Check interval:** the user confirms when they next check the auction
   house (2h, 8h or 24h). It is the listing length, and every deposit and
   break-even is scored at it.

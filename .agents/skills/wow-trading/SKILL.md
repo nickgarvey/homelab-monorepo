@@ -61,7 +61,8 @@ interval without asking.
    return per gold-day, target and gap, free gold and deployable.
 5. **Plan**: `wow-trade plan --interval <i> --dry-run --md [--cap GOLD]`.
    Spends the deployable gold on the methods' picks, most underweight method
-   first. `--no-gear` skips the gear model (about 30 seconds; its output is
+   first; what the methods leave undeployed overflows into the graduated
+   ones. `--no-gear` skips the gear model (about 30 seconds; its output is
    reused for an hour). Its markdown ends with each screen's evidence and
    drops, and carry's three tier tables sized to the same budget (see
    "Report"). Present them with your checks.
@@ -212,7 +213,9 @@ item are usually other suffixes, so check the exact one.
    expected profit; cash left. Every plan table shows investment, total
    profit, ROI % and a totals row; gear lines also show the deposit at the
    interval and the expected ROI, (p × net − (1 − p) × deposit) ÷ buy.
-   Explain the picks and anything you doubted or dropped.
+   Explain the picks and anything you doubted or dropped. Say how much a
+   graduated method took as overflow, past its target, and which method
+   left that gold undeployed.
 4. **Three tiers** for carries, from the end of `plan --md` (the same
    tables sized to the plan's budget): high risk, balanced,
    conservative, each a complete alternative (not added together), with
@@ -229,5 +232,7 @@ numbers are in `packages/wow-trade/config.go` and the doc's "Allocation"):
 size carries to at most 30% of the destination's real buys over the
 selling horizon (24h), relisting each interval; every line flows at least 35s if it all sells; carries also net
 1.5s per unit; deposits are scored at the check interval; 25% of the
-bankroll stays as cash, no method holds over 45% and no item over 8%; buy lists are named by type and Pacific time. For
+bankroll stays as cash, no method's target is over 45% and no item holds over 8%;
+gold the other methods leave undeployed overflows into the graduated
+methods, past their target and the 45% (doc: "Allocation", Rebalancing); buy lists are named by type and Pacific time. For
 a long result, publish a page (Artifact) and give the link.

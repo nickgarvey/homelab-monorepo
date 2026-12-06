@@ -58,8 +58,9 @@ type MethodPlan struct {
 	Target   int64      `json:"target"`
 	Current  int64      `json:"current"`
 	Gap      int64      `json:"gap"`
-	Budget   int64      `json:"budget"` // what the method was offered; -1: no limit
-	Spent    int64      `json:"spent"`  // buys plus deposits
+	Budget   int64      `json:"budget"`             // what the method was offered; -1: no limit
+	Overflow int64      `json:"overflow,omitempty"` // graduated: spent past its target from gold the others left undeployed
+	Spent    int64      `json:"spent"`              // buys plus deposits
 	Expected int64      `json:"expected_profit"`
 	Picks    int        `json:"picks"` // candidates the screen returned
 	Items    []PlanItem `json:"items"`
@@ -137,7 +138,9 @@ func planItemFromPick(p *Pick, qty int) PlanItem {
 // the methods with a positive gap so one method's mistake can't take the
 // whole run. Each such method is offered a share of the gold proportional to
 // its gap (never more than the gap); gold a method can't absorb goes to the
-// others in a further pass, again by their remaining gaps; what nobody
+// others in a further pass, again by their remaining gaps. What is still
+// undeployed then goes to the graduated methods past their targets (and past
+// MethodCap), in proportion to what their picks could still take; what nobody
 // absorbs stays cash. Within a method picks go by expected profit per gold,
 // each at most its size cap and cut down to fit. An item is bought for one
 // method only, and its line's spend is held to itemRoom(item id) when that
@@ -186,7 +189,7 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, i
 		switch {
 		case len(picks[s.Method]) == 0:
 			mp.Note = "no picks"
-		case s.Gap <= 0 && budget >= 0:
+		case s.Gap <= 0 && budget >= 0 && s.State != "graduated":
 			mp.Note = "at or over its target"
 		case len(st.cands) == 0:
 			mp.Note = "no pick expects a profit"
@@ -296,8 +299,46 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, i
 			break
 		}
 	}
+	// Overflow: gold the gaps left undeployed goes to the graduated methods,
+	// past their targets, by what their picks could still take.
+	for pass := 0; pass < 50; pass++ {
+		before := spent()
+		pool := budget - before
+		var want []*mstate
+		var wsum int64
+		for _, st := range live {
+			if st.s.State != "graduated" {
+				continue
+			}
+			if r := capacity(st) - st.mp.Spent; r > 0 {
+				want = append(want, st)
+				wsum += r
+			}
+		}
+		if pool <= 0 || wsum == 0 {
+			break
+		}
+		for _, st := range want {
+			r := capacity(st) - st.mp.Spent
+			share := min(r, int64(float64(pool)*float64(r)/float64(wsum)))
+			st.alloc = st.mp.Spent + share
+			fill(st, st.alloc)
+			st.mp.Budget = max(st.mp.Budget, st.alloc)
+		}
+		if spent() <= before {
+			break
+		}
+	}
 	for _, st := range live {
-		if st.mp.Spent < st.mp.Budget {
+		if st.s.State == "graduated" {
+			st.mp.Overflow = max(0, st.mp.Spent-max(st.s.Gap, 0))
+		}
+		switch {
+		case st.mp.Overflow > 0:
+			st.mp.Note = fmt.Sprintf("took %s past its target from gold the other methods left undeployed", money(st.mp.Overflow))
+		case st.mp.Spent == 0 && st.s.Gap <= 0:
+			st.mp.Note = "at or over its target"
+		case st.mp.Spent < st.mp.Budget:
 			st.mp.Note = fmt.Sprintf("absorbed %s of up to %s offered; the rest went to the other methods or stays cash",
 				money(st.mp.Spent), money(st.mp.Budget))
 		}

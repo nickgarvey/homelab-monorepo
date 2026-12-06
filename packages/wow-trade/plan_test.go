@@ -265,3 +265,58 @@ func TestPlanItemWait(t *testing.T) {
 		t.Errorf("wait: per gold %v vs %v, expected %d vs %d", later.PerGold, now.PerGold, later.Expected, now.Expected)
 	}
 }
+
+func TestAllocatePlanOverflowToGraduated(t *testing.T) {
+	noLineMin(t)
+	// gear (experimental) has a big gap but one small pick; carry
+	// (graduated) is already over its target. What gear leaves goes to carry.
+	stats := []*MethodStat{
+		{Method: "carry", Enabled: true, State: "graduated", Gap: -500},
+		{Method: "gear", Enabled: true, State: "experimental", Gap: 5000},
+	}
+	picks := map[string][]*Pick{
+		"carry": {pick("carry", 1, 20, 100, 300, 0, 1), pick("carry", 2, 20, 100, 250, 0, 1)},
+		"gear":  {pick("gear", 9, 1, 1000, 3000, 0, 1)},
+	}
+	plans, left := allocatePlan(stats, picks, 3000, nil)
+	got := map[string]*MethodPlan{}
+	for _, mp := range plans {
+		got[mp.Method] = mp
+	}
+	if g := got["gear"]; g.Spent != 1000 || g.Overflow != 0 {
+		t.Errorf("gear: %+v", g)
+	}
+	// carry: item 1 whole (2000), nothing left for item 2.
+	if c := got["carry"]; c.Spent != 2000 || c.Overflow != 2000 || !strings.Contains(c.Note, "past its target") {
+		t.Errorf("carry: %+v", c)
+	}
+	if left != 0 {
+		t.Errorf("left %d", left)
+	}
+
+	// The item cap still holds in overflow: each carry item to 500.
+	room := func(int) int64 { return 500 }
+	plans, left = allocatePlan(stats, picks, 3000, room)
+	for _, mp := range plans {
+		got[mp.Method] = mp
+	}
+	if c := got["carry"]; c.Spent != 1000 || len(c.Items) != 2 {
+		t.Errorf("carry with item cap: %+v", c)
+	}
+	if left != 3000-1000 { // gear's 1000 pick does not fit 500 either
+		t.Errorf("left %d with item cap", left)
+	}
+
+	// With no graduated method the leftover stays cash.
+	stats[0].State = "experimental"
+	plans, left = allocatePlan(stats, picks, 3000, nil)
+	for _, mp := range plans {
+		got[mp.Method] = mp
+	}
+	if c := got["carry"]; c.Spent != 0 || c.Note != "at or over its target" {
+		t.Errorf("experimental carry: %+v", c)
+	}
+	if left != 2000 {
+		t.Errorf("left %d with nothing graduated", left)
+	}
+}

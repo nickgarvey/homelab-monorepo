@@ -13,7 +13,7 @@ const BankAlt = "Bankalt Gur"
 const (
 	CashBuffer      = 0.25 // share of the bankroll kept as cash by every plan (the user's rule, 25% since 2026-12-04)
 	ExperimentSlice = 0.30 // share for unproven methods (the user's rule, 2026-12-04)
-	MethodCap       = 0.45 // largest share one method may hold (the user's rule, 2026-12-04)
+	MethodCap       = 0.45 // largest target share of one method (the user's rule, 2026-12-04); plan's overflow may take a graduated method past it (2026-12-06)
 	// ItemMaxShare: the most of the bankroll one item may hold, at cost, held
 	// and listed stock plus a plan's buy and deposits (the user's rule, 2026-12-04).
 	ItemMaxShare = 0.08

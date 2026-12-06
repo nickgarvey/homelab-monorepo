@@ -65,7 +65,8 @@ AuctionatorNeutralHouse_Advice addon (wow-addons advice); plan and flags
 write it too. The interval defaults to the newest plan record's. JSON unless
 --md.`,
 	"plan": `Spends the deployable gold on the methods' picks, most underweight method
-first, and writes the plan record ($WOW_TRADE_PLANS, default
+first (what the methods leave undeployed overflows into the graduated ones,
+past their targets), and writes the plan record ($WOW_TRADE_PLANS, default
 ~/.local/share/wow-trade/plans/<UTC>.json) and the buy list ("Plan: <Mon D>,
 <HH:MM>" Pacific). Picks are bought on 110 (gear on the 116→110 route at Booty Bay): commodity carries (the
 doc's "Arbitrage method", with three tier tables), recipes, pets and bags,
