@@ -1,10 +1,24 @@
-# The XGBoost sell model behind wow-trade's gear p: trains on every labelled gear listing with leak-free item history and scores gear_model.py's candidates at their list price, as gear_model.py --sell-model xgb.
+# The XGBoost sell model behind wow-trade's gear p: trains on every labelled gear listing with leak-free item history, recalibrates on the gear screen's own candidates of the last day, and scores gear_model.py's candidates at their list price, as gear_model.py --sell-model xgb.
 import math
 
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import LogisticRegression
 
 import bakeoff as bo
+import candreplay
+
+RECAL_ROUTES = ('110->110', '110->116', '116->110')
+RECAL_MIN = 500  # replayed candidates needed to fit the recalibration
+
+
+def recal_x(p, route, lr):
+    """The recalibration's inputs: logit of the listing model's p, the route, and log(list / median sale)."""
+    p = np.clip(np.asarray(p, dtype=float), 1e-4, 1 - 1e-4)
+    route = np.asarray(route)
+    cols = [np.log(p / (1 - p))] + [(route == r).astype(float) for r in RECAL_ROUTES]
+    cols.append(np.nan_to_num(np.asarray(lr, dtype=float)))
+    return np.column_stack(cols)
 
 # History of each listing as of its first sighting: 8h sales and new listings of its key (item+suffix)
 # and item, over everything and the last 72h, counting only listings first seen 10h+ before it.
@@ -81,7 +95,10 @@ def listings_with_history(gm, a, con, var):
 
 class SellModel:
     """XGBoost on both houses (item id as a category), early-stopped on the last 24h of labelled
-    listings and Platt-calibrated per house on them."""
+    listings and Platt-calibrated per house on them. That p is about twice too high on the gear
+    screen's candidates, which are picked for a gap between the cheapest copy and past sales that
+    ordinary listings rarely show; so it is recalibrated on candidates replayed every 4h over those
+    24h (candreplay.py), on whether their first 8h listing would have sold."""
 
     def __init__(self, gm, a, con, var):
         df = listings_with_history(gm, a, con, var)
@@ -100,14 +117,45 @@ class SellModel:
             m = va.house.values == h
             gm.log(f'  house {h}: calibration-day AUC {bo.roc_auc_score(y[m], pv[m]):.3f}, '
                    f'{m.sum()} listings, {y[m].mean():.1%} sold')
+        self.recal = None
+        last = pd.Timestamp(con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0])
+        last = last.tz_convert('UTC') if last.tzinfo else last.tz_localize('UTC')
+        times = pd.date_range(cut.ceil('4h'), last - pd.Timedelta('9h'), freq='4h')
+        rc = candreplay.replay(con, times, last)
+        if len(rc) >= RECAL_MIN and rc.sold8.nunique() == 2:
+            p = self._p(rc)
+            self.recal = LogisticRegression(C=1.0, max_iter=2000).fit(
+                recal_x(p, rc.route, np.log(rc.list / rc.med)), rc.sold8)
+            q = self.recal.predict_proba(recal_x(p, rc.route, np.log(rc.list / rc.med)))[:, 1]
+            gm.log(f'  recalibration: {len(rc)} candidates over {rc.t.nunique()} times, {rc.sold8.mean():.1%} sold '
+                   f'in 8h; listing model said {p.mean():.1%}, recalibrated {q.mean():.1%}')
+            for r in RECAL_ROUTES:
+                m = rc.route.values == r
+                if m.any():
+                    gm.log(f'    {r}: {m.sum()} candidates, {rc.sold8.values[m].mean():.1%} sold, '
+                           f'said {p[m].mean():.1%}, recalibrated {q[m].mean():.1%}')
+        else:
+            gm.log(f'  WARNING: no recalibration ({len(rc)} replayed candidates); p is the listing model\'s, '
+                   'about twice too high on candidates')
         self.k = con.sql(NOW).df().set_index(['house', 'item_id', 'bonus'])
         self.i = con.sql(NOW_ITEM).df().set_index(['house', 'item_id'])
         self.o = con.sql(NOW_OTHER).df().set_index(['house', 'item_id'])
         self.now = con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0]
 
+    def _p(self, d):
+        """The listing model's p: XGBoost, Platt-calibrated per house."""
+        p = self.f(d)
+        res = np.zeros(len(d))
+        for h in (110, 116):
+            m = d.house.values == h
+            if m.any():
+                res[m] = self.cal[h](p[m])
+        return res
+
     def score(self, rows):
-        """rows: dicts with house, item_id, bonus, price, quality, slot and gear_model.py's base and
-        demand features at that price. Returns calibrated p(sale within 8h) per row."""
+        """rows: dicts with house, item_id, bonus, route, sale_med, price, quality, slot and
+        gear_model.py's base and demand features at that price. Returns p(sale within 8h) per row,
+        recalibrated on past candidates when that could be fit."""
         if not rows:
             return np.array([])
         out = []
@@ -127,10 +175,8 @@ class SellModel:
         d['first_seen'] = pd.Timestamp(self.now).tz_convert('UTC') if pd.Timestamp(self.now).tzinfo else pd.Timestamp(self.now, tz='UTC')
         d['is_cheapest'] = True
         d = bo.add_hist(d)
-        p = self.f(d)
-        res = np.zeros(len(d))
-        for h in (110, 116):
-            m = d.house.values == h
-            if m.any():
-                res[m] = self.cal[h](p[m])
-        return res
+        p = self._p(d)
+        if self.recal is None:
+            return p
+        lr = np.log(d.unit_price.astype(float) / d.sale_med.astype(float))
+        return self.recal.predict_proba(recal_x(p, d.route, lr))[:, 1]

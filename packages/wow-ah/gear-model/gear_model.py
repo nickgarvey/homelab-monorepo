@@ -228,7 +228,7 @@ def parse_args():
     p.add_argument('--level-window', type=int, default=10, help='levels req..req+N are scored')
     p.add_argument('--max-price', type=int, default=500000, help='CheapUpgrades max price (copper)')
     p.add_argument('--min-gain-pct', type=float, default=2.0)
-    p.add_argument('--sell-model', choices=['market', 'xgb'], default='market',
+    p.add_argument('--sell-model', choices=['market', 'xgb'], default='xgb',
                    help='xgb: score candidates with the XGBoost sell model (nn/xgbsell.py) as xgb_p_sell_8h and '
                         'keep those it puts at break-even or better; market: keep those whose own record does')
     p.add_argument('--margin', type=float, default=None, help='if set, the model sell prob must beat break-even by this (absolute); wow-trade judges candidates itself and leaves it unset')
@@ -953,7 +953,8 @@ def candidates(a, con, var, U, P, models, sm=None):
         Xc = design(feat, BASE + MODEL_FEATS, BASE_CATS).reindex(columns=cols, fill_value=0)
         p = float(m.predict_proba(sc.transform(Xc))[:, 1][0])
         if sm is not None:
-            base = dict(feat.iloc[0].to_dict(), house=house, item_id=int(v.item_id), bonus=int(v.bonus))
+            base = dict(feat.iloc[0].to_dict(), house=house, item_id=int(v.item_id), bonus=int(v.bonus),
+                        route=route, sale_med=float(h.sale_med))
             xrows.append(dict(base, unit_price=price))
             # also at the median sale, where wow-trade may list instead
             med = max(price, float(h.sale_med)) if not pd.isna(h.sale_med) else price

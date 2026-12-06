@@ -74,7 +74,7 @@ the data (step 1).
 
 ## What it writes to `$OUT`
 
-- `candidates_all.csv`: every candidate whose sell chance clears its break-even, with the logistic model's sell chance as a column. With `--sell-model market` (the default, and what `wow-trade` runs unless `WOW_TRADE_GEAR_SELL=xgb`) the chance is the candidate's own record on the destination (8h sales ÷ new listings); with `--sell-model xgb` it is the XGBoost model's (`xgb_p_sell_8h` at the list price, `xgb_p_sell_8h_med` at `xgb_med_price`, the median sale). With `--margin`, the logistic model's chance must beat break-even by it too. `wow-trade` reads it and applies its own rules.
+- `candidates_all.csv`: every candidate whose sell chance clears its break-even, with the logistic model's sell chance as a column. With `--sell-model xgb` (the default, and what `wow-trade` runs unless `WOW_TRADE_GEAR_SELL=market`) the chance is the recalibrated XGBoost model's (`xgb_p_sell_8h` at the list price, `xgb_p_sell_8h_med` at `xgb_med_price`, the median sale); with `--sell-model market` it is the candidate's own record on the destination (8h sales ÷ new listings). With `--margin`, the logistic model's chance must beat break-even by it too. `wow-trade` reads it and applies its own rules.
 - `sell_model.txt`: which sell model the run used; `wow-trade` reuses an output only from the same one.
 - `work.duckdb`: the intermediate tables (`auctions`, `snap_var`, `U` upgrade rows, `dtop`, `cell_best`).
 
@@ -106,7 +106,7 @@ the data (step 1).
 ## XGBoost sell model
 
 `nn/xgbsell.py`, run by `--sell-model xgb`: one XGBoost model for both
-houses (CPU, about 15 s) on every new gear listing of the window, label a
+houses (CPU, about 2 minutes) on every new gear listing of the window, label a
 strict sale within 8h, with the logistic model's features, the item id as
 a category, and history as of the listing: the key's and the item's 8h
 sales, new listings and mean log sale price, over everything and the last
@@ -115,6 +115,20 @@ sales, new listings and mean log sale price, over everything and the last
 of labelled listings and is Platt-calibrated per house on them. A
 candidate is scored as the cheapest copy at its list price, with history
 as of each house's latest snapshot, and again at its median sale.
+
+That p is too high on candidates, which are picked for a gap between the
+cheapest copy and past sales. So `nn/candreplay.py` replays the gear
+candidates every 4h over those last 24h (every buyable copy on 110 or 116
+with 3+ strict sales of its key on the sell house, routes 110→110, 110→116
+and 116→110, listed at the sales' p25, median, or 1c under the cheapest
+copy), scores them with history as of each time, and settles each on
+whether its first 8h listing would have sold (the key's first strict sale
+at or above its price, by a copy that was the cheapest when last seen). A
+logistic fit of that outcome on logit(p), the route and log(list ÷ median
+sale) recalibrates the p of every candidate scored; with fewer than 500
+replayed candidates it is skipped and a warning logged. The run logs each
+route's replayed candidates, how many sold, and what the model and the
+recalibration said.
 
 The research tools beside it, run with `nix build .#gear-model-nn` (CUDA
 torch and XGBoost):

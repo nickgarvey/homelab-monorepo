@@ -66,16 +66,15 @@ func xgbPAt(c GearCand, price float64) float64 {
 	return c.XgbP + t*(c.XgbPMed-c.XgbP)
 }
 
-// gearSellModel is where the gear screen's p per listing comes from:
-// "market" (the key's own 8h sales ÷ new listings, capped; the default) or
-// "xgb" (the XGBoost sell model, gear-model --sell-model xgb), chosen with
-// WOW_TRADE_GEAR_SELL=xgb. The model's p is about twice what the candidates
-// it picks go on to sell, so it is not the default.
+// gearSellModel is where the gear screen's p per listing comes from: "xgb"
+// (the XGBoost sell model recalibrated on past candidates, gear-model
+// --sell-model xgb; the default) or "market" (the key's own 8h sales ÷ new
+// listings, capped). WOW_TRADE_GEAR_SELL overrides it.
 func gearSellModel() string {
-	if envOr("WOW_TRADE_GEAR_SELL", "market") == "xgb" {
-		return "xgb"
+	if envOr("WOW_TRADE_GEAR_SELL", "xgb") == "market" {
+		return "market"
 	}
-	return "market"
+	return "xgb"
 }
 
 // GearSale is one row of sql/gear_sales.sql.
@@ -451,11 +450,11 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		return drop(fmt.Sprintf("%d deposits of %s over the %dh horizon are over %s of the net %s", n, money(dep), max(HorizonH, p.IntervalH), pct(GearMaxDeposits), money(net)))
 	}
 
-	// The chance to sell in one listing: the key's own record at the
-	// destination (8h sales ÷ new listings over the model's window) scaled by
-	// the share of its sales that look real, capped, or with
-	// WOW_TRADE_GEAR_SELL=xgb the XGBoost sell model's p at the list price;
-	// then scaled to the interval. The user's own sell-through overrides either when it counts.
+	// The chance to sell in one listing: the XGBoost sell model's p at the
+	// list price, recalibrated on past candidates, or with
+	// WOW_TRADE_GEAR_SELL=market the key's own record at the destination (8h
+	// sales ÷ new listings over the model's window) scaled by the share of
+	// its sales that look real, capped; then scaled to the interval. The user's own sell-through overrides either when it counts.
 	pMkt, src := c.Emp8h, "market"
 	if c.HasXgb {
 		pMkt, src = xgbPAt(c, float64(list)), "xgb"
@@ -717,7 +716,7 @@ func runGearModel(g, out string, since, split time.Time) error {
 	if err := os.RemoveAll(out); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "running the gear model (about a minute) into %s\n", out)
+	fmt.Fprintf(os.Stderr, "running the gear model (about four minutes) into %s\n", out)
 	cmd := exec.Command("gear-model", "--gear-dir", g, "--out", out,
 		"--wowah-root", wowahRoot(), "--wowgd-root", wowgdRoot(),
 		"--since", since.Format("2006-01-02 15:04:05+00"), "--split", split.Format("2006-01-02 15:04:05+00"),
