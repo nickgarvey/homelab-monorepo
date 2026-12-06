@@ -66,15 +66,16 @@ func xgbPAt(c GearCand, price float64) float64 {
 	return c.XgbP + t*(c.XgbPMed-c.XgbP)
 }
 
-// gearSellModel is where the gear screen's p per listing comes from: "xgb"
-// (the XGBoost sell model, gear-model --sell-model xgb; the default) or
-// "market" (the key's own 8h sales ÷ new listings, capped). WOW_TRADE_GEAR_SELL
-// overrides it.
+// gearSellModel is where the gear screen's p per listing comes from:
+// "market" (the key's own 8h sales ÷ new listings, capped; the default) or
+// "xgb" (the XGBoost sell model, gear-model --sell-model xgb), chosen with
+// WOW_TRADE_GEAR_SELL=xgb. The model's p is about twice what the candidates
+// it picks go on to sell, so it is not the default.
 func gearSellModel() string {
-	if envOr("WOW_TRADE_GEAR_SELL", "xgb") == "market" {
-		return "market"
+	if envOr("WOW_TRADE_GEAR_SELL", "market") == "xgb" {
+		return "xgb"
 	}
-	return "xgb"
+	return "market"
 }
 
 // GearSale is one row of sql/gear_sales.sql.
@@ -450,12 +451,11 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		return drop(fmt.Sprintf("%d deposits of %s over the %dh horizon are over %s of the net %s", n, money(dep), max(HorizonH, p.IntervalH), pct(GearMaxDeposits), money(net)))
 	}
 
-	// The chance to sell in one listing: the XGBoost sell model's calibrated
-	// p at the list price (it weighs the key's record, the price and the
-	// competition), or with WOW_TRADE_GEAR_SELL=market the key's own record
-	// at the destination (8h sales ÷ new listings over the model's window)
-	// scaled by the share of its sales that look real, capped; then scaled to
-	// the interval. The user's own sell-through overrides either when it counts.
+	// The chance to sell in one listing: the key's own record at the
+	// destination (8h sales ÷ new listings over the model's window) scaled by
+	// the share of its sales that look real, capped, or with
+	// WOW_TRADE_GEAR_SELL=xgb the XGBoost sell model's p at the list price;
+	// then scaled to the interval. The user's own sell-through overrides either when it counts.
 	pMkt, src := c.Emp8h, "market"
 	if c.HasXgb {
 		pMkt, src = xgbPAt(c, float64(list)), "xgb"

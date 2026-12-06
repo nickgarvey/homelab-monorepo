@@ -74,7 +74,7 @@ the data (step 1).
 
 ## What it writes to `$OUT`
 
-- `candidates_all.csv`: every candidate whose sell chance clears its break-even, with the logistic model's sell chance as a column. With `--sell-model xgb` (the default, and what `wow-trade` runs) the chance is the XGBoost model's (`xgb_p_sell_8h` at the list price, `xgb_p_sell_8h_med` at `xgb_med_price`, the median sale); with `--sell-model market` it is the candidate's own record on the destination (8h sales ÷ new listings). With `--margin`, the logistic model's chance must beat break-even by it too. `wow-trade` reads it and applies its own rules.
+- `candidates_all.csv`: every candidate whose sell chance clears its break-even, with the logistic model's sell chance as a column. With `--sell-model market` (the default, and what `wow-trade` runs unless `WOW_TRADE_GEAR_SELL=xgb`) the chance is the candidate's own record on the destination (8h sales ÷ new listings); with `--sell-model xgb` it is the XGBoost model's (`xgb_p_sell_8h` at the list price, `xgb_p_sell_8h_med` at `xgb_med_price`, the median sale). With `--margin`, the logistic model's chance must beat break-even by it too. `wow-trade` reads it and applies its own rules.
 - `sell_model.txt`: which sell model the run used; `wow-trade` reuses an output only from the same one.
 - `work.duckdb`: the intermediate tables (`auctions`, `snap_var`, `U` upgrade rows, `dtop`, `cell_best`).
 

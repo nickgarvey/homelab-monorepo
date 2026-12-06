@@ -228,7 +228,7 @@ def parse_args():
     p.add_argument('--level-window', type=int, default=10, help='levels req..req+N are scored')
     p.add_argument('--max-price', type=int, default=500000, help='CheapUpgrades max price (copper)')
     p.add_argument('--min-gain-pct', type=float, default=2.0)
-    p.add_argument('--sell-model', choices=['market', 'xgb'], default='xgb',
+    p.add_argument('--sell-model', choices=['market', 'xgb'], default='market',
                    help='xgb: score candidates with the XGBoost sell model (nn/xgbsell.py) as xgb_p_sell_8h and '
                         'keep those it puts at break-even or better; market: keep those whose own record does')
     p.add_argument('--margin', type=float, default=None, help='if set, the model sell prob must beat break-even by this (absolute); wow-trade judges candidates itself and leaves it unset')

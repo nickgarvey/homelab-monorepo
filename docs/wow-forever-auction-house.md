@@ -516,19 +516,28 @@ unknown quality requiring level 45+, or item level 50+ when they require no
 level, as engineering items; disabled since 2026-12-05) and **gear** (the
 rest). The rules, and why:
 
-- **The sell chance comes from the XGBoost sell model.** p per listing is
-  its calibrated chance of a strict sale within 8h at the list price
-  (`packages/wow-ah/gear-model/nn/xgbsell.py`; the gear-model README,
-  "XGBoost sell model"), scaled to the interval; the user's own sell-through
-  replaces it when it counts. It learns from every gear listing on both
-  houses over the window: price, levels, quality, slot, competition, the
-  demand features, and the key's, item's and other house's 8h sales and
-  listings as of the listing. A candidate also needs that p at or above its
-  break-even. `WOW_TRADE_GEAR_SELL=market` goes back to the key's own 8h
-  sales ÷ new listings, times the share of sales that look real, capped at
-  60%. The gear screen marks p's source `xgb` or `market`.
-- **Why XGBoost replaced the key's own record** (2026-12-05, four test days
-  from 12-02 to 12-05, each trained only on the days before): on 116's
+- **The sell chance is the key's own record.** p per listing is the key's
+  8h sales ÷ new listings on the destination over the window, times the
+  share of sales that look real, capped at 60%, scaled to the interval; the
+  user's own sell-through replaces it when it counts. A candidate also needs
+  that p at or above its break-even. `WOW_TRADE_GEAR_SELL=xgb` uses the
+  XGBoost sell model instead (`packages/wow-ah/gear-model/nn/xgbsell.py`;
+  the gear-model README, "XGBoost sell model"): its calibrated chance of a
+  strict sale within 8h at the list price, learnt from every gear listing on
+  both houses (price, levels, quality, slot, competition, the demand
+  features, and the key's, item's and other house's 8h sales and listings
+  as of the listing). The gear screen marks p's source `xgb` or `market`.
+- **XGBoost is overconfident on the screen's own candidates**, so it is
+  not the default (measured 2026-12-06: the screen replayed every 8h from
+  12-02 on collector data to 12-06, XGBoost retrained daily, each candidate
+  settled on the sales that followed). Candidates are chosen for a gap
+  between the cheapest copy and past sale prices, which the listings it
+  learns from rarely show: the top eighth of candidates by its p said 31%
+  per 8h listing and 15% sold; 110→110 candidates said 12% and 6% sold.
+  Recalibrated walk-forward on earlier candidates' first listings, it
+  selects about as well as the own record.
+- **On ordinary listings XGBoost is the better model** (2026-12-05, four
+  test days from 12-02 to 12-05, each trained only on the days before): on 116's
   cheapest copies of keys with 3+ sales, its AUC was 0.73-0.77 against
   0.65-0.70 for the own record and 0.69-0.71 for the logistic model; the
   own record was overconfident at the top (its top tenth said 38%, 22%
