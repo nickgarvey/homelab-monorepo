@@ -176,20 +176,27 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 	auction := ok && m.Kind == "auction"
 	ost := it.OwnST[house]
 	own := ost.Enough()
-	if auction && !own {
-		if m.Sales < AuctionMinSales {
-			o.Note = fmt.Sprintf("not enough evidence on %d (%d sales of this key)", house, m.Sales)
-			return o
-		}
+	enough := m.Sales >= AuctionMinSales
+	if auction && !own && !enough {
+		o.Note = fmt.Sprintf("not enough evidence on %d (%d sales of this key)", house, m.Sales)
+		return o
+	}
+	// Our own listing is the price at its house; an item not listed now is
+	// priced like any other house.
+	listedHere := here && it.Listed > 0 && it.ListPrice > 0
+	if auction && enough && !listedHere {
 		// Copies above the key's median recent sale have not been selling:
 		// price at that median when it is lower. Recent, because a week's
-		// median lags a market that moves (recentSales).
-		// Our own listing is the price at its house; an item not listed
-		// now is priced like any other house.
-		listedHere := here && it.Listed > 0 && it.ListPrice > 0
-		if med := recentMedian(m); !listedHere && med > 0 && (price == 0 || med < price) {
+		// median lags a market that moves (recentSales). With no copy
+		// listed, the median is the price even where our own sell-through
+		// sets p: the house sold it, it is just empty now.
+		if med := recentMedian(m); med > 0 && (price == 0 || (!own && med < price)) {
 			price = med
 		}
+	}
+	if auction && price <= 0 && !enough {
+		o.Note = fmt.Sprintf("not enough evidence on %d (%d sales of this key)", house, m.Sales)
+		return o
 	}
 	if price <= 0 {
 		o.Note = fmt.Sprintf("no price on %d", house)

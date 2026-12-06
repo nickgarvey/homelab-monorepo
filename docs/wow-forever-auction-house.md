@@ -889,8 +889,11 @@ cap for nearly every recipe on 116 (Formula: Enchant Gloves - Mining
 listed at 3.15g with 25 sales at 75s-2.99g in a week: 60%, now 0%).
 An auction not listed by us now is priced at the cheapest copy, or at the
 median of its recent sales (the last 48h, at least the latest 3) when that
-is lower; a week's median lags a market that moves. Our own listing is
-priced as listed. Plans: Thorium Bracers on 2026-12-04, held after a 7g 99s
+is lower; a week's median lags a market that moves. A house with no copy
+listed is priced at that median even where the user's own sell-through
+sets P: on 2026-12-06 Herb Pouch, 3 of 3 sold on 116 and none left listed
+there, read as "no price on 116" and was flagged to move to 110 at 11s 53c
+against 116's 95s 88c. Our own listing is priced as listed. Plans: Thorium Bracers on 2026-12-04, held after a 7g 99s
 listing on 116 expired: 116 was priced at its 7g 99s ask, not its 4g-5g
 sales, and the flags said move to 110 at the week's 99s median.
 The recipes screen takes its p the same way, from the sales at or above

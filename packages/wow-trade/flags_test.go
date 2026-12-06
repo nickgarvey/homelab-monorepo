@@ -337,3 +337,28 @@ func TestFlagUnlistedPricedAtSales(t *testing.T) {
 		t.Errorf("listed, priced at %d", o.Price)
 	}
 }
+
+// Herb Pouch on 116, 2026-12-06: the user had sold 3 of 3 there and the
+// house had no copy listed after the last one sold. Our own sell-through
+// sets p, but the price comes from the house's recent sales (95s 88c),
+// not from the empty floor, which read as "no price" and flagged a move
+// to 110 at 11s 53c.
+func TestFlagOwnRecordEmptyHouse(t *testing.T) {
+	oneListing(t)
+	m := MarketRow{Kind: "auction", Floor: 0, Sales: 22, Buys: 22, Hours: 166,
+		SaleMedian: 8772, SalePrices: []int64{5089, 5091, 9045, 9588, 9588, 10000},
+		RecentPrices: []int64{5091, 9045, 9588, 9588, 9588, 10000, 10000, 10000}}
+	it := FlagItem{Key: "22250", ItemID: 22250, Name: "Herb Pouch", Units: 1, Here: 116, VendorSell: 625,
+		Market: map[int]MarketRow{116: m}, Own: map[int]ItemHouse{},
+		OwnST: map[int]OwnSellThrough{116: {Listings: 4, Sold: 3, Cancelled: 1}}}
+	o := outlook(it, 116, 8)
+	if !o.Known || o.Price != 9588 || o.PSource != "own" || o.PSell != 1 {
+		t.Errorf("outlook %+v; want priced at the recent median 95s 88c with own p 100%%", o)
+	}
+	// Too few sales and nothing listed: not enough evidence, not a price of 0.
+	m.Sales, m.SalePrices, m.RecentPrices = 2, []int64{9588, 10000}, nil
+	it.Market[116] = m
+	if o := outlook(it, 116, 8); o.Known || !strings.Contains(o.Note, "not enough evidence") {
+		t.Errorf("thin history: %+v", o)
+	}
+}
