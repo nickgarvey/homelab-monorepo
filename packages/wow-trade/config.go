@@ -157,6 +157,7 @@ const (
 	GearMinExpected    = 0.10                // expected profit over the selling horizon ÷ (buy + deposit): below it the gold is better left free
 	GearMaxPSell       = 0.60                // the market sell chance per 8h listing is capped here (auctions, as in flags)
 	GearMaxDeposits    = 0.5                 // the horizon's deposits (listings × deposit) may be at most this share of the net
+	GearMaxOverPeer    = 1.5                 // a pick listed above this multiple of its peer price (similar gear's sales, gear-model/nn/peers.py) is dropped
 	HighEndReq         = 45                  // high-end gear: every epic, and rares (or unknown quality) requiring this level…
 	HighEndIlvl        = 50                  // …or, with no required level (engineering items), of this item level
 	ScanRealmAlliance  = "PvP Alliance"      // Auctionator's table for house 110, where most picks are bought

@@ -123,11 +123,11 @@ def xgb_device():
     return _DEVICE
 
 
-def fit_gbm(tr, va, use_ids, seed=1):
-    """XGBoost (hist, on the GPU when xgb_device says so) on every numeric feature, slot and
-    quality as categories, and with use_ids the item id as a category too."""
+def fit_gbm(tr, va, use_ids, seed=1, cols=None):
+    """XGBoost (hist, on the GPU when xgb_device says so) on every numeric feature (or cols), slot
+    and quality as categories, and with use_ids the item id as a category too."""
     import xgboost as xgb
-    cols = ALL_NUM + ['house116']
+    cols = cols or ALL_NUM + ['house116']
     cats = {c: pd.Index(pd.unique(tr[c].astype(str))) for c in CATS}
     items = pd.Index(pd.unique(tr.item_id))
 

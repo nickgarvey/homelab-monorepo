@@ -1020,8 +1020,31 @@ def candidates(a, con, var, U, P, models, sm=None):
     if a.margin is not None:
         c = c[c.p_sell_8h >= c.break_even + a.margin].copy()
     c['roi_8h'] = c.exp_profit / c.buy
+    c = add_peer_price(a, con, c)
     c = c.sort_values('exp_profit', ascending=False)
     c.to_csv(os.path.join(a.out, 'candidates_all.csv'), index=False)
+
+
+def add_peer_price(a, con, c):
+    """The sell house's peer fair price of each candidate as of the latest snapshot (nn/peers.py):
+    peer_fair (copper, empty when no group prices it), peer_level (0 the item's other suffixes,
+    1-3 wider groups of similar gear, -1 the key's own sales alone), peer_n_key and peer_dropped
+    (own sales counted, and dropped as one-off outliers). wow-trade drops a pick listed far above it."""
+    sys.path.insert(0, os.path.join(HERE, 'nn'))
+    import peers
+    peers.prepare(con, os.path.join(a.gear_dir, 'suffix_names.parquet'))
+    now = pd.Timestamp(con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0])
+    f = peers.fair_asof(con, now)[['house', 'item_id', 'bonus', 'fair', 'peer_level', 'n_key', 'n_dropped']]
+    f = f.rename(columns={'fair': 'peer_fair', 'n_key': 'peer_n_key', 'n_dropped': 'peer_dropped'})
+    c = c.copy()
+    c['house'] = c.route.str.split('->').str[1].astype(int)
+    for k in ('item_id', 'bonus'):
+        c[k] = c[k].astype('int64')
+        f[k] = f[k].astype('int64')
+    f['house'] = f.house.astype('int64')
+    c = c.merge(f, on=['house', 'item_id', 'bonus'], how='left').drop(columns='house')
+    log(f'peer price: {c.peer_fair.notna().sum()} of {len(c)} candidates priced by similar gear')
+    return c
 
 
 if __name__ == '__main__':

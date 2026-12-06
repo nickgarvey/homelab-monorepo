@@ -50,6 +50,8 @@ type GearCand struct {
 	XgbP                               float64 // the XGBoost sell model's p per 8h listing at List
 	XgbPMed, XgbMedPrice               float64 // its p at the median sale (XgbMedPrice, >= List)
 	HasXgb                             bool    // the model ran with --sell-model xgb
+	PeerFair                           float64 // the sell house's peer price (0 when no group of similar gear prices it)
+	PeerLevel, PeerNKey, PeerDropped   int     // 0 the item's other suffixes, 1-3 wider groups, -1 own sales alone; own sales counted and dropped as one-off
 }
 
 // xgbPAt is the XGBoost p at a list price: the model's p at its list price
@@ -435,6 +437,15 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		list = d.SaleMed
 		flags = append(flags, "listed at the median sale")
 	}
+	if c.PeerFair > 0 {
+		if float64(list) > GearMaxOverPeer*c.PeerFair {
+			return drop(fmt.Sprintf("list %s is over %.1f× the peer price %s (%s)", money(list), GearMaxOverPeer, money(int64(c.PeerFair)), peerLevelName(c.PeerLevel)))
+		}
+		flags = append(flags, fmt.Sprintf("peer price %s (%s)", money(int64(c.PeerFair)), peerLevelName(c.PeerLevel)))
+		if c.PeerDropped > 0 {
+			flags = append(flags, fmt.Sprintf("%d one-off sales far above similar gear left out", c.PeerDropped))
+		}
+	}
 	net := netAt(list)
 	if net < MinNetSale {
 		return drop(fmt.Sprintf("net %s under %s (buy %s, list %s)", money(net), money(MinNetSale), money(buy), money(list)))
@@ -783,6 +794,10 @@ func parseCandidates(r io.Reader) ([]GearCand, error) {
 			SaleMin: fl("sale_min"), SaleP25: fl("sale_p25"), SaleMed: fl("sale_med"), SaleMax: fl("sale_max"),
 			NNowDest: in("n_now_dest"),
 		})
+		if s("peer_fair") != "" {
+			last := &out[len(out)-1]
+			last.PeerFair, last.PeerLevel, last.PeerNKey, last.PeerDropped = fl("peer_fair"), in("peer_level"), in("peer_n_key"), in("peer_dropped")
+		}
 		if _, ok := col["xgb_p_sell_8h"]; ok {
 			out[len(out)-1].XgbP, out[len(out)-1].HasXgb = fl("xgb_p_sell_8h"), true
 			out[len(out)-1].XgbPMed, out[len(out)-1].XgbMedPrice = fl("xgb_p_sell_8h_med"), fl("xgb_med_price")
@@ -982,4 +997,19 @@ func orNone(s string) string {
 		return "none"
 	}
 	return s
+}
+
+// peerLevelName says which gear set a candidate's peer price.
+func peerLevelName(l int) string {
+	switch l {
+	case 0:
+		return "the item's suffixes"
+	case 1:
+		return "same slot, type, quality, level and suffix"
+	case 2:
+		return "same slot, type, quality and level"
+	case 3:
+		return "same slot, quality and level band"
+	}
+	return "own sales only"
 }

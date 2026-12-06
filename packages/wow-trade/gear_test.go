@@ -134,6 +134,20 @@ func TestEvalGear(t *testing.T) {
 	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), scan, info, OwnSellThrough{}, 1); p != nil || !strings.Contains(drop.Reason, "already listed") {
 		t.Errorf("listed: %v %+v", p, drop)
 	}
+	// Listed far above what similar gear sells for: dropped (Mighty Armsplints of the Prophet,
+	// 2026-12-06, listed at 55g against a 3g peer price). Within 1.5x it stays, with the
+	// peer price in its flags.
+	peer := lynx
+	peer.PeerFair, peer.PeerLevel = 50000, 0
+	if p, _, drop := evalGear(peer, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0); p != nil ||
+		!strings.Contains(drop.Reason, "over 1.5× the peer price 5g (the item's suffixes)") {
+		t.Errorf("over the peer price: %v %+v", p, drop)
+	}
+	peer.PeerFair = 60000
+	if p, _, drop := evalGear(peer, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0); p == nil ||
+		!strings.Contains(strings.Join(p.Flags, ","), "peer price 6g (the item's suffixes)") {
+		t.Errorf("within the peer price: %+v %+v", p, drop)
+	}
 	// No scan at all: kept, flagged unchecked.
 	if p, _, _ := evalGear(lynx, to116, real(46950, 79447, 95598), nil, nil, OwnSellThrough{}, 0); p == nil || p.Cost != 49800 ||
 		!strings.Contains(strings.Join(p.Flags, ","), "unchecked") {
