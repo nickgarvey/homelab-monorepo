@@ -128,11 +128,11 @@
   },
   "gearquest-forever": {
     "project": 1698950,
-    "file": 9981614,
-    "version": "v1.4.6",
-    "fileName": "GearQuestForever-v1.4.6.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9981/614/GearQuestForever-v1.4.6.zip",
-    "hash": "sha256-34iM1ib2RymlvcyXz48UJ6A3qE9p+oVlmW0RjAw2MlM=",
+    "file": 10066447,
+    "version": "v1.4.7",
+    "fileName": "GearQuestForever-v1.4.7.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10066/447/GearQuestForever-v1.4.7.zip",
+    "hash": "sha256-EG8Kw9qbixyoXgjXd+mpDWhZszTqO7iGN+dbtQJKJ/Q=",
     "zipFolders": [
       "GearQuestForever",
       "GearQuestForever_DRUID",
