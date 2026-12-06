@@ -88,10 +88,27 @@ def fit_logit(tr, cols, sample=400000, seed=1):
     return lambda d: m.predict_proba(sc.transform(design(d, cols, CATS, list(X.columns))))[:, 1]
 
 
+def label(d):
+    """The 8h sale label to fit: the chance it was bought within 8h (p_sale_8h, auctions.sql) when
+    the data has it, else the yes/no sale_8h."""
+    return (d.p_sale_8h if 'p_sale_8h' in d else d.sale_8h).astype(float).values
+
+
+def fit_soft_logistic(X, y, **kw):
+    """LogisticRegression on labels in [0, 1]: each row twice, as a sale weighted y and as no sale
+    weighted 1 - y."""
+    y = np.asarray(y, dtype=float)
+    X2 = np.concatenate([X, X])
+    yy = np.concatenate([np.ones(len(y)), np.zeros(len(y))])
+    w = np.concatenate([y, 1 - y])
+    return LogisticRegression(**kw).fit(X2, yy, sample_weight=w)
+
+
 def platt(p_val, y_val):
-    """Per-model recalibration fitted on the validation slice: logistic on logit(p)."""
+    """Per-model recalibration fitted on the validation slice: logistic on logit(p); y may be a
+    chance in [0, 1]."""
     z = np.log(np.clip(p_val, EPS, 1 - EPS) / (1 - np.clip(p_val, EPS, 1 - EPS)))
-    m = LogisticRegression(C=1e6).fit(z.reshape(-1, 1), y_val)
+    m = fit_soft_logistic(z.reshape(-1, 1), y_val, C=1e6)
 
     def f(p):
         zz = np.log(np.clip(p, EPS, 1 - EPS) / (1 - np.clip(p, EPS, 1 - EPS)))
@@ -138,8 +155,8 @@ def fit_gbm(tr, va, use_ids, seed=1, cols=None):
         if use_ids:
             X['item_id'] = pd.Categorical(d.item_id, categories=items)
         return X
-    dtr = xgb.DMatrix(frame(tr), tr.sale_8h.astype(int), enable_categorical=True, nthread=-1)
-    dva = xgb.DMatrix(frame(va), va.sale_8h.astype(int), enable_categorical=True, nthread=-1)
+    dtr = xgb.DMatrix(frame(tr), label(tr), enable_categorical=True, nthread=-1)
+    dva = xgb.DMatrix(frame(va), label(va), enable_categorical=True, nthread=-1)
     params = dict(objective='binary:logistic', eval_metric='logloss', tree_method='hist', eta=0.1,
                   max_depth=8, min_child_weight=50, subsample=0.8, colsample_bytree=0.8, reg_lambda=1.0,
                   max_cat_to_onehot=8, max_cat_threshold=64, seed=seed, nthread=0, device=xgb_device(),

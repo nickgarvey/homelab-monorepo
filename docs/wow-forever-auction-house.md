@@ -401,8 +401,7 @@ in proportion to the units sold
   the same snapshot are one seller pulling a batch, never sales: four Mighty
   Armsplints of the Prophet at 55g 28s 46c on 110 (2026-12-06) set a 55g
   gear pick before the gear model left them out (about a quarter of 110's
-  strict gear sales are such batches; gear-model README, "What the research
-  found").
+  strict gear sales were such batches; gear-model README, "Sale labels").
 - **Cross-house moves:** a seller clearing a market to post it on another
   house looks like a buy-out. Wool lots of 640–1,000 vanished from 116 and the
   same lot sizes appeared on the Horde house (113) that hour at a higher price.
@@ -569,12 +568,12 @@ rest). The rules, and why:
   gear of the same slot, type, quality, level band (and suffix), sold for,
   with the key's own sales weighed in by their number and one-off sales
   far above the group left out (gear-model README, "Peer price"). A pick
-  listed above 1.5× it is dropped. In the 8h replay of 12-02 to 12-05
-  (unsold copies at vendor) the screen lost 46% per gold-day at 24h
-  whatever the sell model; with the 1.5× rule it made +28.5%, and today's
-  XGBoost stayed the best sell model, ahead of XGBoost with peer features
-  and of a peer-only model. The evidence column shows the peer price and
-  which group set it.
+  listed above 1.25× it is dropped. In the 8h replay of 12-02 to 12-05
+  (unsold copies at vendor, sales as chances: gear-model README, "Sale
+  labels") the screen lost 15% per gold-day at 24h with no limit; at 1.25×
+  it made +15% at 24h and +29% at 48h, the tightest limit tried and the
+  best at both. The evidence column shows the peer price and which group
+  set it.
 - **Expected profit over the selling horizon**, as carries: the chance to
   sell within the horizon's listings (3 at 8h) × net, less the deposits of
   the listings expected to expire; at least 10% of buy plus deposit.

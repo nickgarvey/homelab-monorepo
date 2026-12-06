@@ -163,12 +163,37 @@ other. Held-out listings XGBoost put at 60%+ sold 66%. The MLP grid
 and depth) moved AUC by under 0.005, so XGBoost, which needs no GPU, is the
 one in use.
 
+## Sale labels
+
+The Battle.net data has no sales, only listings that vanish. `auctions.sql`
+gives each vanished copy a chance that it was bought (`p_sale`), and the
+models train on that chance. Buyers take the cheapest copy: of the user's
+own auctions (2026-11-29 to 12-06, 534 with a known end, matched to
+Journalator by `deploy-research/sales/groundtruth.py`), copies that were not
+the cheapest of their key sold 7% of the time when they vanished, the
+cheapest 36%. So a copy that vanished at LONG or VERY_LONG above 1.25× the
+vendor price (under it bots buy to vendor) while the cheapest of its key
+gets its group's buy share, and every other vanish gets 0. A group (house,
+quality, price band) measures it from copies seen at LONG or VERY_LONG: the
+cheapest ones vanish by the next snapshot faster than the others, which no
+buyer takes, and the excess is buying. It is 60-88% for most groups, and 0
+for uncommon gear over 20g. Copies at one identical price that vanish
+together share one buyer's chance.
+
+The rule this replaced (vanished at LONG with no similar copy posted within
+the hour) had 57% precision and 52% recall on the user's auctions, and on
+110, where bots post all the time, 82% of vanished copies have a similar
+copy posted within the hour, so it dropped most of 110's sales. Over
+2026-11-29 to 12-06 the new labels give 288k expected gear sales on 110
+(the old rule: 110k) and 19.5k on 116 (17.7k); 9% of new listings on
+either house sell within 8h.
+
 ## Peer price
 
 `nn/peers.py` prices a key against similar gear, as of any time, and
 `candidates_all.csv` carries it (`peer_fair`, `peer_level`, `peer_n_key`,
 `peer_dropped`) for wow-trade's gear screen, which drops a pick listed
-above 1.5× it. The group is the finest of these with enough sold keys: the
+above 1.25× it. The group is the finest of these with enough sold keys: the
 item's other suffixes (3 keys); slot, armor or weapon type, quality,
 5-level band and suffix (5); the same without the suffix (5); slot,
 quality and 10-level band (3). Its price is the median over its keys of
@@ -181,46 +206,48 @@ together at 55g 28s 46c had set a 55g list price; its peer price, from the
 item's other suffixes, was 3g 36s, against real sales at 1g 90s-3g.
 
 Measured on 2026-12-06 with `deploy-research/gear/peerbake.py` and
-`peerreport.py` (the screen replayed every 8h from 12-02 to 12-05, 11
-rounds, models retrained daily, picks settled on the key's strict sales
-with the `pulled` rule, unsold copies marked at vendor, picks needing a
-10% expected return and the deposit rule), at the 24h horizon:
+`peerreport.py`: the screen replayed every 8h from 12-02 to 12-05 (11
+rounds), models retrained daily on the sale chances of [Sale
+labels](#sale-labels), picks needing a 10% expected return and the deposit
+rule, each pick settled on 10 draws of the sales that followed (every sale
+happens with its chance), unsold copies marked at vendor. Profit is the
+mean over draws; the range is the 5th-95th percentile of the return over
+items.
 
-| Picks listed at most | Model | Picks | Sold | Profit | Per gold-day (5th-95th pct over items) |
+| Picks listed at most | Model | 24h profit | 24h per gold-day | 48h profit | 48h per gold-day |
 |---|---|---|---|---|---|
-| any price | XGBoost (today's) | 909 | 19% | −440g | −46% (−61% to −25%) |
-| any price | XGBoost + peer features, no item ids | 921 | 18% | −445g | −47% |
-| any price | peer features only (logistic) | 939 | 18% | −455g | −46% |
-| 3× peer price | XGBoost | 578 | 27% | +15g | +4% (−16% to +28%) |
-| 1.5× peer price | XGBoost | 382 | 35% | +62g | +28.5% (−1% to +60%) |
-| 1.5× peer price | XGBoost + peer features | 382 | 33% | +54g | +24% |
-| 1.5× peer price | peer features only | 382 | 33% | +21g | +9% |
-| 1.25× peer price | XGBoost | 285 | 36% | +25g | +17% |
+| any price | XGBoost (today's) | −201g | −15% | −674g | −25% |
+| any price | deep model | −34g | −3% | −462g | −21% |
+| 1.5× peer price | XGBoost | +43g | +6% | +104g | +16% (+6% to +27%) |
+| 1.5× peer price | deep model | +46g | +7% | +134g | +21% (+10% to +35%) |
+| 1.25× peer price | XGBoost | +79g | +15% (+3% to +27%) | +120g | +29% |
+| 1.25× peer price | XGBoost + peer features | +73g | +14% | +133g | +34% |
+| 1.25× peer price | deep model | +81g | +15% (+3% to +29%) | +143g | +36% (+21% to +56%) |
+| 1.25× peer price | peer features only | +60g | +11% | +118g | +29% |
+| 1.25× peer price | own record | +64g | +12% | +111g | +28% |
 
-The list price decides the outcome, not the sell model: about 40% of the
-uncapped picks listed over 3× their peer price, most at 1c under a far
-too dear cheapest copy (a 1,000g list against a 101g peer price). At 48h
-the 1.5× cap gives XGBoost +25g (+7%). XGBoost stays best or tied at every
-cap. Nine rounds before the raids open on 2026-12-09, so noisy.
+The list price decides most of the outcome: uncapped picks list far above
+what similar gear sells for (a 1,000g list against a 101g peer price), and
+a tighter limit is better at both horizons. Among the sell models the deep
+model is best or tied everywhere. Nine rounds before the raids open on
+2026-12-09, so noisy.
 
-Two alternatives were tried in the same replay (2026-12-06) and not
-adopted:
+**A CheapUpgrades price** (`nn/cuprice.py`) was tried too and not adopted:
+for each spec, level and slot group where the key is an upgrade, the most
+it could cost and still be the top pick against the copies listed now,
+weighted by the players there. 78% of candidates are the top pick for half
+their players at no price (a cheaper similar upgrade is listed for most
+buyers). Limits on it leave 25-200 picks that mostly lose (24h: −14g to
++29g by model at the 10% share), and added to the 1.5× peer limit they
+cut profit.
 
-- **A CheapUpgrades price** (`nn/cuprice.py`): for each spec, level and
-  slot group where the key is an upgrade, the most it could cost and still
-  be the top pick against the copies listed now, weighted by the players
-  there. Limiting picks to the price that wins 10% of those players gave
-  XGBoost +46% per gold-day at 24h, but on 78 picks and 27g against the
-  peer limit's 382 and 62g, and lost 21% at 48h. Combined with the peer
-  limit it added nothing robust. 78% of candidates win half their players
-  at no price: a cheaper similar upgrade is listed for most buyers.
-- **A deep sell model** (`nn/dnn.py`: a residual MLP with embeddings of the
-  item, key, suffix, slot, type, quality, level band and house, the item
-  and key ids dropped 80% of the time in training). On held-out listings
-  (`deploy-research/gear/listingbench.py`) its AUC was 0.871 on 110 and
-  0.819 on 116 against XGBoost's 0.870 and 0.812, but its picks did no
-  better: +19.5% per gold-day at 24h under the 1.5× peer limit against
-  XGBoost's +28.5%, tied at 48h (+6.6% and +6.7%).
+**The deep model** (`nn/dnn.py`) is a residual MLP over the same features
+plus the peer features, with embeddings of the item, key, suffix, slot,
+type, quality, level band and house; the item and key ids are dropped 80%
+of the time in training so it learns from the kind of gear (at 30% it was
+worse than XGBoost, with no ids at all much worse). On held-out listings
+(`deploy-research/gear/listingbench.py`, 12-04/05) its AUC is 0.884 on 110
+and 0.843 on 116, against XGBoost's 0.876 and 0.827.
 
 ## Suffixed items on 116
 
@@ -262,16 +289,7 @@ Measured on 2026-12-02 over 2026-11-29 to 12-03 with the research version
   at 50g by default, and ranks by gain ÷ (price + 0.15 × max(50s, L² ×
   2.5s)). Unless the player picks a spec it uses the class's first, so
   Paladins default to Holy and Priests to Discipline.
-- **Sales:** on 110 bots cancel and repost gear every hour, often under a
-  different suffix, and vendor-flippers buy near the vendor price. A strict
-  sale is a listing that vanishes at LONG or VERY_LONG time left, with no
-  listing of the same item (any suffix) reappearing within ±15 % of its
-  price, at above 1.25× vendor: about 85k on 110 and 13k on 116 over the 4
-  days. Of new gear listings, 10.8 % on 116 and 5.0 % on 110 sold within 8h.
-  A copy that vanished together with another copy of the same key at the
-  identical price, in the same snapshot, is a seller pulling a batch and
-  not a sale (`pulled`): over 2026-12-01 to 12-06 that was 24.6 % of 110's
-  strict sales (98k of 555k gold) and 16.2 % of 116's.
+- **Sales:** see [Sale labels](#sale-labels).
 - **What predicts a sale:** being CheapUpgrades' headline pick for many
   players at its price. Trained before 12-01 16:00 and tested after, it
   raised 116's per-listing AUC from 0.723 to 0.740 (gradient boosting 0.727

@@ -21,14 +21,14 @@ def recal_x(p, route, lr):
     cols.append(np.nan_to_num(np.asarray(lr, dtype=float)))
     return np.column_stack(cols)
 
-# History of each listing as of its first sighting: 8h sales and new listings of its key (item+suffix)
+# History of each listing as of its first sighting: expected 8h sales (p_sale_8h, auctions.sql) and new listings of its key (item+suffix)
 # and item, over everything and the last 72h, counting only listings first seen 10h+ before it.
 HIST = """
 CREATE OR REPLACE TABLE hist AS
 WITH a AS (
   SELECT house, auction_id, item_id, bonus, first_seen, unit_price,
-         is_new::INT AS n, sale_8h::INT AS s8,
-         CASE WHEN sale_8h THEN ln(unit_price) END AS lps
+         is_new::INT AS n, p_sale_8h AS s8,
+         p_sale_8h * ln(unit_price) AS lps
   FROM auctions)
 SELECT house, auction_id,
   sum(n) OVER wk AS k_new, sum(s8) OVER wk AS k_s8, sum(lps) OVER wk AS k_lps,
@@ -53,8 +53,8 @@ OTHER = """
 CREATE OR REPLACE TABLE hist_other AS
 WITH run AS (
   SELECT DISTINCT ON (house, item_id, first_seen) house, item_id, first_seen,
-         sum(is_new::INT) OVER w AS o_new, sum(sale_8h::INT) OVER w AS o_s8,
-         sum(CASE WHEN sale_8h THEN ln(unit_price) END) OVER w AS o_lps
+         sum(is_new::INT) OVER w AS o_new, sum(p_sale_8h) OVER w AS o_s8,
+         sum(p_sale_8h * ln(unit_price)) OVER w AS o_lps
   FROM auctions
   WINDOW w AS (PARTITION BY house, item_id ORDER BY first_seen
                RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)),
@@ -73,18 +73,18 @@ WITH t AS (SELECT house, max(snapshot_time) AS now FROM snaps GROUP BY house),
 a AS (SELECT x.*, t.now FROM auctions x JOIN t USING (house)
       WHERE x.first_seen <= t.now - INTERVAL 10 HOUR)
 SELECT house, item_id, bonus,
-       sum(is_new::INT) AS k_new, sum(sale_8h::INT) AS k_s8,
-       sum(CASE WHEN sale_8h THEN ln(unit_price) END) AS k_lps,
+       sum(is_new::INT) AS k_new, sum(p_sale_8h) AS k_s8,
+       sum(p_sale_8h * ln(unit_price)) AS k_lps,
        sum(is_new::INT) FILTER (first_seen > now - INTERVAL 82 HOUR) AS k_new72,
-       sum(sale_8h::INT) FILTER (first_seen > now - INTERVAL 82 HOUR) AS k_s872
+       sum(p_sale_8h) FILTER (first_seen > now - INTERVAL 82 HOUR) AS k_s872
 FROM a GROUP BY ALL
 """
 NOW_ITEM = NOW.replace('item_id, bonus,', 'item_id,').replace('k_', 'i_')
 NOW_OTHER = """
 WITH t AS (SELECT house, max(snapshot_time) AS now FROM snaps GROUP BY house)
 SELECT CASE x.house WHEN 110 THEN 116 ELSE 110 END AS house, x.item_id,
-       count(*) FILTER (x.is_new) AS o_new, count(*) FILTER (x.sale_8h) AS o_s8,
-       avg(ln(x.unit_price)) FILTER (x.sale_8h) AS o_lps_mean
+       count(*) FILTER (x.is_new) AS o_new, sum(x.p_sale_8h) AS o_s8,
+       sum(x.p_sale_8h * ln(x.unit_price)) / nullif(sum(x.p_sale_8h), 0) AS o_lps_mean
 FROM auctions x JOIN t ON t.house = (CASE x.house WHEN 110 THEN 116 ELSE 110 END)
 WHERE x.first_seen <= t.now - INTERVAL 10 HOUR
 GROUP BY ALL
@@ -138,7 +138,7 @@ class SellModel:
         gm.log(f'xgb sell model: train {len(tr)}, calibrate {len(va)} (from {cut:%Y-%m-%d %H:%M} UTC)')
         self.f = bo.fit_gbm(tr, va, use_ids=True)
         pv = self.f(va)
-        self.cal = {h: bo.platt(pv[va.house.values == h], va.sale_8h.values[va.house.values == h].astype(int))
+        self.cal = {h: bo.platt(pv[va.house.values == h], bo.label(va)[va.house.values == h])
                     for h in (110, 116)}
         y = va.sale_8h.values.astype(int)
         for h in (110, 116):

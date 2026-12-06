@@ -439,7 +439,7 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 	}
 	if c.PeerFair > 0 {
 		if float64(list) > GearMaxOverPeer*c.PeerFair {
-			return drop(fmt.Sprintf("list %s is over %.1f× the peer price %s (%s)", money(list), GearMaxOverPeer, money(int64(c.PeerFair)), peerLevelName(c.PeerLevel)))
+			return drop(fmt.Sprintf("list %s is over %g× the peer price %s (%s)", money(list), GearMaxOverPeer, money(int64(c.PeerFair)), peerLevelName(c.PeerLevel)))
 		}
 		flags = append(flags, fmt.Sprintf("peer price %s (%s)", money(int64(c.PeerFair)), peerLevelName(c.PeerLevel)))
 		if c.PeerDropped > 0 {

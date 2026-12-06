@@ -19,17 +19,17 @@ def asof_hist(con, t):
     ts = _ts(t)
     base = f"(SELECT * FROM auctions WHERE first_seen <= TIMESTAMPTZ '{ts}' - INTERVAL 10 HOUR)"
     w72 = f"first_seen > TIMESTAMPTZ '{ts}' - INTERVAL 82 HOUR"
-    k = con.sql(f"""SELECT house, item_id, bonus, sum(is_new::INT) k_new, sum(sale_8h::INT) k_s8,
-        sum(CASE WHEN sale_8h THEN ln(unit_price) END) k_lps,
-        sum(is_new::INT) FILTER ({w72}) k_new72, sum(sale_8h::INT) FILTER ({w72}) k_s872
+    k = con.sql(f"""SELECT house, item_id, bonus, sum(is_new::INT) k_new, sum(p_sale_8h) k_s8,
+        sum(p_sale_8h * ln(unit_price)) k_lps,
+        sum(is_new::INT) FILTER ({w72}) k_new72, sum(p_sale_8h) FILTER ({w72}) k_s872
         FROM {base} GROUP BY ALL""").df()
-    i = con.sql(f"""SELECT house, item_id, sum(is_new::INT) i_new, sum(sale_8h::INT) i_s8,
-        sum(CASE WHEN sale_8h THEN ln(unit_price) END) i_lps,
-        sum(is_new::INT) FILTER ({w72}) i_new72, sum(sale_8h::INT) FILTER ({w72}) i_s872
+    i = con.sql(f"""SELECT house, item_id, sum(is_new::INT) i_new, sum(p_sale_8h) i_s8,
+        sum(p_sale_8h * ln(unit_price)) i_lps,
+        sum(is_new::INT) FILTER ({w72}) i_new72, sum(p_sale_8h) FILTER ({w72}) i_s872
         FROM {base} GROUP BY ALL""").df()
     o = con.sql(f"""SELECT CASE house WHEN 110 THEN 116 ELSE 110 END AS house, item_id,
-        count(*) FILTER (is_new) o_new, count(*) FILTER (sale_8h) o_s8,
-        avg(ln(unit_price)) FILTER (sale_8h) o_lps_mean FROM {base} GROUP BY ALL""").df()
+        count(*) FILTER (is_new) o_new, sum(p_sale_8h) o_s8,
+        sum(p_sale_8h * ln(unit_price)) / nullif(sum(p_sale_8h), 0) o_lps_mean FROM {base} GROUP BY ALL""").df()
     return k, i, o
 
 

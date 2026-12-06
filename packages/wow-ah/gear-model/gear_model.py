@@ -733,7 +733,7 @@ def listing_frame(a, con, var):
     con.execute("CREATE OR REPLACE TABLE vf AS SELECT * FROM vf_df")
     df = con.sql("""
         WITH ia AS (SELECT house, snapshot_time, item_id, sum(n_auctions) AS n_item FROM snap_var GROUP BY ALL)
-        SELECT x.house, x.auction_id, x.first_seen, x.unit_price, x.sale_strict, x.sale_8h,
+        SELECT x.house, x.auction_id, x.first_seen, x.unit_price, x.sale_strict, x.sale_8h, x.p_sale_8h,
                x.last_seen, x.van_long, v.*,
                sv.min_price AS var_min, sv.n_auctions AS n_var, ia.n_item,
                (x.unit_price <= sv.min_price) AS is_cheapest,

@@ -1,5 +1,5 @@
 # A deep sell model for gear listings: a residual MLP over the numeric features with learned embeddings of the item, key, suffix, slot, armor or weapon type, quality, level band and house, the item and key embeddings dropped often so it learns from the kind of gear.
-"""fit_dnn(tr, va, num_cols) trains on tr (sale_8h labels), early-stops on
+"""fit_dnn(tr, va, num_cols) trains on tr (p_sale_8h labels, else sale_8h), early-stops on
 va's log loss and returns pred(d) -> p. Needs torch with CUDA (gear-model-nn).
 
 Categorical inputs (0 = unseen in training): item_id, key (item:bonus),
@@ -17,6 +17,10 @@ import numpy as np
 import pandas as pd
 
 EPS = 1e-4
+
+
+def label(d):
+    return (d.p_sale_8h if 'p_sale_8h' in d else d.sale_8h).astype(float).values
 CATS = ('item_id', 'key', 'bonus', 'slot', 'kind', 'quality', 'band', 'house')
 DROPPABLE = ('item_id', 'key')
 
@@ -35,7 +39,6 @@ def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd
             epochs=40, batch=16384, lr=1e-3, patience=6):
     import torch
     import torch.nn as nn
-    from sklearn.metrics import log_loss
     torch.manual_seed(seed)
     np.random.seed(seed)
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -79,9 +82,9 @@ def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd
             return self.out(self.blocks(self.inp(torch.cat([x] + e, 1)))).squeeze(1)
 
     xtr, itr = enc(tr)
-    ytr = torch.tensor(tr.sale_8h.astype('float32').values, device=dev)
+    ytr = torch.tensor(label(tr).astype('float32'), device=dev)
     xva, iva = enc(va)
-    yva = va.sale_8h.astype(int).values
+    yva = label(va)
     net = Net().to(dev)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=wd)
     steps = epochs * ((len(xtr) + batch - 1) // batch)
@@ -114,7 +117,8 @@ def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
             opt.step()
             sched.step()
-        ll = log_loss(yva, np.clip(predict(xva, iva), EPS, 1 - EPS))
+        pv = np.clip(predict(xva, iva), EPS, 1 - EPS)
+        ll = float(-np.mean(yva * np.log(pv) + (1 - yva) * np.log(1 - pv)))
         if ll < best - 1e-5:
             best, bad = ll, 0
             best_state = {k: v.detach().clone() for k, v in net.state_dict().items()}

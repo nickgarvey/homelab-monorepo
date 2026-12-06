@@ -54,7 +54,7 @@ def split(L, t):
 
 def per_house_platt(f, va):
     pv = f(va)
-    cal = {h: bo.platt(pv[va.house.values == h], va.sale_8h.values[va.house.values == h].astype(int))
+    cal = {h: bo.platt(pv[va.house.values == h], bo.label(va)[va.house.values == h])
            for h in (110, 116)}
 
     def pred(d):
@@ -87,7 +87,7 @@ def train_peer(L, t, sample=600000):
         x['lr_h116'] = x.lr_fair * x.house116
         return x
     sc = StandardScaler().fit(X(tr))
-    m = LogisticRegression(C=1.0, max_iter=3000).fit(sc.transform(X(tr)), tr.sale_8h.astype(int))
+    m = bo.fit_soft_logistic(sc.transform(X(tr)), bo.label(tr), C=1.0, max_iter=3000)
     bo.log(f'  peer logistic on {len(tr)} listings: ' +
            ', '.join(f'{c} {w:+.2f}' for c, w in zip(X(tr).columns, m.coef_[0])))
 
@@ -248,9 +248,9 @@ def main():
     c = pd.concat(allc, ignore_index=True)
     for H in horizons:
         ch = c[c.t + pd.to_timedelta(c.delay, unit='h') + pd.Timedelta(hours=H) <= last]
-        ch = sim.settle(con, ch, H)
+        ch = sim.settle_draws(con, ch, H)
         ch.to_parquet(os.path.join(a.out, f'cands_{H}.parquet'), index=False)
-        bo.log(f'H={H}: {len(ch)} candidates over {ch.t.nunique()} decision times, {ch.sold_at.notna().mean():.1%} would sell')
+        bo.log(f'H={H}: {len(ch)} candidates over {ch.t.nunique()} decision times, {ch.p_sold.mean():.1%} would sell')
 
 
 if __name__ == '__main__':

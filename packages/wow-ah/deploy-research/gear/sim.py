@@ -38,7 +38,7 @@ def train_model(L, t):
     va = L[(L.first_seen >= known - pd.Timedelta('24h')) & (L.first_seen < known)]
     f = bo.fit_gbm(tr, va, use_ids=True)
     pv = f(va)
-    cal = {h: bo.platt(pv[va.house.values == h], va.sale_8h.values[va.house.values == h].astype(int)) for h in (110, 116)}
+    cal = {h: bo.platt(pv[va.house.values == h], bo.label(va)[va.house.values == h]) for h in (110, 116)}
 
     def pred(d):
         p = f(d)
@@ -56,17 +56,17 @@ def asof_hist(con, t):
     ts = t.strftime('%Y-%m-%d %H:%M:%S+00')
     base = f"(SELECT * FROM auctions WHERE first_seen <= TIMESTAMPTZ '{ts}' - INTERVAL 10 HOUR)"
     w72 = f"first_seen > TIMESTAMPTZ '{ts}' - INTERVAL 82 HOUR"
-    k = con.sql(f"""SELECT house, item_id, bonus, sum(is_new::INT) k_new, sum(sale_8h::INT) k_s8,
-        sum(CASE WHEN sale_8h THEN ln(unit_price) END) k_lps,
-        sum(is_new::INT) FILTER ({w72}) k_new72, sum(sale_8h::INT) FILTER ({w72}) k_s872
+    k = con.sql(f"""SELECT house, item_id, bonus, sum(is_new::INT) k_new, sum(p_sale_8h) k_s8,
+        sum(p_sale_8h * ln(unit_price)) k_lps,
+        sum(is_new::INT) FILTER ({w72}) k_new72, sum(p_sale_8h) FILTER ({w72}) k_s872
         FROM {base} GROUP BY ALL""").df()
-    i = con.sql(f"""SELECT house, item_id, sum(is_new::INT) i_new, sum(sale_8h::INT) i_s8,
-        sum(CASE WHEN sale_8h THEN ln(unit_price) END) i_lps,
-        sum(is_new::INT) FILTER ({w72}) i_new72, sum(sale_8h::INT) FILTER ({w72}) i_s872
+    i = con.sql(f"""SELECT house, item_id, sum(is_new::INT) i_new, sum(p_sale_8h) i_s8,
+        sum(p_sale_8h * ln(unit_price)) i_lps,
+        sum(is_new::INT) FILTER ({w72}) i_new72, sum(p_sale_8h) FILTER ({w72}) i_s872
         FROM {base} GROUP BY ALL""").df()
     o = con.sql(f"""SELECT CASE house WHEN 110 THEN 116 ELSE 110 END AS house, item_id,
-        count(*) FILTER (is_new) o_new, count(*) FILTER (sale_8h) o_s8,
-        avg(ln(unit_price)) FILTER (sale_8h) o_lps_mean FROM {base} GROUP BY ALL""").df()
+        count(*) FILTER (is_new) o_new, sum(p_sale_8h) o_s8,
+        sum(p_sale_8h * ln(unit_price)) / nullif(sum(p_sale_8h), 0) o_lps_mean FROM {base} GROUP BY ALL""").df()
     return k, i, o
 
 
@@ -161,6 +161,36 @@ def settle(con, c, H):
     first = m.groupby('cid').sold_at.min()
     c['sold_at'] = c.cid.map(first)
     return c
+
+
+DRAWS = 10
+
+
+def settle_draws(con, c, H, draws=DRAWS, seed=0):
+    """settle() for sales known only as a chance (p_sale, auctions.sql): in each of DRAWS draws every
+    sale event of the cheapest copy happens with its chance, the same draw for every candidate, and
+    the candidate sells at the first event at or above its price within H of listing. Adds
+    sold_at_<k> per draw, sold_at = draw 0, and p_sold, the share of draws in which it sold."""
+    s = con.sql("""
+        SELECT a.house, a.item_id, a.bonus, a.last_seen AS sold_at, a.unit_price AS sold_price, a.p_sale
+        FROM auctions a WHERE a.p_sale > 0""").df()
+    s['sold_at'] = pd.to_datetime(s.sold_at, utc=True)
+    u = np.random.default_rng(seed).random((len(s), draws))
+    c = c.reset_index(drop=True)
+    c['cid'] = np.arange(len(c))
+    c['tl'] = c.t + pd.to_timedelta(c.delay, unit='h')
+    s['eid'] = np.arange(len(s))
+    m = c[['cid', 'house', 'item_id', 'bonus', 'list', 'tl']].merge(s, on=['house', 'item_id', 'bonus'])
+    m = m[(m.sold_at > m.tl) & (m.sold_at <= m.tl + pd.Timedelta(hours=H)) & (m.sold_price >= m.list)]
+    sold = np.zeros(len(c))
+    for k in range(draws):
+        mk = m[u[m.eid.values, k] < m.p_sale.values]
+        first = mk.groupby('cid').sold_at.min()
+        c[f'sold_at_{k}'] = c.cid.map(first)
+        sold += c[f'sold_at_{k}'].notna().values
+    c['sold_at'] = c['sold_at_0']
+    c['p_sold'] = sold / draws
+    return c.drop(columns='cid')
 
 
 def main():

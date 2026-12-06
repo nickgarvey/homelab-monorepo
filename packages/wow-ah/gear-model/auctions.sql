@@ -5,7 +5,7 @@
 --   wowgd_root  local copy of s3://wow-gamedata, e.g. ~/wow-gamedata
 --   since       first snapshot time to read (TIMESTAMPTZ)
 -- and the table item_sell (item_id, sell, sell_source).
--- It leaves three tables for the script: snaps, auctions, snap_var.
+-- It leaves four tables for the script: snaps, auctions, snap_var, sale_share.
 --
 -- Per auction (auction_id is unique within a house): first and last sighting,
 -- the time_left at each, unit price. Outcome flags:
@@ -19,10 +19,27 @@
 --                 unit price vanished with LONG or VERY_LONG left in the same
 --                 snapshot: one seller pulling a batch, not buyers (four copies of
 --                 Mighty Armsplints of the Prophet at 55g 28s 46c on 110, 2026-12-06)
---   sale_strict   van_long, not pulled, no relist of either kind, and (where the
---                 vendor sell price is known) unit price above 1.25x that price
---   sale_8h       sale_strict within 8h of first sighting (a stand-in for "sold
---                 during one 8h listing")
+--   cheapest_at_vanish  the cheapest single copy of its item+bonus at its last sighting
+--   p_sale        the chance it was bought: for a van_long copy above 1.25x the
+--                 vendor price (under it, bots buy to vendor) that was the cheapest
+--                 of its key, its group's buy share (sale_share) divided by the
+--                 copies at its price that vanished with it (a pulled batch is at
+--                 most one buyer's); 0 otherwise. Relists are not evidence either
+--                 way: on 110, 82% of van_long copies have a similar copy posted
+--                 within the hour, because bots post all the time.
+--   p_sale_8h     p_sale for copies gone within 8h of their first sighting
+--   sale_strict   p_sale >= 0.5: the yes/no sale the price statistics use
+--   sale_8h       sale_strict within 8h of first sighting
+--
+-- sale_share, per house, quality and price band: of the copies seen with LONG
+-- or VERY_LONG left at a snapshot (they can't expire before the next), the
+-- share of the cheapest ones gone by the next snapshot above the share of the
+-- others (which no buyer takes, so they measure cancelling), as a share of
+-- the first: the part of the cheapest copies' vanishing that is buying. Groups
+-- with under 2,000 cheapest sightings take the house's figure. Checked against
+-- the user's own auctions on 2026-12-06 (deploy-research/sales): copies not
+-- the cheapest sold 7% of the time when they vanished, the cheapest 36%; the
+-- old relist-based rule had 57% precision and 52% recall.
 
 SET TimeZone = 'UTC';
 
@@ -93,6 +110,46 @@ CREATE OR REPLACE TEMP TABLE rel AS
            AND n.unit_price BETWEEN v.unit_price * 0.85 AND v.unit_price * 1.15
   GROUP BY 1, 2;
 
+
+-- Cheapest single-unit buyout per item+bonus per snapshot: what CheapUpgrades
+-- keeps from a scan (it ignores stacks > 1).
+CREATE OR REPLACE TABLE snap_var AS
+  SELECT house, snapshot_time, item_id, bonus,
+         min(unit_price) FILTER (quantity = 1) AS min_price,
+         count(*) AS n_auctions
+  FROM gl GROUP BY ALL;
+
+CREATE OR REPLACE TEMP TABLE band AS
+  SELECT e.house, e.auction_id, coalesce(i.quality::VARCHAR, '?') AS q,
+         CASE WHEN e.unit_price < 10000 THEN '<1g' WHEN e.unit_price < 50000 THEN '1-5g'
+              WHEN e.unit_price < 200000 THEN '5-20g' ELSE '20g+' END AS band,
+         vd.vendor_price IS NULL OR e.unit_price > 1.25 * vd.vendor_price AS above_vendor
+  FROM ev e LEFT JOIN gd_item i USING (item_id) LEFT JOIN vendor vd USING (item_id);
+
+CREATE OR REPLACE TEMP TABLE sight AS
+  SELECT e.house, b.q, b.band, s.snapshot_time = e.last_seen AND e.vanished AS gone,
+         e.unit_price <= v.min_price AS cheapest
+  FROM ev e
+  JOIN band b USING (house, auction_id)
+  JOIN snaps s ON s.house = e.house AND s.snapshot_time BETWEEN e.first_seen AND e.last_seen AND s.nxt IS NOT NULL
+  JOIN snap_var v ON v.house = e.house AND v.snapshot_time = s.snapshot_time AND v.item_id = e.item_id AND v.bonus = e.bonus
+  WHERE b.above_vendor
+    AND (CASE WHEN s.snapshot_time = e.last_seen THEN e.last_time_left ELSE e.first_time_left END) IN ('LONG', 'VERY_LONG');
+
+CREATE OR REPLACE TABLE sale_share AS
+  WITH g AS (
+    SELECT house, q, band, count(*) FILTER (cheapest) AS n_cheap,
+           avg(gone::INT) FILTER (cheapest) AS h_cheap, avg(gone::INT) FILTER (NOT cheapest) AS h_other
+    FROM sight GROUP BY ALL),
+  h AS (
+    SELECT house, avg(gone::INT) FILTER (cheapest) AS h_cheap, avg(gone::INT) FILTER (NOT cheapest) AS h_other
+    FROM sight GROUP BY ALL)
+  SELECT g.house, g.q, g.band, g.n_cheap, g.h_cheap, g.h_other,
+         greatest(0, least(1, CASE WHEN g.n_cheap >= 2000 AND g.h_cheap > 0 AND g.h_other IS NOT NULL
+                                   THEN (g.h_cheap - g.h_other) / g.h_cheap
+                                   ELSE (h.h_cheap - h.h_other) / h.h_cheap END)) AS share
+  FROM g JOIN h USING (house);
+
 CREATE OR REPLACE TEMP TABLE pulled AS
   SELECT house, auction_id FROM ev
   WHERE vanished AND last_long
@@ -105,20 +162,25 @@ CREATE OR REPLACE TABLE auctions AS
          coalesce(r.relist, false) AS relist, coalesce(r.relist_any, false) AS relist_any,
          v.vendor_price,
          p.auction_id IS NOT NULL AS pulled,
-         e.vanished AND e.last_long AND r.auction_id IS NULL AND p.auction_id IS NULL
-           AND (v.vendor_price IS NULL OR e.unit_price > 1.25 * v.vendor_price) AS sale_strict,
-         e.vanished AND e.last_long AND r.auction_id IS NULL AND p.auction_id IS NULL
-           AND (v.vendor_price IS NULL OR e.unit_price > 1.25 * v.vendor_price)
-           AND e.last_seen - e.first_seen < INTERVAL 8 HOUR AS sale_8h
+         e.unit_price <= sv.min_price AS cheapest_at_vanish,
+         CASE WHEN e.vanished AND e.last_long AND b.above_vendor AND e.unit_price <= sv.min_price
+              THEN sh.share / count(*) OVER (PARTITION BY e.house, e.item_id, e.bonus, e.unit_price, e.last_seen,
+                                                          e.vanished AND e.last_long)
+              ELSE 0 END AS p_sale
   FROM ev e
-  LEFT JOIN rel r USING (house, auction_id)
-  LEFT JOIN pulled p USING (house, auction_id)
-  LEFT JOIN vendor v USING (item_id);
+  JOIN band b ON b.house = e.house AND b.auction_id = e.auction_id
+  LEFT JOIN sale_share sh ON sh.house = e.house AND sh.q = b.q AND sh.band = b.band
+  LEFT JOIN snap_var sv ON sv.house = e.house AND sv.snapshot_time = e.last_seen AND sv.item_id = e.item_id
+                       AND sv.bonus = e.bonus
+  LEFT JOIN rel r ON r.house = e.house AND r.auction_id = e.auction_id
+  LEFT JOIN pulled p ON p.house = e.house AND p.auction_id = e.auction_id
+  LEFT JOIN vendor v ON v.item_id = e.item_id;
 
--- Cheapest single-unit buyout per item+bonus per snapshot: what CheapUpgrades
--- keeps from a scan (it ignores stacks > 1).
-CREATE OR REPLACE TABLE snap_var AS
-  SELECT house, snapshot_time, item_id, bonus,
-         min(unit_price) FILTER (quantity = 1) AS min_price,
-         count(*) AS n_auctions
-  FROM gl GROUP BY ALL;
+ALTER TABLE auctions ADD COLUMN p_sale_8h DOUBLE;
+ALTER TABLE auctions ADD COLUMN sale_strict BOOLEAN;
+ALTER TABLE auctions ADD COLUMN sale_8h BOOLEAN;
+UPDATE auctions SET
+  p_sale = coalesce(p_sale, 0),
+  p_sale_8h = CASE WHEN last_seen - first_seen < INTERVAL 8 HOUR THEN coalesce(p_sale, 0) ELSE 0 END,
+  sale_strict = coalesce(p_sale, 0) >= 0.5,
+  sale_8h = coalesce(p_sale, 0) >= 0.5 AND last_seen - first_seen < INTERVAL 8 HOUR;
