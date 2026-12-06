@@ -74,7 +74,7 @@ spec:
       containers:
         - name: collector
           # packages/wow-ah: the tag is the store hash of the image's contents.
-          image: oci.garvey.sh/wow-ah-collector:j9dqh0s6ch88jcas8l3g6cjlda0balzd
+          image: oci.garvey.sh/wow-ah-collector:f9vv3f0g20xwcrnl5b1iqh23vawb541h
           ports:
             - containerPort: 8080
               name: metrics

@@ -2,6 +2,7 @@ package collector
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"homelab/wow-ah/internal/snapshot"
@@ -25,6 +26,7 @@ type Metrics struct {
 	recipeCrawlRunning      prometheus.Gauge
 	recipes                 prometheus.Gauge
 	recipeLastCrawl         prometheus.Gauge
+	staticBuild             prometheus.Gauge
 }
 
 // NewMetrics registers on reg (nil: a private registry, for tests).
@@ -67,10 +69,12 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Recipes stored by the last complete crawl."}),
 		recipeLastCrawl: prometheus.NewGauge(prometheus.GaugeOpts{Name: "wowah_recipe_crawl_last_complete_seconds",
 			Help: "When the last recipe crawl finished, Unix seconds."}),
+		staticBuild: prometheus.NewGauge(prometheus.GaugeOpts{Name: "wowah_static_namespace_build",
+			Help: "The client build number in the Battle.net static namespace the item probe last saw (static-1.60.1_70399-forever-us: 70399)."}),
 	}
 	reg.MustRegister(m.Requests, m.snapshots, m.pollErrors, m.itemsChangedSameVersion, m.cycles,
 		m.lastModified, m.stale, m.itemsKnown, m.itemsPend, m.lastSuccess, m.bucketBytes,
-		m.recipesFetched, m.recipeTasksDropped, m.recipesPending, m.recipeCrawlRunning, m.recipes, m.recipeLastCrawl)
+		m.recipesFetched, m.recipeTasksDropped, m.recipesPending, m.recipeCrawlRunning, m.recipes, m.recipeLastCrawl, m.staticBuild)
 	return m
 }
 
@@ -91,6 +95,9 @@ func (m *Metrics) observe(c *Collector, err error) {
 	m.stale.Set(float64(len(c.stale())))
 	m.itemsKnown.Set(float64(len(c.st.Items)))
 	m.itemsPend.Set(float64(len(c.pending())))
+	if n, ok := namespaceBuild(c.st.StaticNamespace); ok {
+		m.staticBuild.Set(float64(n))
+	}
 	if !c.st.BucketMeasuredAt.IsZero() {
 		m.bucketBytes.Set(float64(c.st.BucketBytes))
 	}
@@ -104,4 +111,16 @@ func (m *Metrics) observe(c *Collector, err error) {
 		m.recipes.Set(float64(r.Count))
 		m.recipeLastCrawl.Set(float64(r.LastCrawl.Unix()))
 	}
+}
+
+// namespaceBuild is the build number in a static namespace such as
+// static-1.60.1_70399-forever-us.
+func namespaceBuild(ns string) (int, bool) {
+	_, rest, ok := strings.Cut(ns, "_")
+	if !ok {
+		return 0, false
+	}
+	num, _, _ := strings.Cut(rest, "-")
+	n, err := strconv.Atoi(num)
+	return n, err == nil
 }
