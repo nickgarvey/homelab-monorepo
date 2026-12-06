@@ -74,7 +74,8 @@ interval without asking.
    user to `/reload`: the next auctioneer turns the buy list into an Auctionator
    shopping list capped at each buy limit (a second list, "<name> (Booty
    Bay)", holds the 116→110 gear, bought at the end of the loop in Booty
-   Bay and listed on 110 the next loop), and since the cap checks only
+   Bay and listed on 110 the next loop) and deletes the lists from earlier
+   days, and since the cap checks only
    the cheapest listing, they check the price per unit in the buy dialog.
 7. **If over 30 minutes pass before they buy**, have them scan and `/reload`
    again and rerun the `plan` from step 6; the new list replaces the old.

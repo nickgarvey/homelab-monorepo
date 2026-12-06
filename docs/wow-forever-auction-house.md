@@ -171,7 +171,9 @@ hand uses `nix run .#wow-addons -- buy-list FILE.tsv --name "<Type>: <Mon D>,
 <h:mmam/pm>"`, e.g. "Recipes: Dec 3, 8:01pm". Both write the
 AuctionatorNeutralHouse_BuyList addon. After a /reload, the first
 auctioneer opened turns it into an Auctionator shopping list, once per
-list. Each item is an exact-name search, capped at the buy limit, and the
+list, and deletes the dated lists ("<Type>: <Mon D>, ...") from earlier
+days; lists without a date are left alone. Each item is an exact-name
+search, capped at the buy limit, and the
 quantity is filled in Auctionator's commodity buy dialog. Item tooltips
 show the cap and the planned list price. The cap is Auctionator's price
 filter, which checks only an item's cheapest listing. Buying more units

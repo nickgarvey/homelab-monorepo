@@ -13,6 +13,7 @@ local function check(cond, what)
 end
 
 local handler, messages, created, ns
+local lists = {}
 
 local function Reset(api)
   handler, messages, created, ns = nil, {}, {}, {}
@@ -30,6 +31,16 @@ local function Reset(api)
     Constants = {IsForever = true},
     Utilities = {Message = function(m) table.insert(messages, m) end},
     Tooltip = {ShowTipWithPricingDBKey = function(frame) frame:AddDoubleLine("Auction", "x") end},
+    Shopping = {ListManager = {
+      GetCount = function() return #lists end,
+      GetByIndex = function(_, i) return {GetName = function() return lists[i] end} end,
+      Delete = function(_, name)
+        for i, n in ipairs(lists) do
+          if n == name then table.remove(lists, i) return end
+        end
+        error("List doesn't exist")
+      end,
+    }},
     API = {v1 = api and {
       ConvertToSearchString = function(caller, t)
         return string.format("%s|%s|%s|%s|%s", caller, t.searchString, tostring(t.isExact), t.maxPrice, t.quantity)
@@ -115,13 +126,32 @@ check(messages[2] and messages[2]:find('"Plan: Dec 4, 9:30pm (Booty Bay)": 1 ite
 lines = Tooltip(17050)
 check(lines[2] == "Buy list: 1 at ≤ 9g 0s 0c in Booty Bay", "tooltip says where to buy: " .. tostring(lines[2]))
 
+-- 3c. Importing a list deletes the dated lists of other days, not today's
+-- earlier lists or undated ones.
+lists = {"Plan: Dec 3, 10:45pm", "Plan: Dec 3, 10:45pm (Booty Bay)", "Mats", "Plan: Dec 4, 8:00pm", "Recipes: Dec 3, 8:01pm",
+  "Plan: Dec 5, 9:00am", "Plan: Dec 5, 9:00am (Booty Bay)", "Plan for later"}
+Reset(true)
+AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 3600, name = "Plan: Dec 5, 9:30pm", items = LIST.items}
+Load()
+handler(nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
+check(table.concat(lists, ";") == "Mats;Plan: Dec 5, 9:00am;Plan: Dec 5, 9:00am (Booty Bay);Plan for later",
+  "other days' plan lists deleted: " .. table.concat(lists, ";"))
+check(messages[1] == "Neutral House: deleted 4 shopping lists from earlier days", "chat line: " .. tostring(messages[1]))
+lists = {"Mats"}
+Reset(true)
+AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 3700, name = "Carry 3", items = LIST.items}
+Load()
+handler(nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
+check(#lists == 1 and not messages[1]:find("deleted", 1, true), "an undated list deletes nothing")
+lists = {}
+
 -- 4. No API: a message, no error.
 Reset(false)
 AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 4000, name = "x", items = LIST.items}
 Load()
 local ok = pcall(handler, nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
 check(ok and messages[1] and messages[1]:find("API not found", 1, true) ~= nil, "missing API: message, no error")
-check(AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED == 3500, "missing API: stamp not advanced")
+check(AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED == 3700, "missing API: stamp not advanced")
 
 -- 5. No list: no frame, no tooltip hook, nothing shared.
 Reset(true)

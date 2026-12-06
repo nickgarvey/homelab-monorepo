@@ -11,6 +11,10 @@
 -- the maximum, and its commodity buy dialog starts at the quantity. The
 -- maximum checks only the cheapest listing: a bigger quantity buys up the
 -- ladder, so the dialog's price per unit is what to check against the line.
+--
+-- Importing a list ("Plan: Dec 5, 9:30pm") deletes the dated lists from
+-- other days ("Plan: Dec 4, 8:00pm", "Recipes: Dec 3, 8:01pm" and their Booty
+-- Bay lists); the day's earlier lists and lists without a date stay.
 
 local _, ns = ...
 ns = ns or {}
@@ -72,6 +76,37 @@ local function SearchTerms(house)
   return terms
 end
 
+-- The day in a dated list name "<Type>: <Mon D>, <h:mmam/pm>": "Dec 5" from
+-- "Plan: Dec 5, 9:30pm". nil for other names.
+local function ListDay(name)
+  return type(name) == "string" and name:match("^%a+: (%a+ %d+), %d+:%d%d[ap]m") or nil
+end
+
+-- Deletes the dated Auctionator shopping lists from days other than the
+-- imported list's. Auctionator's API has no list delete, so this uses its
+-- list manager, as CreateShoppingList does to replace a list.
+local function DeleteOldLists()
+  local today = ListDay(list.name)
+  local manager = Auctionator.Shopping and Auctionator.Shopping.ListManager
+  if today == nil or not (manager and manager.GetCount and manager.GetByIndex and manager.Delete) then
+    return
+  end
+  local old = {}
+  for i = 1, manager:GetCount() do
+    local name = manager:GetByIndex(i):GetName()
+    local day = ListDay(name)
+    if day ~= nil and day ~= today then
+      table.insert(old, name)
+    end
+  end
+  for _, name in ipairs(old) do
+    manager:Delete(name)
+  end
+  if #old > 0 then
+    Message(string.format("deleted %d shopping list%s from earlier days", #old, #old == 1 and "" or "s"))
+  end
+end
+
 local function Import()
   if list == nil or (AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST_IMPORTED or 0) >= list.generated then
     return
@@ -81,6 +116,7 @@ local function Import()
     Message("Auctionator's shopping list API not found; buy list not loaded")
     return
   end
+  DeleteOldLists()
   for _, house in ipairs({ 110, 116 }) do
     local terms = SearchTerms(house)
     if #terms > 0 then
