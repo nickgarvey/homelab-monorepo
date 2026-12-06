@@ -853,6 +853,14 @@ Each flag shows the gold per day it costs (deposits actually lost per day
 on the item at its house over 7 days) and, for a move, the gain over the
 horizon.
 
+The flags have no jump guard: they price the other house at its current
+floor, so a reset there reads as a move. On 2026-12-06 Thundering Charm's
+floor on 110, 2c-48c every day for a week (lowest hourly floor per day,
+collector), was 1g 25s after about 1,850 units went in 24h, and the flags
+said to move five units from 116 (14s floor) to 110 at 1g 63s. Check the
+other house's daily floors before relaying a move whose gain is several
+times the item's price ([Markets get reset](#market-behaviour)).
+
 ### Own sell-through
 
 Every screen (carry, recipes, gear) and `flags` use one definition of
