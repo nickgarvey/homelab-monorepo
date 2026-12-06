@@ -716,7 +716,7 @@ func runGearModel(g, out string, since, split time.Time) error {
 	if err := os.RemoveAll(out); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "running the gear model (about four minutes) into %s\n", out)
+	fmt.Fprintf(os.Stderr, "running the gear model (about a minute and a half) into %s\n", out)
 	cmd := exec.Command("gear-model", "--gear-dir", g, "--out", out,
 		"--wowah-root", wowahRoot(), "--wowgd-root", wowgdRoot(),
 		"--since", since.Format("2006-01-02 15:04:05+00"), "--split", split.Format("2006-01-02 15:04:05+00"),

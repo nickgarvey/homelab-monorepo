@@ -106,7 +106,7 @@ the data (step 1).
 ## XGBoost sell model
 
 `nn/xgbsell.py`, run by `--sell-model xgb`: one XGBoost model for both
-houses (CPU, about 2 minutes) on every new gear listing of the window, label a
+houses (on the GPU about 30 s, or about 2 minutes on the CPU when no GPU is usable or `WOW_GEAR_XGB_DEVICE=cpu`) on every new gear listing of the window, label a
 strict sale within 8h, with the logistic model's features, the item id as
 a category, and history as of the listing: the key's and the item's 8h
 sales, new listings and mean log sale price, over everything and the last

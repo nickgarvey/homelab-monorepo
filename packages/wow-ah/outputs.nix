@@ -6,6 +6,20 @@
 { nixpkgs, system }:
 let
   pkgs = import nixpkgs { inherit system; };
+  # CUDA (unfree) packages for the gear sell model; torch comes from
+  # cache.nixos-cuda.org.
+  cpkgs = import nixpkgs { inherit system; config = { allowUnfree = true; cudaSupport = true; }; };
+  # XGBoost with CUDA for the RTX 5090 (sm_120) only. No binary cache has the
+  # CUDA build: xgboost 3.0.5 does not compile against CUDA 13 (thrust::pair
+  # and make_reverse_iterator are gone), so it is built with CUDA 12.9, and
+  # for one architecture, about ten times faster than for nixpkgs' ten.
+  # Without a usable GPU it trains on the CPU (gear-model/nn/bakeoff.py,
+  # xgb_device).
+  xgboostCuda = cpkgs.python3Packages.xgboost.override {
+    xgboost = (cpkgs.xgboost.override { cudaPackages = cpkgs.cudaPackages_12_9; }).overrideAttrs (o: {
+      cmakeFlags = o.cmakeFlags ++ [ "-DCMAKE_CUDA_ARCHITECTURES=120" ];
+    });
+  };
   package = pkgs.callPackage ./. { };
   root = pkgs.buildEnv {
     name = "wow-ah-root";
@@ -23,7 +37,7 @@ let
   #   gear-model-gearquest DATA_LUA STATS ROLLS  tools/gearquest_dump.lua
   gear-model =
     let
-      python = pkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn pyarrow xgboost ]);
+      python = cpkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn pyarrow ] ++ [ xgboostCuda ]);
       src = pkgs.lib.fileset.toSource {
         root = ./.;
         fileset = pkgs.lib.fileset.unions [ ./gear-model ./duckdb ];
@@ -56,15 +70,10 @@ let
       '';
 
   # Python with CUDA torch and XGBoost for the gear sell-model experiments
-  # (gear-model/nn/). Its own nixpkgs instance, so gear-model stays CPU-only
-  # and free; torch comes from cache.nixos-cuda.org. XGBoost is the CPU build
-  # (no binary cache has the CUDA one).
+  # (gear-model/nn/).
   gear-model-nn =
-    let
-      cpkgs = import nixpkgs { inherit system; config = { allowUnfree = true; cudaSupport = true; }; };
-    in
     cpkgs.python3.withPackages (p: with p; [ duckdb numpy pandas scikit-learn pyarrow torch ]
-      ++ [ pkgs.python3Packages.xgboost ]);
+      ++ [ xgboostCuda ]);
 in
 {
   inherit package gear-model gear-model-nn;

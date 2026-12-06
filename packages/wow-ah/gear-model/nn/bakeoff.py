@@ -101,9 +101,31 @@ def platt(p_val, y_val):
 
 # --------------------------------------------------------------------------- gradient boosting
 
+_DEVICE = None
+
+
+def xgb_device():
+    """'cuda' when this XGBoost was built with CUDA and a GPU trains, else 'cpu';
+    WOW_GEAR_XGB_DEVICE=cpu|cuda overrides."""
+    global _DEVICE
+    if _DEVICE is None:
+        import xgboost as xgb
+        _DEVICE = os.environ.get('WOW_GEAR_XGB_DEVICE', '')
+        if _DEVICE not in ('cpu', 'cuda'):
+            _DEVICE = 'cpu'
+            if xgb.build_info().get('USE_CUDA'):
+                try:
+                    d = xgb.DMatrix(np.array([[0.0], [1.0]]), label=np.array([0, 1]))
+                    xgb.train(dict(device='cuda', tree_method='hist', verbosity=0), d, num_boost_round=1)
+                    _DEVICE = 'cuda'
+                except xgb.core.XGBoostError:
+                    pass
+    return _DEVICE
+
+
 def fit_gbm(tr, va, use_ids, seed=1):
-    """XGBoost (CPU hist) on every numeric feature, slot and quality as categories, and with use_ids
-    the item id as a category too."""
+    """XGBoost (hist, on the GPU when xgb_device says so) on every numeric feature, slot and
+    quality as categories, and with use_ids the item id as a category too."""
     import xgboost as xgb
     cols = ALL_NUM + ['house116']
     cats = {c: pd.Index(pd.unique(tr[c].astype(str))) for c in CATS}
@@ -120,10 +142,10 @@ def fit_gbm(tr, va, use_ids, seed=1):
     dva = xgb.DMatrix(frame(va), va.sale_8h.astype(int), enable_categorical=True, nthread=-1)
     params = dict(objective='binary:logistic', eval_metric='logloss', tree_method='hist', eta=0.05,
                   max_depth=8, min_child_weight=50, subsample=0.8, colsample_bytree=0.8, reg_lambda=1.0,
-                  max_cat_to_onehot=8, max_cat_threshold=64, seed=seed, nthread=0)
+                  max_cat_to_onehot=8, max_cat_threshold=64, seed=seed, nthread=0, device=xgb_device())
     b = xgb.train(params, dtr, num_boost_round=3000, evals=[(dva, 'val')], early_stopping_rounds=100,
                   verbose_eval=False)
-    log(f'  xgb ids={use_ids}: {b.best_iteration} rounds')
+    log(f'  xgb ids={use_ids} on {xgb_device()}: {b.best_iteration} rounds')
 
     def pred(d):
         return b.predict(xgb.DMatrix(frame(d), enable_categorical=True, nthread=-1),
