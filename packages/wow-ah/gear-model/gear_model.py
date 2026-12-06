@@ -517,21 +517,27 @@ def allowed_matrix(sp, df):
     slot = df.slot.values
     req = df.req.fillna(0).astype(int).values
     is_cloak = slot == 'CLOAK'
+    strict = (iclass == 4) & np.isin(sub, [1, 2, 3, 4]) & ~is_cloak
+    staff_1h = (sub == 14) & np.isin(slot, ['WEAPON', 'WEAPONMAINHAND', 'TWOHWEAPON'])
+    ok_rng = ~np.isin(slot, list(RANGED_SLOTS)) | np.isin(sub, [2, 3, 16, 18, 19])
+    # the permissions change at a few levels only: one mask per distinct set
+    by_perm = {}
     for L in range(1, 61):
-        armor = set(step_lookup(sp['perm']['armor'], L))
+        armor = frozenset(step_lookup(sp['perm']['armor'], L))
         pref = step_lookup(sp['perm']['preferred_armor'], L)
-        weap = set(step_lookup(sp['perm']['weapons'], L))
-        ok_arm = (iclass == 4) & (np.isin(sub, list(armor)) | is_cloak | (sub == 0))
-        if not sp['is_caster']:
-            strict = (iclass == 4) & np.isin(sub, [1, 2, 3, 4]) & ~is_cloak
-            ok_arm &= ~strict | (sub == pref)
-        ok_wep = (iclass == 2) & np.isin(sub, list(weap)) & (sub != 20)
-        if sp['cls'] in ('WARRIOR', 'PALADIN', 'HUNTER', 'ROGUE', 'SHAMAN'):
-            ok_wep &= ~((sub == 14) & np.isin(slot, ['WEAPON', 'WEAPONMAINHAND', 'TWOHWEAPON']))
-        if sp['cls'] == 'HUNTER':
-            ok_wep &= sub != 16
-        ok_rng = ~np.isin(slot, list(RANGED_SLOTS)) | np.isin(sub, [2, 3, 16, 18, 19])
-        out[:, L - 1] = cls_ok & (ok_arm | ok_wep) & ok_rng & (req <= L)
+        weap = frozenset(step_lookup(sp['perm']['weapons'], L))
+        ok = by_perm.get((armor, pref, weap))
+        if ok is None:
+            ok_arm = (iclass == 4) & (np.isin(sub, list(armor)) | is_cloak | (sub == 0))
+            if not sp['is_caster']:
+                ok_arm &= ~strict | (sub == pref)
+            ok_wep = (iclass == 2) & np.isin(sub, list(weap)) & (sub != 20)
+            if sp['cls'] in ('WARRIOR', 'PALADIN', 'HUNTER', 'ROGUE', 'SHAMAN'):
+                ok_wep &= ~staff_1h
+            if sp['cls'] == 'HUNTER':
+                ok_wep &= sub != 16
+            ok = by_perm[(armor, pref, weap)] = cls_ok & (ok_arm | ok_wep) & ok_rng
+        out[:, L - 1] = ok & (req <= L)
         if sp['spec'] in NO_2H:
             out[:, L - 1] &= slot != 'TWOHWEAPON'
         if not dual_wield(sp['spec'], L):
@@ -854,124 +860,145 @@ def candidates(a, con, var, U, P, models, sm=None):
         SELECT house, sid, L, grp, max(value) FILTER (rn = 1) AS best, max(vid) FILTER (rn = 1) AS best_vid,
                coalesce(max(value) FILTER (rn = 2), 0) AS second
         FROM r WHERE rn <= 2 GROUP BY ALL""").df()
-    Ugrp = {vid: u for vid, u in U.groupby('vid')}
     cells_h = {h: c for h, c in cells.groupby('house')}
     Pdef = P
 
-    def d_top_at(house, vid, price):
-        u = Ugrp.get(vid)
-        if u is None or house not in cells_h:
-            return 0.0
-        c = u.merge(cells_h[house], on=['sid', 'L', 'grp'], how='left')
-        other = np.where(c.best_vid == vid, c.second, c.best).astype(float)
-        other = np.nan_to_num(other, nan=0.0)
-        val = c.gain / ((price + 0.15 * np.maximum(5000, c.L * c.L * 250)) / 10000.0)
-        win = (val >= other) & (price <= a.max_price)
-        return float(Pdef[c.sid.values[win], c.L.values[win] - 1].sum())
-
-    b110 = latest[latest.house == 110].set_index('vid')
-    l116 = latest[latest.house == 116].set_index('vid')
-    h116 = hist[hist.house == 116].set_index('vid')
-    h110 = hist[hist.house == 110].set_index('vid')
-    s116 = second[second.house == 116].set_index('vid')
-    s110 = second[second.house == 110].set_index('vid')
+    # pandas rows as plain dicts: the loop below looks up a few hundred thousand of them
+    b110 = latest[latest.house == 110].set_index('vid').to_dict('index')
+    l116 = latest[latest.house == 116].set_index('vid').to_dict('index')
+    h116 = hist[hist.house == 116].set_index('vid').to_dict('index')
+    h110 = hist[hist.house == 110].set_index('vid').to_dict('index')
+    s110 = second[second.house == 110].set_index('vid').to_dict('index')
+    hist_item = hist_item.to_dict('index')
     ni = {(r.house, r.item_id): r.n_item for r in nitem.itertuples()}
-    vv = var.set_index('vid')
-    rows, xrows, xrows_med, med_prices = [], [], [], []
+    vv = var.set_index('vid').to_dict('index')
+    rows, feats, xrows, xrows_med, med_prices = [], [], [], [], []
     # (route, vid, buy): every variant listed on 110 for 110->116 and 110->110,
     # and every variant listed on 116 for 116->110 (bought at Booty Bay)
     starts = []
-    for vid, r in b110.iterrows():
-        if not pd.isna(r.min_price):
-            starts += [('110->116', vid, float(r.min_price)), ('110->110', vid, float(r.min_price))]
-    for vid, r in l116.iterrows():
-        if not pd.isna(r.min_price):
-            starts.append(('116->110', vid, float(r.min_price)))
+    for vid, r in b110.items():
+        if not pd.isna(r['min_price']):
+            starts += [('110->116', vid, float(r['min_price'])), ('110->110', vid, float(r['min_price']))]
+    for vid, r in l116.items():
+        if not pd.isna(r['min_price']):
+            starts.append(('116->110', vid, float(r['min_price'])))
+
+    # each start variant's upgrade rows joined to the house's cells once, as arrays, for d_top_at
+    need = U[U.vid.isin({vid for _, vid, _ in starts})]
+    dt_rows = {}
+    for house, ch in cells_h.items():
+        j = need.merge(ch, on=['sid', 'L', 'grp'], how='left')
+        other = np.nan_to_num(np.where(j.best_vid == j.vid, j.second, j.best).astype(float), nan=0.0)
+        gain, lv, sid = j.gain.values, j.L.values, j.sid.values
+        for vid, idx in j.groupby('vid').indices.items():
+            dt_rows[(house, vid)] = (gain[idx], lv[idx], sid[idx], other[idx])
+
+    def d_top_at(house, vid, price):
+        r = dt_rows.get((house, vid))
+        if r is None:
+            return 0.0
+        gain, lv, sid, other = r
+        val = gain / ((price + 0.15 * np.maximum(5000, lv * lv * 250)) / 10000.0)
+        win = (val >= other) & (price <= a.max_price)
+        return float(Pdef[sid[win], lv[win] - 1].sum())
+
     for route, vid, buy in starts:
-        v = vv.loc[vid]
+        v = vv[vid]
         hist_src = 'variant'
         if route == '110->116':
-            if vid in h116.index and h116.loc[vid].strict_sales >= 3:
-                h = h116.loc[vid]
-                price = float(h.sale_p25)
-            elif v.bonus != 0 and v.item_id in hist_item.index and hist_item.loc[v.item_id].strict_sales >= 3:
+            if vid in h116 and h116[vid]['strict_sales'] >= 3:
+                h = h116[vid]
+                price = float(h['sale_p25'])
+            elif v['bonus'] != 0 and v['item_id'] in hist_item and hist_item[v['item_id']]['strict_sales'] >= 3:
                 # too few sales of this suffix: the item's 116 history over all its suffixes,
                 # priced for this suffix with its premium
-                scale = math.exp(SUFFIX_PREMIUM_116 * prem.get(int(v.bonus), 0.0))
-                hi = hist_item.loc[v.item_id]
-                h = hi.copy()
+                scale = math.exp(SUFFIX_PREMIUM_116 * prem.get(int(v['bonus']), 0.0))
+                hi = hist_item[v['item_id']]
+                h = dict(hi)
                 for col in ('sale_med', 'sale_min', 'sale_max', 'sale_p25'):
                     h[col] = hi[col] * scale
-                price = float(h.sale_p25)
-                hist_src = f'item ({int(hi.sold_suffixes)} suffixes, x{scale:.2f})'
+                price = float(h['sale_p25'])
+                hist_src = f"item ({int(hi['sold_suffixes'])} suffixes, x{scale:.2f})"
             else:
                 continue
-            cur = float(l116.loc[vid].min_price) if vid in l116.index and not pd.isna(l116.loc[vid].min_price) else None
+            cur = float(l116[vid]['min_price']) if vid in l116 and not pd.isna(l116[vid]['min_price']) else None
             if cur is not None:
                 price = min(price, cur - 1)
-            cut, dep_rate, house, n_now = 0.15, 1.0, 116, (l116.loc[vid].n_auctions if vid in l116.index else 0)
+            cut, dep_rate, house, n_now = 0.15, 1.0, 116, (l116[vid]['n_auctions'] if vid in l116 else 0)
         elif route == '116->110':
             # sold on 110 (5% cut, 20% deposit at 8h): the variant's own 110 sales,
             # listed 1c under the cheapest copy there
-            if vid not in h110.index or h110.loc[vid].strict_sales < 5:
+            if vid not in h110 or h110[vid]['strict_sales'] < 5:
                 continue
-            h = h110.loc[vid]
-            price = float(h.sale_p25)
-            cur = float(b110.loc[vid].min_price) if vid in b110.index and not pd.isna(b110.loc[vid].min_price) else None
+            h = h110[vid]
+            price = float(h['sale_p25'])
+            cur = float(b110[vid]['min_price']) if vid in b110 and not pd.isna(b110[vid]['min_price']) else None
             if cur is not None:
                 price = min(price, cur - 1)
-            cut, dep_rate, house, n_now = 0.05, 0.2, 110, (b110.loc[vid].n_auctions if vid in b110.index else 0)
+            cut, dep_rate, house, n_now = 0.05, 0.2, 110, (b110[vid]['n_auctions'] if vid in b110 else 0)
             if buy > 0.7 * price:
                 continue
         else:
-            if vid not in h110.index or h110.loc[vid].strict_sales < 5:
+            if vid not in h110 or h110[vid]['strict_sales'] < 5:
                 continue
-            h = h110.loc[vid]
-            sec = s110.loc[vid].second_price if vid in s110.index else None
-            price = float(h.sale_p25)
+            h = h110[vid]
+            sec = s110[vid]['second_price'] if vid in s110 else None
+            price = float(h['sale_p25'])
             if sec is not None and not pd.isna(sec):
                 price = min(price, float(sec) - 1)
-            cut, dep_rate, house, n_now = 0.05, 0.2, 110, b110.loc[vid].n_auctions - 1
-            if buy > 0.7 * float(h.sale_med):
+            cut, dep_rate, house, n_now = 0.05, 0.2, 110, b110[vid]['n_auctions'] - 1
+            if buy > 0.7 * float(h['sale_med']):
                 continue
         net = price * (1 - cut) - buy
         if net <= 0:
             continue
-        deposit = dep_rate * float(v.vendor_est)
+        deposit = dep_rate * float(v['vendor_est'])
         be = deposit / (deposit + net)
         dt = d_top_at(house, vid, price)
-        feat = pd.DataFrame([{
-            'req': v.req if not pd.isna(v.req) else 0, 'ilvl': v.ilvl if not pd.isna(v.ilvl) else v.req,
-            'log_price': math.log(max(price, 1)), 'log_vendor': math.log(max(v.vendor_price or 1, 1))
-            if not pd.isna(v.vendor_price) else 0.0,
-            'vendor_missing': float(pd.isna(v.vendor_price)), 'log_n_var': math.log1p(n_now + 1),
-            'log_n_item': math.log1p(ni.get((house, v.item_id), 0) + (1 if route != '110->110' else 0)),
-            'price_rel': 0.0, 'ld_any_default': math.log10(v.d_any_default + 1e-5),
-            'ld_top_default': math.log10(dt + 1e-5), 'n_classes': v.n_classes, 'gain_pct': v.gain_pct,
-            'unscored': float(not v.scored), 'quality': v.quality, 'slot': v.slot}])
-        m, sc, cols = models[house]
-        Xc = design(feat, BASE + MODEL_FEATS, BASE_CATS).reindex(columns=cols, fill_value=0)
-        p = float(m.predict_proba(sc.transform(Xc))[:, 1][0])
+        vp = v['vendor_price']
+        feat = {
+            'req': v['req'] if not pd.isna(v['req']) else 0, 'ilvl': v['ilvl'] if not pd.isna(v['ilvl']) else v['req'],
+            'log_price': math.log(max(price, 1)), 'log_vendor': math.log(max(vp or 1, 1)) if not pd.isna(vp) else 0.0,
+            'vendor_missing': float(pd.isna(vp)), 'log_n_var': math.log1p(n_now + 1),
+            'log_n_item': math.log1p(ni.get((house, v['item_id']), 0) + (1 if route != '110->110' else 0)),
+            'price_rel': 0.0, 'ld_any_default': math.log10(v['d_any_default'] + 1e-5),
+            'ld_top_default': math.log10(dt + 1e-5), 'n_classes': v['n_classes'], 'gain_pct': v['gain_pct'],
+            'unscored': float(not v['scored']), 'quality': v['quality'], 'slot': v['slot']}
+        feats.append(feat)
         if sm is not None:
-            base = dict(feat.iloc[0].to_dict(), house=house, item_id=int(v.item_id), bonus=int(v.bonus),
-                        route=route, sale_med=float(h.sale_med))
+            base = dict(feat, house=house, item_id=int(v['item_id']), bonus=int(v['bonus']),
+                        route=route, sale_med=float(h['sale_med']))
             xrows.append(dict(base, unit_price=price))
             # also at the median sale, where wow-trade may list instead
-            med = max(price, float(h.sale_med)) if not pd.isna(h.sale_med) else price
+            med = max(price, float(h['sale_med'])) if not pd.isna(h['sale_med']) else price
             med_prices.append(med)
             xrows_med.append(dict(base, unit_price=med, log_price=math.log(max(med, 1)),
                                   ld_top_default=math.log10(d_top_at(house, vid, med) + 1e-5)))
-        rows.append({'route': route, 'vid': vid, 'item_id': v.item_id, 'bonus': v.bonus, 'name': v['name'],
-                     'suffix': v.suffix_name if isinstance(v.suffix_name, str) else
-                               ('—' if v.bonus == 0 else f'bonus {v.bonus}'),
-                     'suffix_source': v.suffix_source, 'req': v.req, 'ilvl': v.ilvl, 'quality': v.quality, 'slot': v.slot,
-                     'buy': buy, 'list_price': price, 'net': net, 'deposit': deposit,
-                     'deposit_est': bool(v.vendor_is_est), 'p_sell_8h': p, 'break_even': be,
-                     'exp_profit': p * net - (1 - p) * deposit, 'd_any': v.d_any_default, 'd_top_at_price': dt,
-                     'top_spec': ('unscored' if not v.scored else v.top_spec if isinstance(v.top_spec, str) else 'no upgrade'),
-                     'emp_8h': h.sales_8h / max(1, h.new_listings), 'strict_sales': int(h.strict_sales), 'sales_8h': int(h.sales_8h),
-                     'new_listings': int(h.new_listings), 'hist_source': hist_src, 'sale_min': h.sale_min, 'sale_p25': h.sale_p25,
-                     'sale_med': h.sale_med, 'sale_max': h.sale_max, 'n_now_dest': int(n_now)})
+        rows.append({'route': route, 'vid': vid, 'item_id': v['item_id'], 'bonus': v['bonus'], 'name': v['name'],
+                     'suffix': v['suffix_name'] if isinstance(v['suffix_name'], str) else
+                               ('—' if v['bonus'] == 0 else f"bonus {v['bonus']}"),
+                     'suffix_source': v['suffix_source'], 'req': v['req'], 'ilvl': v['ilvl'], 'quality': v['quality'],
+                     'slot': v['slot'], 'buy': buy, 'list_price': price, 'net': net, 'deposit': deposit,
+                     'deposit_est': bool(v['vendor_is_est']), 'p_sell_8h': 0.0, 'break_even': be, 'exp_profit': 0.0,
+                     'd_any': v['d_any_default'], 'd_top_at_price': dt,
+                     'top_spec': ('unscored' if not v['scored'] else v['top_spec'] if isinstance(v['top_spec'], str)
+                                  else 'no upgrade'),
+                     'emp_8h': h['sales_8h'] / max(1, h['new_listings']), 'strict_sales': int(h['strict_sales']),
+                     'sales_8h': int(h['sales_8h']), 'new_listings': int(h['new_listings']), 'hist_source': hist_src,
+                     'sale_min': h['sale_min'], 'sale_p25': h['sale_p25'], 'sale_med': h['sale_med'],
+                     'sale_max': h['sale_max'], 'n_now_dest': int(n_now), 'house': house})
+    # the logistic model's p, one batch per house
+    p_log = np.zeros(len(rows))
+    fh = np.array([r['house'] for r in rows])
+    for house in np.unique(fh):
+        idx = np.nonzero(fh == house)[0]
+        m, sc, cols = models[house]
+        Xc = design(pd.DataFrame([feats[i] for i in idx]), BASE + MODEL_FEATS, BASE_CATS).reindex(columns=cols, fill_value=0)
+        p_log[idx] = m.predict_proba(sc.transform(Xc))[:, 1]
+    for r, p in zip(rows, p_log):
+        del r['house']
+        r['p_sell_8h'] = float(p)
+        r['exp_profit'] = r['p_sell_8h'] * r['net'] - (1 - r['p_sell_8h']) * r['deposit']
     c = pd.DataFrame(rows)
     if c.empty:
         return
