@@ -10,6 +10,8 @@ import bakeoff as bo
 import candreplay
 
 RECAL_ROUTES = ('110->110', '110->116', '116->110')
+# hours from the decision to the first listing per route (candreplay.ROUTES)
+ROUTE_DELAY_H = {f'{b}->{s}': h for b, s, h in candreplay.ROUTES}
 RECAL_MIN = 500  # replayed candidates needed to fit the recalibration
 
 
@@ -216,10 +218,14 @@ class SellModel:
                   'o_new', 'o_s8', 'o_lps_mean'):
             if c not in d:
                 d[c] = np.nan
-        d['first_seen'] = pd.Timestamp(self.now).tz_convert('UTC') if pd.Timestamp(self.now).tzinfo else pd.Timestamp(self.now, tz='UTC')
+        now = pd.Timestamp(self.now).tz_convert('UTC') if pd.Timestamp(self.now).tzinfo else pd.Timestamp(self.now, tz='UTC')
+        # scored at the hour it will be listed (the time-of-day features), as the recalibration's
+        # replayed candidates are: a 116->110 buy is listed the next loop
+        delay = d.route.map(ROUTE_DELAY_H).fillna(0) if 'route' in d else 0
+        d['first_seen'] = now + pd.to_timedelta(delay, unit='h')
         d['is_cheapest'] = True
         d = bo.add_hist(d)
-        d = self.prep_at(d.assign(t=d.first_seen))
+        d = self.prep_at(d.assign(t=now))
         p = self._p(d)
         if self.recal is None:
             return p
