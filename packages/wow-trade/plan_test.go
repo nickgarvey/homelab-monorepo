@@ -320,3 +320,45 @@ func TestAllocatePlanOverflowToGraduated(t *testing.T) {
 		t.Errorf("left %d with nothing graduated", left)
 	}
 }
+
+func TestAllocatePlanProbes(t *testing.T) {
+	noLineMin(t)
+	stats := []*MethodStat{{Method: "carry", Enabled: true, State: "graduated", Gap: 10000}}
+	probe := func(id int, qty int, unit, list int64, buys int64) *Pick {
+		p := pick("carry", id, qty, unit, list, 50, 0.05) // expects a loss: bought anyway
+		p.Probe, p.Tier, p.Evidence.Buys = true, "probe", buys
+		return p
+	}
+	picks := map[string][]*Pick{"carry": {
+		pick("carry", 1, 100, 100, 300, 0, 1),
+		probe(2, 3, 100, 200, 1), // 300 + 150 = 450: over the 400 epsilon
+		probe(3, 3, 50, 200, 9),  // 150 + 150 = 300: most market buys, first
+		probe(4, 1, 50, 200, 1),  // 50 + 50 = 100: fits what is left
+	}}
+	plans, _ := allocatePlan(stats, picks, 10000, nil)
+	c := plans[0]
+	if c.Epsilon != 400 || c.Probes != 400 {
+		t.Errorf("epsilon %d probes %d", c.Epsilon, c.Probes)
+	}
+	var probes []int
+	for _, it := range c.Items {
+		if it.Probe {
+			probes = append(probes, it.ItemID)
+		}
+	}
+	if fmt.Sprint(probes) != "[3 4]" {
+		t.Errorf("probes bought %v", probes)
+	}
+	// The normal pick takes the rest of the budget.
+	if c.Spent != 10000 || c.Items[2].ItemID != 1 || c.Items[2].Qty != 96 {
+		t.Errorf("spent %d: %+v", c.Spent, c.Items)
+	}
+	// Probes never appear in the tier tables.
+	for _, tp := range []string{"high", "balanced", "conservative"} {
+		for _, row := range planTier(picks["carry"], tp, 10000).Rows {
+			if row.ItemID != 1 {
+				t.Errorf("%s table holds probe %d", tp, row.ItemID)
+			}
+		}
+	}
+}

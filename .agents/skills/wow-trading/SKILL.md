@@ -135,6 +135,15 @@ The commands apply the rules; you look for what the rules can't see.
   say nothing about the market), so an item cancelled again and again
   never builds a record: the stale flag (3 days posted without a sale)
   catches it.
+- **Probes.** A probe (`*probe*`, tier `probe`) is a carry bought from the
+  epsilon to learn an item's sell-through, not for its profit: its p is the
+  market's and may expect a loss. Judge it by whether it built an own record.
+  Don't drop one for a thin market or a low p, which are why it is a probe.
+  Do question one whose price is a single seller's wall or a reset (the price
+  rules still apply, but an ask nobody has paid in a week is not a sale
+  price). At the next check, say which probes sold. A probed item whose own
+  record now counts either becomes a normal pick (sold 35%+) or stops being
+  probed.
 - **Flags.** Before relaying a move, look at both houses' price and p in
   the outlook: a move on a pooled 60% p is weak evidence. "Not enough
   evidence" means fewer than 3 sales of that key on that house. Draining
@@ -215,7 +224,8 @@ item are usually other suffixes, so check the exact one.
    interval and the expected ROI, (p × net − (1 − p) × deposit) ÷ buy.
    Explain the picks and anything you doubted or dropped. Say how much a
    graduated method took as overflow, past its target, and which method
-   left that gold undeployed.
+   left that gold undeployed. List the probes (*probe*) apart: what they
+   cost of the epsilon and the market evidence each rests on.
 4. **Three tiers** for carries, from the end of `plan --md` (the same
    tables sized to the plan's budget): high risk, balanced,
    conservative, each a complete alternative (not added together), with
@@ -234,5 +244,7 @@ selling horizon (24h), relisting each interval; every line flows at least 35s if
 1.5s per unit; deposits are scored at the check interval; 25% of the
 bankroll stays as cash, no method's target is over 45% and no item holds over 8%;
 gold the other methods leave undeployed overflows into the graduated
-methods, past their target and the 45% (doc: "Allocation", Rebalancing); buy lists are named by type and Pacific time. For
+methods, past their target and the 45% (doc: "Allocation", Rebalancing);
+4% of carry's budget is the epsilon, spent first on probes of thin-demand
+items (doc: "Allocation", Epsilon); buy lists are named by type and Pacific time. For
 a long result, publish a page (Artifact) and give the link.

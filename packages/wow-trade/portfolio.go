@@ -83,14 +83,15 @@ func carryScreen(c ScreenCtx) ([]*Pick, []string, error) {
 }
 
 // tierPicks keeps the picks a tier's table may hold: that tier and the
-// safer ones, as planTier does. "" keeps all.
+// safer ones, as planTier does, and the probes, which the epsilon buys
+// whatever the tier. "" keeps all.
 func tierPicks(picks []*Pick, tier string) []*Pick {
 	if tier == "" {
 		return picks
 	}
 	var out []*Pick
 	for _, p := range picks {
-		if tierRank[p.Tier] >= tierRank[tier] {
+		if p.Probe || tierRank[p.Tier] >= tierRank[tier] {
 			out = append(out, p)
 		}
 	}

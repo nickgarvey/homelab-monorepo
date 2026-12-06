@@ -154,11 +154,14 @@ type Pick struct {
 	PSellHorizon float64 `json:"p_sell_horizon,omitempty"` // carries: chance a unit sells within its Listings
 	// WaitH is how long a unit waits before its first listing: gear bought at
 	// Booty Bay at the end of a loop is listed on 110 the next loop.
-	WaitH        int      `json:"wait_h,omitempty"`
-	ExpectedUnit int64    `json:"expected_unit"` // expectedUnit(): per unit over its Listings (one listing: p × net − (1 − p) × deposit)
-	Tier         string   `json:"tier"`          // conservative, balanced or high: the safest table it fits
-	Flags        []string `json:"flags"`
-	Evidence     Evidence `json:"evidence"`
+	WaitH        int    `json:"wait_h,omitempty"`
+	ExpectedUnit int64  `json:"expected_unit"` // expectedUnit(): per unit over its Listings (one listing: p × net − (1 − p) × deposit)
+	Tier         string `json:"tier"`          // conservative, balanced or high: the safest table it fits; probe for a probe
+	// Probe: a carry bought from the epsilon (EpsilonShare) to learn an
+	// item's sell-through where market demand is too thin for the rules.
+	Probe    bool     `json:"probe,omitempty"`
+	Flags    []string `json:"flags"`
+	Evidence Evidence `json:"evidence"`
 
 	ladder []Level // the source's listings, for re-sizing within a budget
 	cut    float64
@@ -459,8 +462,19 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 		return drop(fmt.Sprintf("own sell-through %d of %d units (%d expired, %d cancelled)", ost.Sold, ost.Resolved(), ost.Expired, ost.Cancelled))
 	}
 
-	if r.Fills < HighMinFills || r.FillHours < HighMinFillHours {
-		return drop(fmt.Sprintf("too few real buys (%d fills in %d hours)", r.Fills, r.FillHours))
+	// The demand rules: too little market evidence of buys makes the item
+	// a probe (the epsilon: a few units bought to learn its sell-through)
+	// while it has no own record that counts; an own record that counts and
+	// is not poor is demand evidence of its own and replaces them.
+	listed := max(own.ListedAt(p.Dst), heldListed)
+	ownGood := ost.Enough() && ost.Rate() >= OwnPoor
+	canProbe := !ost.Enough() && listed == 0
+	probe := false
+	if !ownGood && (r.Fills < HighMinFills || r.FillHours < HighMinFillHours) {
+		if !canProbe {
+			return drop(fmt.Sprintf("too few real buys (%d fills in %d hours)", r.Fills, r.FillHours))
+		}
+		probe = true
 	}
 	if r.Fills < MinFills || r.FillHours < MinFillHours {
 		flags = append(flags, "thin demand")
@@ -469,12 +483,23 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	bpi, days := perInterval(r.WindowBuys, r.WindowPairs, len(p.Hours))
 	horizonH := max(p.HorizonH, p.IntervalH)
 	bph := perHorizon(r.Buys, r.Pairs, horizonH)
-	listed := max(own.ListedAt(p.Dst), heldListed)
 	capN, size := sizeCap(bph, listed)
-	if size < 1 {
-		if listed > 0 {
-			return drop(fmt.Sprintf("cap %d already listed or held (%d)", capN, listed))
+	if ownGood {
+		// Own sales over the lookback, scaled to the horizon, at least 1.
+		ownN := max(1, int(math.Floor(float64(ost.Sold)*float64(horizonH)/Lookback.Hours())))
+		if ownN > capN {
+			capN, size = ownN, ownN-listed
+			flags = append(flags, "sized from own sales")
 		}
+	}
+	switch {
+	case probe:
+	case size >= 1:
+	case listed > 0:
+		return drop(fmt.Sprintf("cap %d already listed or held (%d)", capN, listed))
+	case canProbe:
+		probe = true
+	default:
 		return drop(fmt.Sprintf("too few buys over the %dh horizon (%.1f)", horizonH, bph))
 	}
 	// The buy limit is the most a unit may cost and still clear every rule:
@@ -485,9 +510,29 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	beMax := listNet - int64(math.Ceil(float64(dep)*(1-MaxBreakEven)/MaxBreakEven))
 	roiMax := int64(math.Floor(float64(listNet) / (1 + MinROI)))
 	maxUnit = min(maxUnit, beMax, roiMax)
+	if probe {
+		size = ProbeUnits
+	}
 	qty, cost, _ := walkLadder(r.SrcLadder, size, maxUnit, 0)
 	if qty == 0 {
 		return drop("nothing on the source under the buy limit")
+	}
+	if probe {
+		// A probe grows until its line clears the click-worth minimum.
+		for qty < ProbeMaxUnits && (listNet-cost/int64(qty))*int64(qty) < MinLineNet {
+			q, cst, _ := walkLadder(r.SrcLadder, qty+1, maxUnit, 0)
+			if q == qty {
+				break
+			}
+			qty, cost = q, cst
+		}
+		if qty < ProbeUnits {
+			return drop(fmt.Sprintf("probe: only %d under the buy limit, under %d", qty, ProbeUnits))
+		}
+		if line := (listNet - cost/int64(qty)) * int64(qty); line < MinLineNet {
+			return drop(fmt.Sprintf("probe: %d units net %s, under %s", qty, money(line), money(MinLineNet)))
+		}
+		flags = append(flags, "probe: thin demand, bought to learn its sell-through")
 	}
 	net := int64(float64(list)*(1-c)) - cost/int64(qty)
 	be := breakEven(dep, net)
@@ -529,6 +574,9 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	pick.PSellHorizon = round2(pSold)
 	pick.ExpectedUnit = int64(math.Round(expectedUnit(pick.PSell, pick.Listings, net, dep)))
 	pick.Tier = carryTier(pick, r, spread, jumped, ost)
+	if probe {
+		pick.Probe, pick.Tier = true, "probe"
+	}
 	return pick, nil
 }
 
@@ -595,7 +643,7 @@ func planTier(picks []*Pick, tier string, budget int64) TierPlan {
 	}
 	var cands []cand
 	for _, p := range picks {
-		if tierRank[p.Tier] >= tierRank[tier] && p.Qty > 0 {
+		if !p.Probe && tierRank[p.Tier] >= tierRank[tier] && p.Qty > 0 {
 			cands = append(cands, cand{p, planItemFromPick(p, p.Qty)})
 		}
 	}

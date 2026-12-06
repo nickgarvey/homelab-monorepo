@@ -47,6 +47,7 @@ type PlanItem struct {
 	Tier         string  `json:"tier,omitempty"`
 	FullQty      int     `json:"full_qty"` // the pick's size cap
 	ReducedByCap bool    `json:"reduced,omitempty"`
+	Probe        bool    `json:"probe,omitempty"` // bought from the epsilon (Pick.Probe)
 }
 
 func (it PlanItem) spend() int64 { return it.Cost + it.Deposits }
@@ -60,7 +61,9 @@ type MethodPlan struct {
 	Gap      int64      `json:"gap"`
 	Budget   int64      `json:"budget"`             // what the method was offered; -1: no limit
 	Overflow int64      `json:"overflow,omitempty"` // graduated: spent past its target from gold the others left undeployed
-	Spent    int64      `json:"spent"`              // buys plus deposits
+	Epsilon  int64      `json:"epsilon,omitempty"`  // the most its probes may take (EpsilonShare of its budget); -1: no limit
+	Probes   int64      `json:"probe_spent,omitempty"`
+	Spent    int64      `json:"spent"` // buys plus deposits
 	Expected int64      `json:"expected_profit"`
 	Picks    int        `json:"picks"` // candidates the screen returned
 	Items    []PlanItem `json:"items"`
@@ -118,6 +121,7 @@ func planItemFromPick(p *Pick, qty int) PlanItem {
 		ItemID: p.ItemID, Key: p.Key, Name: p.Name, Method: p.Method, BuyHouse: p.BuyHouse, SellHouse: p.SellHouse,
 		Qty: qty, MaxUnit: limit, ListUnit: p.ListPrice, Cost: cost, Deposits: int64(qty) * p.DepositUnit,
 		PSell: p.PSell, PSellSource: p.PSellSource, Listings: p.Listings, PSellHorizon: p.PSellHorizon, Tier: p.Tier, FullQty: p.Qty, ReducedByCap: qty < p.Qty,
+		Probe: p.Probe,
 	}
 	if qty > 0 {
 		c := cut(p.SellHouse)
@@ -151,8 +155,11 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, i
 		s     *MethodStat
 		mp    *MethodPlan
 		cands []PlanItem
-		picks map[string]*Pick
-		alloc int64
+		// probes are bought first, up to EpsilonShare of the method's
+		// budget, whole or not at all, whatever their expected profit.
+		probes []PlanItem
+		picks  map[string]*Pick
+		alloc  int64
 	}
 	var order []*MethodStat
 	for _, s := range stats {
@@ -169,17 +176,32 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, i
 			Picks: len(picks[s.Method]), Items: []PlanItem{}}
 		out = append(out, mp)
 		st := &mstate{s: s, mp: mp, picks: map[string]*Pick{}}
+		// Probes go by the market's buys over the lookback (some sign of demand),
+		// then cheapest first, so the epsilon learns about the most likely items.
+		marketBuys := map[int]int64{}
 		for _, p := range picks[s.Method] {
-			if p.ExpectedUnit <= 0 || p.Qty <= 0 {
+			if p.Qty <= 0 || (p.ExpectedUnit <= 0 && !p.Probe) {
 				continue
 			}
 			it := planItemFromPick(p, p.Qty)
 			if it.TotalNet < MinLineNet {
 				continue
 			}
-			st.cands = append(st.cands, it)
+			if p.Probe {
+				st.probes = append(st.probes, it)
+				marketBuys[p.ItemID] = p.Evidence.Buys
+			} else {
+				st.cands = append(st.cands, it)
+			}
 			st.picks[fmt.Sprintf("%d/%d", p.ItemID, p.BuyHouse)] = p
 		}
+		sort.SliceStable(st.probes, func(i, j int) bool {
+			a, b := st.probes[i], st.probes[j]
+			if marketBuys[a.ItemID] != marketBuys[b.ItemID] {
+				return marketBuys[a.ItemID] > marketBuys[b.ItemID]
+			}
+			return a.spend() < b.spend()
+		})
 		sort.SliceStable(st.cands, func(i, j int) bool {
 			if st.cands[i].PerGold != st.cands[j].PerGold {
 				return st.cands[i].PerGold > st.cands[j].PerGold
@@ -191,7 +213,7 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, i
 			mp.Note = "no picks"
 		case s.Gap <= 0 && budget >= 0 && s.State != "graduated":
 			mp.Note = "at or over its target"
-		case len(st.cands) == 0:
+		case len(st.cands) == 0 && len(st.probes) == 0:
 			mp.Note = "no pick expects a profit"
 		default:
 			live = append(live, st)
@@ -209,7 +231,29 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, i
 		for _, it := range st.mp.Items {
 			delete(owner, it.ItemID)
 		}
-		st.mp.Items, st.mp.Spent, st.mp.Expected = []PlanItem{}, 0, 0
+		st.mp.Items, st.mp.Spent, st.mp.Expected, st.mp.Probes = []PlanItem{}, 0, 0, 0
+		if len(st.probes) > 0 {
+			st.mp.Epsilon = -1
+			if mb >= 0 {
+				st.mp.Epsilon = int64(EpsilonShare * float64(mb))
+			}
+		}
+		for _, c := range st.probes {
+			if _, ok := owner[c.ItemID]; ok {
+				continue
+			}
+			if st.mp.Epsilon >= 0 && st.mp.Probes+c.spend() > st.mp.Epsilon {
+				continue
+			}
+			if itemRoom != nil && c.spend() > itemRoom(c.ItemID) {
+				continue
+			}
+			owner[c.ItemID] = st.s.Method
+			st.mp.Items = append(st.mp.Items, c)
+			st.mp.Probes += c.spend()
+			st.mp.Spent += c.spend()
+			st.mp.Expected += c.Expected
+		}
 		for _, c := range st.cands {
 			if _, ok := owner[c.ItemID]; ok {
 				continue
@@ -249,11 +293,12 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, i
 			st.mp.Expected += it.Expected
 		}
 	}
-	// capacity is what a method could spend with no limit: its picks at full
+	// capacity is what a method could spend with no limit: its picks (probes
+	// too) at full
 	// size, less those another method bought.
 	capacity := func(st *mstate) int64 {
 		var n int64
-		for _, c := range st.cands {
+		for _, c := range append(st.cands[:len(st.cands):len(st.cands)], st.probes...) {
 			if o, ok := owner[c.ItemID]; !ok || o == st.s.Method {
 				n += c.spend()
 			}
@@ -636,6 +681,13 @@ func writePlanMarkdown(w io.Writer, r *PlanReport) {
 		if mp.Note != "" {
 			fmt.Fprintf(w, " %s.", strings.TrimSuffix(mp.Note, "."))
 		}
+		if mp.Epsilon != 0 {
+			eps := "no limit"
+			if mp.Epsilon > 0 {
+				eps = fmt.Sprintf("up to %s (%.0f%% of its budget)", money(mp.Epsilon), EpsilonShare*100)
+			}
+			fmt.Fprintf(w, " Probes (the epsilon, marked *probe*): %s of %s.", money(mp.Probes), eps)
+		}
 		fmt.Fprint(w, "\n\n")
 		if len(mp.Items) == 0 {
 			continue
@@ -648,8 +700,12 @@ func writePlanMarkdown(w io.Writer, r *PlanReport) {
 			if it.ReducedByCap {
 				qty = fmt.Sprintf("%d of %d", it.Qty, it.FullQty)
 			}
+			name := it.Name
+			if it.Probe {
+				name += " *probe*"
+			}
 			fmt.Fprintf(w, "| %s (%s) | %d→%d | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
-				it.Name, it.Key, it.BuyHouse, it.SellHouse, qty, money(it.MaxUnit), money(it.Cost), money(it.Deposits),
+				name, it.Key, it.BuyHouse, it.SellHouse, qty, money(it.MaxUnit), money(it.Cost), money(it.Deposits),
 				money(it.ListUnit), money(it.TotalNet), pSellText(it.PSell, it.PSellSource, it.PSellHorizon, it.Listings), money(it.Expected), pct(it.PerGold))
 			cost += it.Cost
 			dep += it.Deposits

@@ -86,6 +86,15 @@ const (
 	PostMaxAge     = 24 * time.Hour     // a post older than this has ended
 )
 
+// The epsilon (the user's rule, 2026-12-06): a share of carry's plan budget
+// buys probes of items that clear the price rules but whose market demand is
+// too thin, to build an own sell-through record for them.
+const (
+	EpsilonShare  = 0.04           // of carry's budget in each plan pass, spent on probes first
+	ProbeUnits    = OwnMinResolved // a probe's size: enough units for an own record
+	ProbeMaxUnits = 20             // a probe may grow to this to clear MinLineNet, no further
+)
+
 // Tiers: how much uncertainty each table accepts in a pick's sales and
 // price, beyond the hard rules above. Deposits are left to the expected
 // profit, which already subtracts the ones expected to be lost.

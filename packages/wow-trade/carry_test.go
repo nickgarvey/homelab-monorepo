@@ -361,3 +361,64 @@ func TestHorizonOutcome(t *testing.T) {
 		t.Errorf("never sells: %v", e)
 	}
 }
+
+func TestEvalCarryProbe(t *testing.T) {
+	// Thin market demand, every price rule passed, no own record: a probe
+	// of ProbeUnits or more: 7s 39c net a unit clears 35s at 5 units.
+	thin := func() CarryRow {
+		r := row(13442, "Mighty Rage Potion", 2399, 1300, 0)
+		r.Buys, r.Fills, r.FillHours, r.WindowBuys, r.WindowFills = 3, 1, 1, 1, 1
+		return r
+	}
+	p, d := evalCarry(thin(), params, nil, 0)
+	if d != nil {
+		t.Fatalf("dropped: %s", d.Reason)
+	}
+	if !p.Probe || p.Tier != "probe" || p.Qty != 5 || p.PSellSource != "market" {
+		t.Errorf("probe: %+v", p)
+	}
+	// A thin margin grows the probe to clear 35s: 2s net a unit → 18 units.
+	r := thin()
+	r.SrcLadder = []Level{{1838, 30}}
+	if p, d := evalCarry(r, params, nil, 0); d != nil || p.Qty != 18 || p.TotalNet < MinLineNet {
+		t.Errorf("grown probe: %+v %+v", p, d)
+	}
+	// Under 35s even at ProbeMaxUnits (1s 50c net a unit, 30s at 20): dropped.
+	r = thin()
+	r.SettledMin, r.SettledMax, r.NowFloor, r.DstLadder = 500, 550, 500, []Level{{500, 40}}
+	r.Days = []DayFloor{{"2026-11-30", 500}, {"2026-12-01", 500}, {"2026-12-02", 500}, {"2026-12-03", 500}}
+	r.SrcLadder = []Level{{275, 30}}
+	if _, d := evalCarry(r, params, nil, 0); d == nil || !strings.Contains(d.Reason, "probe") {
+		t.Errorf("tiny probe: %+v", d)
+	}
+	// Already held or listed: the probe is still out, no new one.
+	if _, d := evalCarry(thin(), params, nil, 2); d == nil || !strings.Contains(d.Reason, "too few real buys") {
+		t.Errorf("held: %+v", d)
+	}
+	// Too few buys over the horizon alone (fills fine) is a probe too.
+	r = thin()
+	r.Fills, r.FillHours = 5, 5
+	if p, d := evalCarry(r, params, nil, 0); d != nil || !p.Probe {
+		t.Errorf("horizon-thin probe: %+v %+v", p, d)
+	}
+
+	// An own record that counts and sells: the demand rules give way, sized
+	// from own sales (35 sold in 7 days → 5 per 24h), p own.
+	good := &OwnStats{HouseKnown: true, Posts: map[int]int{HouseBlackwater: 4}, Sold: map[int]int{HouseBlackwater: 35},
+		Expired: map[int]int{HouseBlackwater: 2}, Cancelled: map[int]int{}, Listed: map[int]int{}}
+	hp := params
+	hp.HorizonH = 24
+	p, d = evalCarry(thin(), hp, good, 0)
+	if d != nil {
+		t.Fatalf("own-good dropped: %s", d.Reason)
+	}
+	if p.Probe || p.Qty != 5 || p.PSellSource != "own" {
+		t.Errorf("own-good: %+v", p)
+	}
+	// An own record that counts but sells under OwnPoor: no more probes.
+	weak := &OwnStats{HouseKnown: true, Posts: map[int]int{HouseBlackwater: 3}, Sold: map[int]int{HouseBlackwater: 1},
+		Expired: map[int]int{HouseBlackwater: 4}, Cancelled: map[int]int{}, Listed: map[int]int{}}
+	if _, d := evalCarry(thin(), params, weak, 0); d == nil || !strings.Contains(d.Reason, "too few real buys") {
+		t.Errorf("own-weak: %+v", d)
+	}
+}

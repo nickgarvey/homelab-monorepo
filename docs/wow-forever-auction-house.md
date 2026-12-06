@@ -816,6 +816,13 @@ to this one.
   while it costs under 30% of the expected return; on 2026-12-04 (an
   Alliance-only plan at 8h) 35s gave up 9.6% of it and 50s 23.5%.
   `plan --min-net 0` measures it again.
+- **Epsilon** (the user's rule, 2026-12-06): 4% of carry's plan budget
+  (`EpsilonShare`) buys probes, items whose market demand is too thin for
+  the rules, to learn their sell-through ([Arbitrage
+  method](#arbitrage-method), Probes). Probes are bought first, each whole
+  or not at all. The item cap still applies, and what they don't use goes to
+  carry's other picks. Their buys count as carry, so a probe's loss is the
+  cost of learning and comes out of carry's return.
 - **Carry minimum per unit:** a carry must also net at least 1.5s per unit
   after the cut (`MinNetUnit`). This is a different rule from the 35s per
   line, and a carry line must pass both.
@@ -1040,6 +1047,22 @@ checks, and why:
   Ogre Strength and 40 Mightfish Steak bought a day, yet the user had sold
   0 of 96 and 10 of 70 at the floor. Items they sold out (Flank au Poivre
   80 of 80, Troll's Blood Elixir 8 of 8) are the strongest evidence there is.
+  An own record that counts and sells at least 35% also stands in for the
+  market's demand: the demand rules no longer drop the item, and it is sized
+  from its own sales (units sold in 7 days, scaled to the horizon, at least
+  1) when that is more than the 30% rule gives.
+- **Probes (the epsilon).** An item that clears every price, vendor and
+  faction rule but fails only the demand rules (too few fills, or under one
+  unit at 30% of the horizon's buys), with no own record that counts and
+  nothing held or listed, becomes a probe: 3 units (enough for an own
+  record), grown until the line nets 35s, at most 20, else dropped. Probes
+  keep the market's p, and so they are bought even when they expect a loss.
+  They are out of the tier tables and are bought whatever `--tier` says. The
+  plan buys them first out of the epsilon ([Allocation](#allocation)): most
+  market buys over 7 days first, then cheapest. On 2026-12-06 (8h) 59 items
+  were probes. The 4% epsilon (3.1g) bought 7 of them, led by Scroll of
+  Intellect IV, Greenhouse and Target Dummy. Ranked by net × buys instead, it
+  spent nearly all of it on 3 Gnome Skulls asked at 69g with no buys.
 - **Deposits at the check interval.** An unsold listing loses its deposit
   whether it expires or is cancelled to reprice: cheap where the deposit is
   a few copper, dear where the vendor price is high. From 2026-11-29 to 12-02
