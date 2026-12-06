@@ -19,6 +19,9 @@
 -- Auctionator version's own scan and tooltip code; run it before updating
 -- Auctionator.
 
+local _, ns = ...
+ns = ns or {}
+
 if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForever) then
   return
 end
@@ -150,14 +153,20 @@ end
 
 -- ProcessScan writes from a ticker over several frames, and starts only
 -- after the scan's earlier stages (item data loads, the full scan's batches
--- and merge) finish, which can be after the auctioneer closes.
+-- and merge) finish, which can be after the auctioneer closes. Each call's
+-- prices and house are kept in ns.lastScan for Bargains.lua, which reads them
+-- when the scan-complete event fires from ProcessScan's callback; the house
+-- is the neutral one while its table is in use, else the faction's (110 for
+-- Alliance, nil otherwise).
 local function WrapProcessScan(target)
   local processScan = target.ProcessScan
-  target.ProcessScan = function(self, ...)
+  target.ProcessScan = function(self, itemIndexes, ...)
     if inBatchCallback == 0 then
       fullScanStarted = nil
     end
-    return processScan(self, ...)
+    local house = factionDB ~= nil and 116 or (UnitFactionGroup("player") == "Alliance" and 110 or nil)
+    ns.lastScan = {items = itemIndexes, house = house}
+    return processScan(self, itemIndexes, ...)
   end
 end
 

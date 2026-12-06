@@ -10,9 +10,11 @@
 #   addon-data.nix  the hourly timer that writes the collector-price data addon
 #   advice.nix      the hourly timer that writes the advice data addon (bag
 #                   rings, tooltips and the post check, from wow-trade advice)
+#   bargain-table.nix  the hourly timer that writes the bargain table data
+#                   addon (wow-trade values), which the addon checks scans with
 #
 # Each managed addon folder is a symlink into the Nix store. The data addons
-# written at runtime (AuctionatorNeutralHouse_Data, _BuyList and _Advice) stay plain
+# written at runtime (AuctionatorNeutralHouse_Data, _BuyList, _Advice and _Values) stay plain
 # folders, and the game's saved variables (WTF/) are never touched.
 #
 # To remove all of it: delete this directory, its import in
@@ -78,7 +80,7 @@ let
   };
 in
 {
-  imports = [ ./addon-data.nix ./advice.nix ];
+  imports = [ ./addon-data.nix ./advice.nix ./bargain-table.nix ];
 
   assertions = [
     {

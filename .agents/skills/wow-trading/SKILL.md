@@ -78,6 +78,13 @@ interval without asking.
    Bay and listed on 110 the next loop) and deletes the lists from earlier
    days, and since the cap checks only
    the cheapest listing, they check the price per unit in the buy dialog.
+   Every full scan also makes a "Bargains: <Mon D>, <HH:MM>" shopping
+   list in the game at once (doc: "Bargain method"): gear copies at or
+   under half of what similar gear sells for. Tell the user to buy it first,
+   before the plan's list; those copies sell within the hour. Its buys show
+   in the ledger as method `bargain` once a `wow-trade` command has read the
+   saved lists, and the advice lists them. `wow-trade values --md` shows the
+   table behind it.
 7. **If over 30 minutes pass before they buy**, have them scan and `/reload`
    again and rerun the `plan` from step 6; the new list replaces the old.
 8. **Listing rules** to remind them of: match the floor on commodities,

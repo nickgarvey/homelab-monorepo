@@ -14,6 +14,7 @@ func TestCommandHelp(t *testing.T) {
 		"status": {"--interval", "--md"},
 		"flags":  {"--interval", "--md"},
 		"advice": {"--interval", "--write", "--md"},
+		"values": {"--interval", "--write", "--refresh", "--md"},
 		"plan":   {"--interval", "--cap GOLD", "--dry-run", "--force", "--no-gear", "--tier conservative|balanced|high", "--no-scan", "--md"},
 	}
 	for cmd, flags := range want {

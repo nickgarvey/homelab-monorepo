@@ -17,6 +17,10 @@ const (
 	// ItemMaxShare: the most of the bankroll one item may hold, at cost, held
 	// and listed stock plus a plan's buy and deposits (the user's rule, 2026-12-04).
 	ItemMaxShare = 0.08
+	// BargainMaxShare: the bargain table's cap is at most this share of a
+	// key's list price (what similar gear sells for), below the gear rules'
+	// own buy limit (the user's rule, 2026-12-06: 50%; doc: "Bargain method").
+	BargainMaxShare = 0.5
 )
 
 // Houses.

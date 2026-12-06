@@ -772,6 +772,7 @@ in `packages/wow-trade/portfolio.go`.
 | gear | The gear model's candidates (`packages/wow-ah/gear-model/`) that are not high-end, carried 110 → 116, bought at Booty Bay for 110, or resold on 110: [How gear picks are made](#how-gear-picks-are-made) | enabled; experimental, weight 2 in the experiment slice |
 | highend | The same screen's epics, and rares requiring level 45+: pre-raid and end-game gear, larger stakes: [How gear picks are made](#how-gear-picks-are-made) | disabled by the user on 2026-12-05; its share went to gear |
 | recipes | Recipes, pets, bags and Craftsman's Writs: one copy bought on 110, listed on 116: [Recipes, pets and bags](#recipes-pets-and-bags) | enabled; experimental |
+| bargain | Gear copies a scan finds at or under their cap, half of what similar gear sells for: [Bargain method](#bargain-method) | enabled; experimental (2026-12-06) |
 | unmanaged | | Holdings and buys no plan record claims, and own stock (posted with no buy) | not a method; reported, never targeted |
 
 `wow-trade status` shows each method's live state. A new method is a new
@@ -1107,6 +1108,61 @@ checks, and why:
 
 List at the floor: on a commodity, matching it puts you next in line
 ([Which listing sells first](#which-listing-sells-first)).
+
+## Bargain method
+
+Underpriced gear copies sell fast. In the replay of 12-02 to 12-05 under the
+gear screen's live rules (`packages/wow-ah/deploy-research/gear/mispricereport.py`,
+measured 2026-12-06 on the deep-model replay's candidates), of the copies
+bought at 35% of their fair price or less (fair: the lower of the peer and
+network prices on the sell house), 61% had been listed in the hour before and
+58% were gone in the hour after. The collector, up to an hour old, and a plan
+run about 2 minutes after a scan see too few of them, so the addon looks for
+them itself the moment a scan ends.
+
+- **The bargain table** (`wow-trade values`; `AuctionatorNeutralHouse_Values`):
+  for every gear key with enough real sales on a route's sell house (3 on
+  116, 5 on 110), at each house it may be scanned at, the most worth paying
+  for a copy. Its list price is what similar gear sells for (the gear model's
+  `values.csv`, at most the highest real sale), and its cap is at most half
+  of that (`BargainMaxShare`, the user's rule, 2026-12-06), within the gear
+  rules' own buy limit at that list price (35s net, deposits at most half
+  the net over the horizon, 10% ROI and 10% expected return) and the item
+  cap. Of the routes from a house, the one that expects most at its cap is
+  kept. Keys already held or listed are left out.
+- **In game:** when an Auctionator scan of the whole house ends (its Scan
+  button, or the Homelab tab's full scan), `Bargains.lua` compares every
+  scanned key's lowest price with the table and makes the shopping list
+  "Bargains: <Mon D>, <HH:MM>" of the keys at or under their cap, biggest
+  discount against the list price first, while their prices total within the
+  bank alt's deployable gold. A chat line says how many and the best. A new
+  list replaces the earlier bargain lists, and each listed item's tooltip
+  says its cap and where to sell it.
+- **Records:** every list is saved in the account's saved variables and, on
+  the next `wow-trade` run that reads the ledger or the advice, written as a
+  plan record (`<UTC>-bargains.json`, method `bargain`), so the ledger tags
+  its buys and the advice lists them on the list's sell house at its price.
+- **Why 50%:** replayed every 8h over 24h with the live rules, unsold copies
+  marked at vendor (mean of 10 sale draws), gating the buy at a share of the
+  fair price:
+
+  | Max buy ÷ fair | All routes, 24h | Return per gold-day | 110→110 | 116→110 | 110→116 |
+  |---|---|---|---|---|---|
+  | none | +89g | +17% | +57g | +66g | −32g |
+  | 70% | +94g | +18% | +61g | +67g | −32g |
+  | 50% | +105g | +27% | +69g | +77g | −39g |
+  | 35% | +91g | +68% | +50g | +47g | −6g |
+
+  110→116 pays only at 25% or less (+3g); the gear rules' deposit limit
+  holds its caps there well under half. Ordering a short list by discount
+  did not beat ordering by expected profit per gold in the replay (first 5
+  lines a round: +11g against +18g), but the replay keeps every copy
+  available to the end; the list goes by discount because the cheapest copies
+  vanish first.
+- **Refresh:** a user timer on talos writes the table hourly
+  (modules/desktop/wow/bargain-table.nix), rerunning the gear model when its
+  output is over 6 hours old; `plan` and `flags` rewrite it from a newer
+  output. The game reads it at login or `/reload`.
 
 ## Queries
 

@@ -32,6 +32,8 @@ Commands:
   advice   what to do with each item the bank alt holds or has listed (list
            on a house at a price, or stop), for the addon's bag rings,
            tooltips and post check; plan and flags refresh it too
+  values   the bargain table: per gear key, the most worth paying, for the
+           addon's shopping list of bargains after each scan
 
 Run 'wow-trade <command> --help' for a command's flags.
 
@@ -64,6 +66,16 @@ sales), reaching it after 3 expiries. --write loads it into the
 AuctionatorNeutralHouse_Advice addon (wow-addons advice); plan and flags
 write it too. The interval defaults to the newest plan record's. JSON unless
 --md.`,
+	"values": `The bargain table: for every gear key with enough real sales, at each
+house the user may scan, the most worth paying for a copy (the cap: at most
+half its list price, what similar gear sells for, and within the gear rules'
+buy limit at the interval and the item cap), where it sells and at what
+price. AuctionatorNeutralHouse compares every Auctionator scan with it and
+makes a "Bargains: <Mon D>, <HH:MM>" shopping list of the copies under
+their cap, biggest discount first. The gear model's values.csv is reused
+while under 6h old (--refresh runs it). --write loads the table into the
+AuctionatorNeutralHouse_Values addon (wow-addons values); plan and flags
+write it too when the model's output can be reused. JSON unless --md.`,
 	"plan": `Spends the deployable gold on the methods' picks, most underweight method
 first (what the methods leave undeployed overflows into the graduated ones,
 past their targets), and writes the plan record ($WOW_TRADE_PLANS, default
@@ -203,6 +215,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 			return 2, err
 		}
 		refreshAdvice(now, h, os.Stderr)
+		refreshValues(now, h, os.Stderr)
 		if *asMD {
 			writeFlagsMarkdown(w, r)
 			return 0, nil
@@ -237,6 +250,31 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		}
 		if *asMD {
 			writeAdviceMarkdown(w, r)
+			return 0, nil
+		}
+		return 0, encodeJSON(w, r)
+	case "values":
+		write := fs.Bool("write", false, "load the table into the game (the AuctionatorNeutralHouse_Values addon; /reload to use it)")
+		refresh := fs.Bool("refresh", false, "run the gear model even when its output is under 6h old (about 2 minutes)")
+		asMD := md()
+		if help, err := parseFlags(fs, args, w); help || err != nil {
+			return exitFor(err), err
+		}
+		h, err := parseInterval(*interval)
+		if err != nil {
+			return 2, err
+		}
+		r, err := runValues(now, h, *refresh)
+		if err != nil {
+			return 2, err
+		}
+		if *write {
+			if err := writeValues(r); err != nil {
+				return 2, err
+			}
+		}
+		if *asMD {
+			writeValuesMarkdown(w, r)
 			return 0, nil
 		}
 		return 0, encodeJSON(w, r)
@@ -282,6 +320,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		}
 		if r.Record != "" {
 			refreshAdvice(now, h, os.Stderr)
+			refreshValues(now, h, os.Stderr)
 		}
 		if *asMD {
 			writePlanMarkdown(w, r)

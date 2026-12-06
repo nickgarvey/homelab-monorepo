@@ -3,8 +3,10 @@
 # as Auctionator shopping lists), its compatibility check against an Auctionator
 # version (`nix run .#wow-addons -- check`), the collector-price data addon its
 # tooltips read (`collector-data`, hourly from modules/desktop/wow/addon-data.nix),
-# the buy-list data addon (`buy-list`, written from the wow-trading skill) and
-# the advice data addon (`advice`, written by wow-trade advice).
+# the buy-list data addon (`buy-list`, written from the wow-trading skill), the
+# advice data addon (`advice`, written by wow-trade advice), the bargain table
+# (`values`, written by wow-trade values) and the bargain lists read back
+# (`bargains`).
 # Home-manager installs our addon on talos (modules/desktop/wow/addons.nix).
 # Imported by packages/outputs.nix.
 { nixpkgs, system }:
@@ -21,6 +23,7 @@ let
       ./unit-test.lua
       ./deposit-test.lua
       ./buylist-test.lua
+      ./bargains-test.lua
       ./advice-test.lua
       ./itemdata-test.lua
       ./holdings-test.lua
@@ -49,6 +52,7 @@ in
       lua ${share}/deposit-test.lua ${share}/AuctionatorNeutralHouse/Deposits.lua $v
     done
     lua ${share}/buylist-test.lua ${share}/AuctionatorNeutralHouse/BuyList.lua
+    lua ${share}/bargains-test.lua ${share}/AuctionatorNeutralHouse/Bargains.lua
     lua ${share}/advice-test.lua ${share}/AuctionatorNeutralHouse/Advice.lua
     lua ${share}/itemdata-test.lua ${share}/AuctionatorNeutralHouse/ItemData.lua
     lua ${share}/holdings-test.lua ${share}/AuctionatorNeutralHouse/Holdings.lua
@@ -137,6 +141,45 @@ in
     lua -e "dofile('$TMPDIR/adv/Advice.lua'); assert(#AUCTIONATOR_NEUTRAL_HOUSE_ADVICE.items == 0)"
     adv clear $TMPDIR/adv
     test ! -e $TMPDIR/adv
+
+    # values: 1001 keys at 110 (two chunks) and one at 116 load as one table;
+    # a bad house leaves the old table in place.
+    { printf '# header\n'
+      for i in $(seq 1 1001); do printf '110\t%d\t%d\t%d\tItem %d\t100\t300\t116\t50\n' $i $i $i $i; done
+      printf '116\t15156:of the Bandit\t15156:12751\t15156\tNocturnal Cap of the Bandit\t16000\t33000\t110\t9000\n'
+    } > $TMPDIR/values.tsv
+    val() { WOW_DIR=$TMPDIR/wow ${lib.getExe package} values "$@"; }
+    val $TMPDIR/values.tsv --deployable 929875 --share 0.5 --out $TMPDIR/val
+    lua -e "
+      dofile('$TMPDIR/val/Values.lua')
+      local v = AUCTIONATOR_NEUTRAL_HOUSE_VALUES
+      assert(v.generated > 0 and v.deployable == 929875 and v.share == 0.5, 'stamp, gold, share')
+      local n = 0
+      for _ in pairs(v.items[110]) do n = n + 1 end
+      assert(n == 1001 and v.items[110]['1001'].cap == 100, 'every 110 key, across chunks')
+      local c = v.items[116]['15156:of the Bandit']
+      assert(c.id == 15156 and c.key == '15156:12751' and c.cap == 16000 and c.list == 33000 and c.sell == 110, '116 fields')
+    "
+    test -f $TMPDIR/val/AuctionatorNeutralHouse_Values.toc
+    val status $TMPDIR/val | grep -q '^bargain table: 1002 keys'
+    printf '113\t1\t1\t1\tX\t1\t2\t110\t0\n' > $TMPDIR/bad.tsv
+    if val $TMPDIR/bad.tsv --out $TMPDIR/val; then echo "bad house accepted"; exit 1; fi
+    grep -q 'Nocturnal Cap' $TMPDIR/val/Values.lua
+    val clear $TMPDIR/val
+    test ! -e $TMPDIR/val
+
+    # bargains: the saved lists as JSON lines
+    cat > $TMPDIR/svb.lua <<'EOFB'
+    AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS = {lists = {{name = "Bargains: Dec 6, 15:04", created = 1796598240, house = 110,
+      items = {{id = 15156, key = "15156:12751", name = 'Nocturnal "Cap"', cap = 16000, list = 33000, sell = 110, price = 6600}}}}}
+    EOFB
+    WOW_DIR=$TMPDIR/wow ${lib.getExe package} bargains $TMPDIR/svb.lua > $TMPDIR/b.jsonl
+    duckdb -csv -noheader -c "
+      SELECT name, created, house, items[1].key, items[1].name, items[1].cap, items[1].price
+      FROM read_json('$TMPDIR/b.jsonl', format = 'newline_delimited')
+    " > $TMPDIR/b.csv
+    printf '%s\n' '"Bargains: Dec 6, 15:04",1796598240,110,15156:12751,"Nocturnal ""Cap""",16000,6600' > $TMPDIR/b.want
+    diff $TMPDIR/b.want $TMPDIR/b.csv || { cat $TMPDIR/b.csv; exit 1; }
 
     cat > $TMPDIR/sv.lua <<'EOF'
     AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = {build = "1.60.1.1", items = {[1] = {}}, variants = {}, failed = {["2:"] = 0},

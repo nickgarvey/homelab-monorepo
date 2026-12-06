@@ -67,6 +67,9 @@ var methods = []Method{
 	{ID: "gear", Enabled: true, Screen: gearScreen, SliceWeight: 2}, // highend's share too (the user's call, 2026-12-05)
 	{ID: "highend", Enabled: false, Screen: highEndScreen},          // off (the user's call, 2026-12-05)
 	{ID: "recipes", Enabled: true, Screen: recipesScreen},
+	// bargain has no screen: the addon picks its buys from each scan against
+	// the bargain table (wow-trade values), and its lists become plan records.
+	{ID: "bargain", Enabled: true},
 }
 
 func carryScreen(c ScreenCtx) ([]*Pick, []string, error) {
@@ -116,15 +119,7 @@ func gearMethodScreen(c ScreenCtx, method string) ([]*Pick, []string, error) {
 	if c.Out != nil && c.Out.gearRan {
 		rs, err = c.Out.gear, c.Out.gearErr
 	} else {
-		reuse := false
-		if st, serr := os.Stat(filepath.Join(gearDir(), "out", "candidates_all.csv")); serr == nil && c.Now.Sub(st.ModTime()) < GearReuseAge {
-			// only an output of the same sell model (a missing record is "market")
-			m := "market"
-			if b, rerr := os.ReadFile(filepath.Join(gearDir(), "out", "sell_model.txt")); rerr == nil {
-				m = strings.TrimSpace(string(b))
-			}
-			reuse = m == gearSellModel()
-		}
+		reuse := gearOutputReusable(c.Now, "candidates_all.csv", GearReuseAge)
 		rs, err = runGear(c.Now, GearOptions{IntervalH: c.IntervalH, Reuse: reuse})
 		if c.Out != nil {
 			c.Out.gear, c.Out.gearErr, c.Out.gearRan = rs, err, true
@@ -269,6 +264,7 @@ func keyItemID(k string) int {
 // readLedger runs `journalator ledger --character <bank alt>`; the plan
 // records come from $WOW_TRADE_PLANS or journalator's default, as plan writes.
 func readLedger() (*Ledger, error) {
+	syncBargains() // the game's bargain lists as plan records first, so the ledger tags their buys
 	cmd := exec.Command("journalator", "ledger", "--character", BankAlt, "--plans", plansDir())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

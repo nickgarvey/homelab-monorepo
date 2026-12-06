@@ -152,18 +152,12 @@ func runGear(now time.Time, o GearOptions) (map[string]*MethodReport, error) {
 		}
 		r.Notes = append(r.Notes, fmt.Sprintf("model output reused from %s (%s old)", st.ModTime().UTC().Format(time.RFC3339), dur(now.Sub(st.ModTime()))))
 	} else {
-		inputs, err := prepareGearInputs(g)
+		inputs, note, err := refreshGearModel(now)
 		r.Inputs = inputs
 		if err != nil {
 			return nil, err
 		}
-		since := now.Add(-GearWindow).UTC().Truncate(time.Hour)
-		split := since.Add(time.Duration(float64(now.Sub(since)) * GearSplitShare)).Truncate(time.Hour)
-		if err := runGearModel(g, out, since, split); err != nil {
-			return nil, err
-		}
-		r.Notes = append(r.Notes, fmt.Sprintf("gear model on data since %s, trained before %s",
-			since.Format("2006-01-02 15:04"), split.Format("2006-01-02 15:04")))
+		r.Notes = append(r.Notes, note)
 	}
 	cs, err := readCandidates(cands)
 	if err != nil {
@@ -490,18 +484,10 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 	probe := &Pick{PSell: round2(pMkt), PSellSource: src}
 	ownEvidence(probe, ost)
 	ps := probe.PSell
-	pSold, fails := horizonOutcome(ps, n)
+	pSold, _ := horizonOutcome(ps, n)
 
-	// The most to pay: net still MinNetSale and GearMaxDeposits of it, ROI
-	// MinROI, and the expected profit over the horizon still GearMinExpected
-	// of the gold at stake.
 	listNet := int64(math.Floor(float64(list) * (1 - ct)))
-	needNet := math.Max(float64(MinNetSale), float64(int64(n)*dep)/GearMaxDeposits)
-	limit := min(listNet-int64(math.Ceil(needNet)), int64(math.Floor(float64(listNet)/(1+MinROI))))
-	if pSold > 0 {
-		e := (pSold*float64(listNet) - fails*float64(dep) - GearMinExpected*float64(dep)) / (pSold + GearMinExpected)
-		limit = min(limit, int64(math.Floor(e)))
-	}
+	limit := gearBuyLimit(listNet, dep, ps, n)
 	if limit < buy {
 		return drop(fmt.Sprintf("buy %s over the limit %s (sell chance %s per listing, %s within %d)", money(buy), money(max(limit, 0)), pct(ps), pct(pSold), n))
 	}
@@ -565,6 +551,22 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 	return pick, d, nil
 }
 
+// gearBuyLimit is the most to pay for one gear unit that nets listNet after
+// the cut if sold, with deposit dep per listing and chance p of selling in
+// each of n listings: the net still MinNetSale and the n deposits at most
+// GearMaxDeposits of it, ROI MinROI, and the expected profit over the
+// listings still GearMinExpected of the gold at stake (buy + deposit).
+func gearBuyLimit(listNet, dep int64, p float64, n int) int64 {
+	pSold, fails := horizonOutcome(p, n)
+	needNet := math.Max(float64(MinNetSale), float64(int64(n)*dep)/GearMaxDeposits)
+	limit := min(listNet-int64(math.Ceil(needNet)), int64(math.Floor(float64(listNet)/(1+MinROI))))
+	if pSold > 0 {
+		e := (pSold*float64(listNet) - fails*float64(dep) - GearMinExpected*float64(dep)) / (pSold + GearMinExpected)
+		limit = min(limit, int64(math.Floor(e)))
+	}
+	return limit
+}
+
 // scanMatch finds a candidate's exact item and suffix among the scan's lines:
 // by suffix name (how Auctionator keys a listing it sees), else by the bonus
 // id's index. Some names have two indices ("of Intellect" is 1 and 14), and
@@ -618,6 +620,37 @@ func scanMatch(scan []ScanPrice, c GearCand) *ScanPrice {
 		}
 	}
 	return hit
+}
+
+// refreshGearModel refreshes the gear model's inputs and runs it into
+// <gearDir>/out over the GearWindow before now.
+func refreshGearModel(now time.Time) ([]GearInput, string, error) {
+	g := gearDir()
+	inputs, err := prepareGearInputs(g)
+	if err != nil {
+		return inputs, "", err
+	}
+	since := now.Add(-GearWindow).UTC().Truncate(time.Hour)
+	split := since.Add(time.Duration(float64(now.Sub(since)) * GearSplitShare)).Truncate(time.Hour)
+	if err := runGearModel(g, filepath.Join(g, "out"), since, split); err != nil {
+		return inputs, "", err
+	}
+	return inputs, fmt.Sprintf("gear model on data since %s, trained before %s",
+		since.Format("2006-01-02 15:04"), split.Format("2006-01-02 15:04")), nil
+}
+
+// gearOutputReusable: the gear model's file in <gearDir>/out is younger than
+// maxAge and came from the sell model in use (a missing record is "market").
+func gearOutputReusable(now time.Time, file string, maxAge time.Duration) bool {
+	st, err := os.Stat(filepath.Join(gearDir(), "out", file))
+	if err != nil || now.Sub(st.ModTime()) >= maxAge {
+		return false
+	}
+	m := "market"
+	if b, rerr := os.ReadFile(filepath.Join(gearDir(), "out", "sell_model.txt")); rerr == nil {
+		m = strings.TrimSpace(string(b))
+	}
+	return m == gearSellModel()
 }
 
 // prepareGearInputs refreshes what can be refreshed and checks the rest.

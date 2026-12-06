@@ -309,6 +309,7 @@ func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans ma
 
 // runAdvice is `wow-trade advice`. intervalH 0: the newest plan record's.
 func runAdvice(now time.Time, intervalH int) (*AdviceReport, error) {
+	syncBargains() // a bargain bought in the game lists where its list says
 	recs, err := readPlanRecords(plansDir())
 	if err != nil {
 		return nil, err
