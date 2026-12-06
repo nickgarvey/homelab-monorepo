@@ -77,7 +77,10 @@ func TestAdvise(t *testing.T) {
 		// A commodity listed above the floor: list at the floor.
 		{Key: "274971", ItemID: 274971, Name: "Briny Seafood Stew", Here: 116, ListPrice: 1750,
 			Market: map[int]MarketRow{116: {Kind: "commodity", Floor: 1600}}},
-		// Never posted, no plan: nothing to say.
+		// Never posted, no plan, sells on 110: list there at the floor.
+		{Key: "2592", ItemID: 2592, Name: "Wool Cloth", Units: 10, VendorSell: 33,
+			Market: map[int]MarketRow{110: {Kind: "commodity", Floor: 500, Buys: 100, Hours: 24, Ladder: []Level{{500, 10}}}}},
+		// Never posted, no plan, no market: nothing to say.
 		{Key: "856", ItemID: 856, Name: "Blue Leather Bag"},
 		// Two suffixes of one item: the stop wins over the list.
 		{Key: "9756:1", ItemID: 9756, Name: "Nomad Trousers", Here: 116},
@@ -92,7 +95,7 @@ func TestAdvise(t *testing.T) {
 	posts := map[string]*postInfo{"250980": {runs: map[int]*priceRun{116: {start: 89999, fails: 1}}}}
 	plans := map[string]planEntry{"5750": {plan: "Plan: Dec 4, 1:25pm", sellHouse: 110, listUnit: 6070}}
 	got := map[int]Advice{}
-	for _, a := range advise(items, flags, posts, plans) {
+	for _, a := range advise(items, flags, posts, plans, 8) {
 		got[a.ItemID] = a
 	}
 	check := func(id int, action string, house int, price int64) {
@@ -112,6 +115,7 @@ func TestAdvise(t *testing.T) {
 	check(250980, "list", 116, 73366)
 	check(274971, "list", 116, 1600)
 	check(9756, "stop", 116, 0)
+	check(2592, "list", 110, 500)
 	if _, ok := got[856]; ok {
 		t.Error("never-posted item without a plan got advice")
 	}

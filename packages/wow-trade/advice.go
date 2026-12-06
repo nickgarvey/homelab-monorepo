@@ -219,8 +219,9 @@ func hasFlag(f *Flag, name string) bool {
 }
 
 // adviseItem is the advice for one item; nil when there is nothing to say
-// (never listed, no plan). Pure, for the tests.
-func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo) *Advice {
+// (never listed, no plan, and neither house can be judged, or neither
+// expects a gain). Pure, for the tests.
+func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, intervalH int) *Advice {
 	a := &Advice{ItemID: it.ItemID, Key: it.Key, Name: it.Name, Vendor: it.vendorValue(), House: it.Here}
 	switch {
 	case hasFlag(f, "stop"):
@@ -238,7 +239,19 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo) *Advice {
 	case it.Here != 0:
 		a.Action, a.rank, a.Price, a.Why = "list", 3, it.ListPrice, "listed there"
 	default:
-		return nil
+		// Held, never listed, no plan, no flag: list on the house that
+		// expects more over the horizon (a stop would have been flagged).
+		best := HouseOutlook{}
+		for _, h := range []int{HouseAlliance, HouseBlackwater} {
+			if o := outlook(it, h, intervalH); o.Known && o.Expected > 0 && o.Expected > best.Expected {
+				best = o
+			}
+		}
+		if !best.Known {
+			return nil
+		}
+		a.Action, a.rank, a.House, a.Price = "list", 4, best.House, best.Price
+		a.Why = fmt.Sprintf("list on %d at %s (expects %s over %dh)", best.House, money(best.Price), money(best.Expected), max(HorizonH, intervalH))
 	}
 	if hasFlag(f, "draining") {
 		a.Why += "; draining: relist only at a price that sells"
@@ -265,7 +278,7 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo) *Advice {
 }
 
 // advise builds the advice for every item, one line per item id. Pure.
-func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans map[string]planEntry) []Advice {
+func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans map[string]planEntry, intervalH int) []Advice {
 	byKey := map[string]*Flag{}
 	for i := range flags {
 		byKey[flags[i].Key] = &flags[i]
@@ -278,7 +291,7 @@ func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans ma
 		} else if p, ok := plans[strconv.Itoa(it.ItemID)]; ok {
 			plan = &p
 		}
-		a := adviseItem(it, byKey[it.Key], plan, posts[it.Key])
+		a := adviseItem(it, byKey[it.Key], plan, posts[it.Key], intervalH)
 		if a == nil || a.ItemID == 0 {
 			continue
 		}
@@ -308,7 +321,7 @@ func runAdvice(now time.Time, intervalH int) (*AdviceReport, error) {
 		return nil, err
 	}
 	r := &AdviceReport{Generated: now.UTC(), IntervalH: intervalH, Notes: fr.Notes}
-	r.Items = advise(items, fr.Flags, posts, planEntries(recs, now))
+	r.Items = advise(items, fr.Flags, posts, planEntries(recs, now), intervalH)
 	return r, nil
 }
 
