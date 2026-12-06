@@ -1,0 +1,61 @@
+# Egress only: DNS, Temporal's frontend, RGW, and the three sites the stages
+# read (wago.tools, the US forum, Warcraft Tavern; all three have IPv6; the
+# forum is a CNAME to Discourse's hosting, listed too). Ingress is left to
+# manifests/cilium/pod-ingress-default-deny.yaml (the cluster, so Prometheus,
+# may scrape 9090).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: wow-corpus
+  namespace: wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "wow-corpus worker: egress to DNS, Temporal, RGW and its three sources only"
+  endpointSelector:
+    matchLabels:
+      app: wow-corpus
+  enableDefaultDeny:
+    ingress: false
+    egress: true
+  egress:
+    # DNS through Cilium's DNS proxy, which lets toFQDNs learn the addresses.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: temporal
+            app: temporal
+      toPorts:
+        - ports:
+            - port: "7233"
+              protocol: TCP
+    - toFQDNs:
+        - matchName: wago.tools
+        - matchName: us.forums.blizzard.com
+        - matchName: app-cname-target.blz-prod-us.discourse.cloud
+        - matchName: www.warcrafttavern.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # https://rgw.home.garvey.sh (S3 and STS): RGW runs on joor, zah and frul,
+    # which are k3s nodes, so Cilium sees them as host / remote-node.
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

@@ -39,6 +39,10 @@ data:
       spiffe://home.garvey.sh/ns/release-watch/sa/release-watch:
         namespaces:
           release-watch: write
+      # The wow-corpus worker (manifests/wow-corpus), in its Temporal namespace.
+      spiffe://home.garvey.sh/ns/wow-corpus/sa/wow-corpus:
+        namespaces:
+          wow-corpus: write
       # The flake-bot worker on wabbajack (ait nix-b77Zn), a NixOS service
       # with a host SPIRE identity (manifests/spire/host-entries.yaml). It
       # connects through service-lb.yaml.

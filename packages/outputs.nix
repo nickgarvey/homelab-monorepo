@@ -32,6 +32,7 @@ let
   glkvm-cert = import ./glkvm-cert/outputs.nix { inherit nixpkgs system; };
   wow-ah = import ./wow-ah/outputs.nix { inherit nixpkgs system; };
   wow-gamedata = import ./wow-gamedata/outputs.nix { inherit nixpkgs system; };
+  wow-corpus = import ./wow-corpus/outputs.nix { inherit nixpkgs system; };
   homelab-secrets = import ./homelab-secrets/outputs.nix { inherit nixpkgs system; };
   journalator = import ./journalator/outputs.nix { inherit nixpkgs system; };
   wow-addons = import ./wow-addons/outputs.nix { inherit nixpkgs system; };
@@ -176,6 +177,8 @@ in
     gear-model-nn = wow-ah.gear-model-nn;
     wow-gamedata =wow-gamedata.package;
     wow-gamedata-image = wow-gamedata.image;
+    wow-corpus = wow-corpus.package;
+    wow-corpus-image = wow-corpus.image;
     homelab-secrets = homelab-secrets.package;
     journalator = journalator.package;
     wow-addons = wow-addons.package;
@@ -195,6 +198,7 @@ in
     glkvm-cert-tests = glkvm-cert.package;
     wow-ah-tests = wow-ah.package;
     wow-gamedata-tests = wow-gamedata.package;
+    wow-corpus-tests = wow-corpus.package;
     homelab-secrets-tests = homelab-secrets.package;
     journalator-tests = journalator.package;
     wow-addons-tests = wow-addons.tests;

@@ -1,0 +1,128 @@
+# The wow-corpus worker (packages/wow-corpus): the WowCorpusUpdate workflow on
+# task queue wow-corpus, Temporal namespace wow-corpus, every six hours from
+# the Schedule wow-corpus-update. It keeps the WoW Forever knowledge corpus in
+# the RGW bucket wow-corpus (README.md). One replica, Recreate: it is the
+# bucket's only writer, and its stages share state files there.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wow-corpus
+  namespace: wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: wow-corpus
+  template:
+    metadata:
+      labels:
+        app: wow-corpus
+        app.kubernetes.io/managed-by: ngarvey-homelab
+    spec:
+      serviceAccountName: wow-corpus
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Native sidecar keeping both SVIDs (spiffe-helper-configmap.yaml);
+        # its startup probe holds the worker back until the files exist.
+        - name: spiffe-helper
+          image: ghcr.io/spiffe/spiffe-helper:0.11.0
+          restartPolicy: Always
+          args: ["-config", "/etc/spiffe-helper/helper.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: spiffe-workload-api
+              mountPath: /spiffe-workload-api
+              readOnly: true
+            - name: spiffe-helper-config
+              mountPath: /etc/spiffe-helper
+              readOnly: true
+            - name: svid
+              mountPath: /run/spiffe
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: 8081
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8081
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: worker
+          # packages/wow-corpus: the tag is the store hash of the image's contents.
+          image: oci.garvey.sh/wow-corpus:xrbfglnnyx5vzv7av62z1329id2yndx0
+          args:
+            - worker
+            - --temporal-cert=/run/spiffe/svid.pem
+            - --temporal-key=/run/spiffe/svid_key.pem
+            - --temporal-ca=/run/spiffe/bundle.pem
+          env:
+            - name: BUCKET
+              value: wow-corpus
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: /run/spiffe/jwt_svid.token
+            - name: AWS_ROLE_ARN
+              value: arn:aws:iam::RGW77873637642885287:role/nix-managed/wow-corpus
+            - name: AWS_ROLE_SESSION_NAME
+              value: wow-corpus
+            - name: AWS_ENDPOINT_URL_STS
+              value: https://rgw.home.garvey.sh
+            - name: AWS_ENDPOINT_URL_S3
+              value: https://rgw.home.garvey.sh
+            # The index stage holds three builds of one table at a time, and
+            # the tag stage the entity index plus one docs part; GOMEMLIMIT
+            # (80% of the limit) makes Go collect before the kernel kills it.
+            - name: GOMEMLIMIT
+              value: 800MiB
+          ports:
+            - name: metrics
+              containerPort: 9090
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: svid
+              mountPath: /run/spiffe
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true
+        - name: spiffe-helper-config
+          configMap:
+            name: wow-corpus-spiffe-helper
+        - name: svid
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

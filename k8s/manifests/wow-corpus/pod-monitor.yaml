@@ -1,0 +1,16 @@
+# Scrapes the worker (port 9090): wow_corpus_* and the Temporal SDK's
+# metrics. The rules are in manifests/prometheus/rules/wow-corpus.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: wow-corpus
+  namespace: wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  selector:
+    matchLabels:
+      app: wow-corpus
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 60s

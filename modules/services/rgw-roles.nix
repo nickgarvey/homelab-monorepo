@@ -230,7 +230,7 @@ in
     # arn:aws:iam::RGW77873637642885287:role/nix-managed/<name> (the path is
     # part of the ARN). Bump the version with every change to apps, or the
     # reconciler refuses it.
-    services.rgwRoles.version = 2;
+    services.rgwRoles.version = 3;
     services.rgwRoles.apps = {
       # The celler Nix binary cache (k8s/manifests/celler).
       celler = { namespace = "celler"; serviceAccount = "celler"; bucketPrefix = "celler"; };
@@ -259,6 +259,10 @@ in
       # prefix, so this is a second role trusting the same identity; the pod
       # assumes each with its own role ARN.
       wow-gamedata-wow-ah = { namespace = "wow-gamedata"; serviceAccount = "wow-gamedata"; bucketPrefix = "wow-ah"; access = "readonly"; };
+      # The WoW Forever knowledge corpus worker (k8s/manifests/wow-corpus) adds
+      # client snapshots, documents and claims to the bucket `wow-corpus`, kept
+      # forever, and overwrites only its state/ files there.
+      wow-corpus = { namespace = "wow-corpus"; serviceAccount = "wow-corpus"; bucketPrefix = "wow-corpus"; access = "create"; };
       # lydia's daily Home Assistant backup (modules/services/home-assistant-backup.nix).
       homeassistant-backup = { spiffeID = "spiffe://home.garvey.sh/host/lydia/homeassistant-backup"; bucketPrefix = "homeassistant-backup"; };
       # The flake-bot worker on wabbajack (ait nix-b77Zn) owns the bucket

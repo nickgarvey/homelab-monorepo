@@ -1,0 +1,26 @@
+# spiffe-helper keeps both of the pod's SVIDs in /run/spiffe: the X.509-SVID
+# (svid.pem, svid_key.pem, bundle.pem) the worker logs in to Temporal with,
+# and the JWT-SVID (jwt_svid.token, audience rgw.home.garvey.sh) the AWS SDK
+# trades with RGW's STS for role wow-corpus. Both are re-read when used.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wow-corpus-spiffe-helper
+  namespace: wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+data:
+  helper.conf: |
+    agent_address = "/spiffe-workload-api/spire-agent.sock"
+    cert_dir = "/run/spiffe"
+    daemon_mode = true
+    svid_file_name = "svid.pem"
+    svid_key_file_name = "svid_key.pem"
+    svid_bundle_file_name = "bundle.pem"
+    jwt_svids = [{ jwt_audience = "rgw.home.garvey.sh", jwt_svid_file_name = "jwt_svid.token" }]
+    health_checks {
+      listener_enabled = true
+      bind_port = 8081
+      liveness_path = "/live"
+      readiness_path = "/ready"
+    }
