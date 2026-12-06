@@ -203,6 +203,25 @@ too dear cheapest copy (a 1,000g list against a 101g peer price). At 48h
 the 1.5× cap gives XGBoost +25g (+7%). XGBoost stays best or tied at every
 cap. Nine rounds before the raids open on 2026-12-09, so noisy.
 
+Two alternatives were tried in the same replay (2026-12-06) and not
+adopted:
+
+- **A CheapUpgrades price** (`nn/cuprice.py`): for each spec, level and
+  slot group where the key is an upgrade, the most it could cost and still
+  be the top pick against the copies listed now, weighted by the players
+  there. Limiting picks to the price that wins 10% of those players gave
+  XGBoost +46% per gold-day at 24h, but on 78 picks and 27g against the
+  peer limit's 382 and 62g, and lost 21% at 48h. Combined with the peer
+  limit it added nothing robust. 78% of candidates win half their players
+  at no price: a cheaper similar upgrade is listed for most buyers.
+- **A deep sell model** (`nn/dnn.py`: a residual MLP with embeddings of the
+  item, key, suffix, slot, type, quality, level band and house, the item
+  and key ids dropped 80% of the time in training). On held-out listings
+  (`deploy-research/gear/listingbench.py`) its AUC was 0.871 on 110 and
+  0.819 on 116 against XGBoost's 0.870 and 0.812, but its picks did no
+  better: +19.5% per gold-day at 24h under the 1.5× peer limit against
+  XGBoost's +28.5%, tied at 48h (+6.6% and +6.7%).
+
 ## Suffixed items on 116
 
 A 110->116 candidate needs at least 3 strict sales on 116 to take its list
