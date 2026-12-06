@@ -249,6 +249,36 @@ worse than XGBoost, with no ids at all much worse). On held-out listings
 (`deploy-research/gear/listingbench.py`, 12-04/05) its AUC is 0.884 on 110
 and 0.843 on 116, against XGBoost's 0.876 and 0.827.
 
+## Price network
+
+`nn/pricenet.py` learns a key's sale price from what it is: its in-game
+stats (suffix included), DPS, levels, vendor price, and for each of the 28
+specs the share of players it is an upgrade for and their mean gain, with
+embeddings of slot, type, quality, suffix name and house, and of the item
+and key, which are dropped 80% of the time in training so items with few or
+no sales are priced from their stats and who wants them. The network price
+of a key is its own median sale shrunk toward the network's estimate:
+(n × own + 3 × network) ÷ (n + 3).
+
+Measured on 2026-12-06 with `deploy-research/gear/pricebench.py`: fit on
+likely sales before 12-05 00:00 UTC, scored on the 94k after (median error
+of the log price, weighted by p_sale):
+
+| Sales of the key before | 110: peer price | 110: own median | 110: network price | 116: peer price | 116: own median | 116: network price |
+|---|---|---|---|---|---|---|
+| none | 25.0% | - | 21.3% | 29.6% | - | 25.5% |
+| 1-2 | 23.6% | 21.9% | 21.0% | 26.7% | 28.8% | 25.5% |
+| 3-9 | 24.0% | 21.1% | 20.4% | 28.5% | 28.0% | 27.1% |
+| 10+ | 21.6% | 20.4% | 20.2% | 26.2% | 25.7% | 25.7% |
+
+Sales of one key spread about 20% around their median, so busy keys are
+near the floor; the network's gain is on thin and unseen keys. As a list
+limit in the replay it adds little to the peer limit: at 1.25× of both,
+the deep sell model makes +88g at 24h and +135g at 48h against +83g and
++132g with the peer limit alone (XGBoost +83g and +127g against +79g and
++120g); the network limit alone needs 1.0× to match it, since the peer
+price runs about 3% low on 110.
+
 ## Suffixed items on 116
 
 A 110->116 candidate needs at least 3 strict sales on 116 to take its list

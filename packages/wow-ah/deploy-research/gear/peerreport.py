@@ -11,6 +11,7 @@ most half the net, p recalibrated walk-forward on earlier candidates, list
 prices p25, median, 1c under the cheapest copy or the peer price. A limit
 drops candidates listed above it:
   peer<=m      list at most m x the peer price
+  net<=m       list at most m x the network price (fair_net)
   cu<=pS       list at most the CheapUpgrades price at share S of its buyers
   cuwin>=x     the key is the CheapUpgrades top pick for x of its buyers at its list price
   both         peer<=1.5 and cu<=p25
@@ -30,6 +31,9 @@ def limits(c):
     yield 'none', np.ones(len(c), bool)
     for m in (3, 2, 1.5, 1.25):
         yield f'peer<={m}', (c.list <= m * c.fair).values
+    for m in (1.5, 1.25, 1.1, 1.0):
+        yield f'net<={m}', (c.list <= m * c.fair_net).values
+    yield 'peer<=1.25&net<=1.25', ((c.list <= 1.25 * c.fair) & (c.list <= 1.25 * c.fair_net)).values
     for s in (10, 25, 50):
         yield f'cu<=p{s}', (c.list <= c[f'cu_p{s}']).values
     for x in (0.1, 0.25):

@@ -14,7 +14,8 @@ Models, each giving p per 8h listing at the candidate's price:
 - dnn      a residual MLP with embeddings of the item, key and its kind of gear
            (gear-model/nn/dnn.py) on the same features plus the peer features
 - own      the own-record rule
-Each candidate also gets its CheapUpgrades price (gear-model/nn/cuprice.py):
+Each candidate also gets its network price (fair_net: gear-model/nn/pricenet.py
+trained daily, the key's own median sale shrunk toward it) and its CheapUpgrades price (gear-model/nn/cuprice.py):
 cu_price, cu_reach and cu_win at its list price.
 Writes OUT_DIR/cands_<H>.parquet; peerreport.py turns them into strategies.
 """
@@ -35,6 +36,7 @@ import bakeoff as bo  # noqa: E402
 import cuprice  # noqa: E402
 import dnn  # noqa: E402
 import peers  # noqa: E402
+import pricenet  # noqa: E402
 import sim  # noqa: E402
 
 H8 = pd.Timedelta('8h')
@@ -187,6 +189,25 @@ def train_dnn(L, t, seeds=3):
     return per_house_platt(lambda d: np.mean([f(d) for f in fs], axis=0), va)
 
 
+PRICE_K = 3  # own sales' weight against the network price, as in pricebench.py
+
+
+def train_price(con, T, t, seeds=2):
+    """The price network on likely sales before t - 1h; returns fair_net(rows) -> copper: the key's own
+    median sale on the house before then, shrunk toward the network's price (PRICE_K)."""
+    S = pricenet.sales(con, before=t - pd.Timedelta('1h'))
+    fs = [pricenet.fit(S, T, seed=s, epochs=150, patience=10) for s in range(1, seeds + 1)]
+    own = S.groupby(['house', 'item_id', 'bonus']).lp.agg(['median', 'size']).reset_index()
+
+    def fair_net(rows):
+        r = rows[['house', 'item_id', 'bonus']].astype('int64').reset_index(drop=True)
+        net = np.mean([f(r) for f in fs], axis=0)
+        o = r.merge(own, on=['house', 'item_id', 'bonus'], how='left')
+        n = o['size'].fillna(0).values
+        return np.exp((n * o['median'].fillna(0).values + PRICE_K * net) / (n + PRICE_K))
+    return fair_net
+
+
 def train_all(L, t):
     return dict(xgb=sim.train_model(L, t), xgbpeer=train_xgbpeer(L, t), peer=train_peer(L, t), dnn=train_dnn(L, t))
 
@@ -206,6 +227,7 @@ def main():
     last = pd.Timestamp(con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0]).tz_convert('UTC')
 
     L = load_listings(con, a.listings, a.suffix_names)
+    T = pricenet.item_table(con)
 
     vmap = con.sql("SELECT vid, item_id::BIGINT AS item_id, bonus::BIGINT AS bonus FROM vmap").df()
     vf = con.sql("SELECT item_id, bonus, req, ilvl, quality, slot, vendor_price, scored, d_any_default, n_classes, gain_pct FROM vf").df()
@@ -219,6 +241,7 @@ def main():
     for t in times:
         if model_day != t.floor('1D'):
             models = train_all(L, t)
+            fair_net = train_price(con, T, t)
             model_day = t.floor('1D')
         fair = peers.fair_asof(con, t)
         c = candidates(con, t, vf, fair)
@@ -236,13 +259,14 @@ def main():
         d['cu_win'] = cuprice.share_at(cc, d.assign(price=d.list, vid=d.vid.fillna(-1).astype('int64')))
         for name, f in models.items():
             d[f'p_{name}'] = f(d)
+        d['fair_net'] = fair_net(d)
         kk = d.k_s8.fillna(0) / d.k_new.where(d.k_new > 0)
         ii = d.i_s8.fillna(0) / d.i_new.where(d.i_new > 0)
         d['p_own'] = np.minimum(np.where(d.k_s8.fillna(0) >= 3, kk, ii), 0.6)
         d['p_own'] = d.p_own.fillna(0)
         keep = ['t', 'buy_house', 'house', 'delay', 'item_id', 'bonus', 'quality', 'req', 'ilvl', 'vendor_price',
                 'buy', 'list', 'opt', 'net', 'n_sales', 'p25', 'med', 'fair', 'gm', 'n_key', 'n_dropped',
-                'peer_level', 'thin', 'cu_p10', 'cu_p25', 'cu_p50', 'cu_reach', 'cu_win', 'p_xgb', 'p_xgbpeer', 'p_peer', 'p_dnn', 'p_own']
+                'peer_level', 'thin', 'fair_net', 'cu_p10', 'cu_p25', 'cu_p50', 'cu_reach', 'cu_win', 'p_xgb', 'p_xgbpeer', 'p_peer', 'p_dnn', 'p_own']
         allc.append(d[keep])
         bo.log(f'{t}: {len(d)} candidates ({d.thin.sum()} thin), {d[["item_id", "bonus"]].drop_duplicates().shape[0]} keys')
     c = pd.concat(allc, ignore_index=True)
