@@ -892,8 +892,9 @@ def candidates(a, con, var, U, P, models, sm=None):
         if not pd.isna(r['min_price']):
             starts.append(('116->110', vid, float(r['min_price'])))
 
-    # each start variant's upgrade rows joined to the house's cells once, as arrays, for d_top_at
-    need = U[U.vid.isin({vid for _, vid, _ in starts})]
+    # each variant's upgrade rows joined to the house's cells once, as arrays, for d_top_at
+    # (every variant: values.csv prices those not listed now too)
+    need = U[U.vid.isin(set(vv))]
     dt_rows = {}
     for house, ch in cells_h.items():
         j = need.merge(ch, on=['sid', 'L', 'grp'], how='left')
@@ -911,13 +912,14 @@ def candidates(a, con, var, U, P, models, sm=None):
         win = (val >= other) & (price <= a.max_price)
         return float(Pdef[sid[win], lv[win] - 1].sum())
 
-    for route, vid, buy in starts:
-        v = vv[vid]
+    def history_for(route, vid, v):
+        """The sell house's history of a variant for a route, the cheapest competing copy there
+        (cur), and the route's cut, deposit rate, house and copies listed now; None when the
+        history is too thin for the route."""
         hist_src = 'variant'
         if route == '110->116':
             if vid in h116 and h116[vid]['strict_sales'] >= 3:
                 h = h116[vid]
-                price = float(h['sale_p25'])
             elif v['bonus'] != 0 and v['item_id'] in hist_item and hist_item[v['item_id']]['strict_sales'] >= 3:
                 # too few sales of this suffix: the item's 116 history over all its suffixes,
                 # priced for this suffix with its premium
@@ -926,46 +928,30 @@ def candidates(a, con, var, U, P, models, sm=None):
                 h = dict(hi)
                 for col in ('sale_med', 'sale_min', 'sale_max', 'sale_p25'):
                     h[col] = hi[col] * scale
-                price = float(h['sale_p25'])
                 hist_src = f"item ({int(hi['sold_suffixes'])} suffixes, x{scale:.2f})"
             else:
-                continue
+                return None
             cur = float(l116[vid]['min_price']) if vid in l116 and not pd.isna(l116[vid]['min_price']) else None
-            if cur is not None:
-                price = min(price, cur - 1)
-            cut, dep_rate, house, n_now = 0.15, 1.0, 116, (l116[vid]['n_auctions'] if vid in l116 else 0)
-        elif route == '116->110':
+            return dict(h=h, hist_src=hist_src, cur=cur, cut=0.15, dep_rate=1.0, house=116,
+                        n_now=(l116[vid]['n_auctions'] if vid in l116 else 0))
+        if vid not in h110 or h110[vid]['strict_sales'] < 5:
+            return None
+        if route == '116->110':
             # sold on 110 (5% cut, 20% deposit at 8h): the variant's own 110 sales,
             # listed 1c under the cheapest copy there
-            if vid not in h110 or h110[vid]['strict_sales'] < 5:
-                continue
-            h = h110[vid]
-            price = float(h['sale_p25'])
             cur = float(b110[vid]['min_price']) if vid in b110 and not pd.isna(b110[vid]['min_price']) else None
-            if cur is not None:
-                price = min(price, cur - 1)
-            cut, dep_rate, house, n_now = 0.05, 0.2, 110, (b110[vid]['n_auctions'] if vid in b110 else 0)
-            if buy > 0.7 * price:
-                continue
+            n_now = b110[vid]['n_auctions'] if vid in b110 else 0
         else:
-            if vid not in h110 or h110[vid]['strict_sales'] < 5:
-                continue
-            h = h110[vid]
+            # resold on 110: 1c under the second cheapest copy, the cheapest being the one bought
             sec = s110[vid]['second_price'] if vid in s110 else None
-            price = float(h['sale_p25'])
-            if sec is not None and not pd.isna(sec):
-                price = min(price, float(sec) - 1)
-            cut, dep_rate, house, n_now = 0.05, 0.2, 110, b110[vid]['n_auctions'] - 1
-            if buy > 0.7 * float(h['sale_med']):
-                continue
-        net = price * (1 - cut) - buy
-        if net <= 0:
-            continue
-        deposit = dep_rate * float(v['vendor_est'])
-        be = deposit / (deposit + net)
+            cur = float(sec) if sec is not None and not pd.isna(sec) else None
+            n_now = (b110[vid]['n_auctions'] - 1) if vid in b110 else 0
+        return dict(h=h110[vid], hist_src=hist_src, cur=cur, cut=0.05, dep_rate=0.2, house=110, n_now=n_now)
+
+    def feat_for(route, vid, v, house, price, n_now):
         dt = d_top_at(house, vid, price)
         vp = v['vendor_price']
-        feat = {
+        return dt, {
             'req': v['req'] if not pd.isna(v['req']) else 0, 'ilvl': v['ilvl'] if not pd.isna(v['ilvl']) else v['req'],
             'log_price': math.log(max(price, 1)), 'log_vendor': math.log(max(vp or 1, 1)) if not pd.isna(vp) else 0.0,
             'vendor_missing': float(pd.isna(vp)), 'log_n_var': math.log1p(n_now + 1),
@@ -973,6 +959,42 @@ def candidates(a, con, var, U, P, models, sm=None):
             'price_rel': 0.0, 'ld_any_default': math.log10(v['d_any_default'] + 1e-5),
             'ld_top_default': math.log10(dt + 1e-5), 'n_classes': v['n_classes'], 'gain_pct': v['gain_pct'],
             'unscored': float(not v['scored']), 'quality': v['quality'], 'slot': v['slot']}
+
+    def describe(route, vid, v, hs):
+        h = hs['h']
+        return {'route': route, 'vid': vid, 'item_id': v['item_id'], 'bonus': v['bonus'], 'name': v['name'],
+                'suffix': v['suffix_name'] if isinstance(v['suffix_name'], str) else
+                          ('—' if v['bonus'] == 0 else f"bonus {v['bonus']}"),
+                'suffix_source': v['suffix_source'], 'req': v['req'], 'ilvl': v['ilvl'], 'quality': v['quality'],
+                'slot': v['slot'], 'deposit': hs['dep_rate'] * float(v['vendor_est']),
+                'deposit_est': bool(v['vendor_is_est']),
+                'top_spec': ('unscored' if not v['scored'] else v['top_spec'] if isinstance(v['top_spec'], str)
+                             else 'no upgrade'),
+                'emp_8h': h['sales_8h'] / max(1, h['new_listings']), 'strict_sales': int(h['strict_sales']),
+                'sales_8h': int(h['sales_8h']), 'new_listings': int(h['new_listings']), 'hist_source': hs['hist_src'],
+                'sale_min': h['sale_min'], 'sale_p25': h['sale_p25'], 'sale_med': h['sale_med'],
+                'sale_max': h['sale_max'], 'n_now_dest': int(hs['n_now'])}
+
+    for route, vid, buy in starts:
+        v = vv[vid]
+        hs = history_for(route, vid, v)
+        if hs is None:
+            continue
+        h = hs['h']
+        price = float(h['sale_p25'])
+        if hs['cur'] is not None:
+            price = min(price, hs['cur'] - 1)
+        if route == '116->110' and buy > 0.7 * price:
+            continue
+        if route == '110->110' and buy > 0.7 * float(h['sale_med']):
+            continue
+        cut, house = hs['cut'], hs['house']
+        net = price * (1 - cut) - buy
+        if net <= 0:
+            continue
+        row = describe(route, vid, v, hs)
+        be = row['deposit'] / (row['deposit'] + net)
+        dt, feat = feat_for(route, vid, v, house, price, hs['n_now'])
         feats.append(feat)
         if sm is not None:
             base = dict(feat, house=house, item_id=int(v['item_id']), bonus=int(v['bonus']),
@@ -983,19 +1005,9 @@ def candidates(a, con, var, U, P, models, sm=None):
             med_prices.append(med)
             xrows_med.append(dict(base, unit_price=med, log_price=math.log(max(med, 1)),
                                   ld_top_default=math.log10(d_top_at(house, vid, med) + 1e-5)))
-        rows.append({'route': route, 'vid': vid, 'item_id': v['item_id'], 'bonus': v['bonus'], 'name': v['name'],
-                     'suffix': v['suffix_name'] if isinstance(v['suffix_name'], str) else
-                               ('—' if v['bonus'] == 0 else f"bonus {v['bonus']}"),
-                     'suffix_source': v['suffix_source'], 'req': v['req'], 'ilvl': v['ilvl'], 'quality': v['quality'],
-                     'slot': v['slot'], 'buy': buy, 'list_price': price, 'net': net, 'deposit': deposit,
-                     'deposit_est': bool(v['vendor_is_est']), 'p_sell_8h': 0.0, 'break_even': be, 'exp_profit': 0.0,
-                     'd_any': v['d_any_default'], 'd_top_at_price': dt,
-                     'top_spec': ('unscored' if not v['scored'] else v['top_spec'] if isinstance(v['top_spec'], str)
-                                  else 'no upgrade'),
-                     'emp_8h': h['sales_8h'] / max(1, h['new_listings']), 'strict_sales': int(h['strict_sales']),
-                     'sales_8h': int(h['sales_8h']), 'new_listings': int(h['new_listings']), 'hist_source': hist_src,
-                     'sale_min': h['sale_min'], 'sale_p25': h['sale_p25'], 'sale_med': h['sale_med'],
-                     'sale_max': h['sale_max'], 'n_now_dest': int(n_now), 'house': house})
+        row.update(buy=buy, list_price=price, net=net, p_sell_8h=0.0, break_even=be, exp_profit=0.0,
+                   d_any=v['d_any_default'], d_top_at_price=dt, house=house)
+        rows.append(row)
     # the logistic model's p, one batch per house
     p_log = np.zeros(len(rows))
     fh = np.array([r['house'] for r in rows])
@@ -1008,6 +1020,37 @@ def candidates(a, con, var, U, P, models, sm=None):
         del r['house']
         r['p_sell_8h'] = float(p)
         r['exp_profit'] = r['p_sell_8h'] * r['net'] - (1 - r['p_sell_8h']) * r['deposit']
+    pricer = peer_pricer(a, con)
+
+    # values.csv, the bargain table's input (wow-trade values): every variant with enough history
+    # on a route's sell house, listed at what similar gear sells for there (the lower of the peer
+    # and network prices, at most the highest strict sale, 1c under a cheaper copy on 116), with
+    # the sell model's p at that price. The buy is unknown: the user's scan finds it.
+    vrows, vcur = [], []
+    for vid, v in vv.items():
+        for route in ('110->116', '110->110', '116->110'):
+            hs = history_for(route, vid, v)
+            if hs is not None:
+                vrows.append(describe(route, vid, v, hs))
+                vcur.append(hs['cur'] if route == '110->116' else None)
+    if vrows:
+        d = pricer(pd.DataFrame(vrows))
+        fair = np.fmin(d.peer_fair.astype(float).fillna(np.inf), d.net_fair.astype(float).fillna(np.inf))
+        lst = np.fmin(fair, d.sale_max.astype(float).fillna(np.inf))
+        cur = np.array([np.inf if x is None else x - 1 for x in vcur])
+        d['list_price'] = np.floor(np.fmin(lst, cur))
+        d = d[np.isfinite(d.list_price) & (d.list_price > 0)].reset_index(drop=True)
+        vx = []
+        for r in d.itertuples(index=False):
+            v = vv[r.vid]
+            house = int(r.route.split('->')[1])
+            _, feat = feat_for(r.route, r.vid, v, house, float(r.list_price), r.n_now_dest)
+            vx.append(dict(feat, house=house, item_id=int(r.item_id), bonus=int(r.bonus), route=r.route,
+                           sale_med=float(r.sale_med), unit_price=float(r.list_price)))
+        d['p_sell_8h'] = sm.score(vx) if sm is not None else d.emp_8h
+        d.to_csv(os.path.join(a.out, 'values.csv'), index=False)
+        log(f'values: {len(d)} variant routes priced for the bargain table')
+
     c = pd.DataFrame(rows)
     if c.empty:
         return
@@ -1024,7 +1067,7 @@ def candidates(a, con, var, U, P, models, sm=None):
     if a.margin is not None:
         c = c[c.p_sell_8h >= c.break_even + a.margin].copy()
     c['roi_8h'] = c.exp_profit / c.buy
-    c = add_peer_price(a, con, c)
+    c = pricer(c)
     c = c.sort_values('exp_profit', ascending=False)
     c.to_csv(os.path.join(a.out, 'candidates_all.csv'), index=False)
 
@@ -1032,9 +1075,10 @@ def candidates(a, con, var, U, P, models, sm=None):
 NET_K = 3  # the key's own sales' weight against the price network (deploy-research/gear/pricebench.py)
 
 
-def add_peer_price(a, con, c):
-    """Two prices of what similar gear sells for on each candidate's sell house, as of the latest
-    snapshot, for wow-trade's list-price limits:
+def peer_pricer(a, con):
+    """Returns add(c), which gives each row (route, item_id, bonus) two prices of what similar gear
+    sells for on its route's sell house, as of the latest snapshot, for wow-trade's list-price limits
+    and the bargain table; the price network is trained once here:
     - peer_fair (nn/peers.py; empty when no group prices it), with peer_level (0 the item's other
       suffixes, 1-3 wider groups of similar gear, -1 the key's own sales alone), peer_n_key and
       peer_dropped (own sales counted, and dropped as one-off outliers);
@@ -1048,24 +1092,26 @@ def add_peer_price(a, con, c):
     now = pd.Timestamp(con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0])
     f = peers.fair_asof(con, now)[['house', 'item_id', 'bonus', 'fair', 'peer_level', 'n_key', 'n_dropped']]
     f = f.rename(columns={'fair': 'peer_fair', 'n_key': 'peer_n_key', 'n_dropped': 'peer_dropped'})
-    c = c.copy()
-    c['house'] = c.route.str.split('->').str[1].astype(int)
     for k in ('item_id', 'bonus', 'house'):
-        c[k] = c[k].astype('int64')
-        if k in f:
-            f[k] = f[k].astype('int64')
-    c = c.merge(f, on=['house', 'item_id', 'bonus'], how='left')
+        f[k] = f[k].astype('int64')
     T = pricenet.item_table(con)
     S = pricenet.sales(con)
     fs = [pricenet.fit(S, T, seed=s, epochs=150, patience=10) for s in (1, 2)]
-    net = np.mean([fn(c) for fn in fs], axis=0)
     own = S.groupby(['house', 'item_id', 'bonus']).lp.agg(['median', 'size']).reset_index()
-    o = c[['house', 'item_id', 'bonus']].merge(own, on=['house', 'item_id', 'bonus'], how='left')
-    n = o['size'].fillna(0).values
-    c['net_fair'] = np.exp((n * o['median'].fillna(0).values + NET_K * net) / (n + NET_K))
-    log(f'peer price: {c.peer_fair.notna().sum()} of {len(c)} candidates priced by similar gear; network price for all')
-    return c.drop(columns='house')
 
+    def add(c):
+        c = c.drop(columns=[x for x in ('house',) if x in c]).copy()
+        c['house'] = c.route.str.split('->').str[1].astype(int)
+        for k in ('item_id', 'bonus', 'house'):
+            c[k] = c[k].astype('int64')
+        c = c.merge(f, on=['house', 'item_id', 'bonus'], how='left')
+        net = np.mean([fn(c) for fn in fs], axis=0)
+        o = c[['house', 'item_id', 'bonus']].merge(own, on=['house', 'item_id', 'bonus'], how='left')
+        n = o['size'].fillna(0).values
+        c['net_fair'] = np.exp((n * o['median'].fillna(0).values + NET_K * net) / (n + NET_K))
+        log(f'peer price: {c.peer_fair.notna().sum()} of {len(c)} rows priced by similar gear; network price for all')
+        return c.drop(columns='house')
+    return add
 
 if __name__ == '__main__':
     main()
