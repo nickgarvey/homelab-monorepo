@@ -365,11 +365,42 @@ func readMarket(now time.Time, keys []string) (Market, error) {
 	}, &rows); err != nil {
 		return nil, err
 	}
+	sell, err := clientSellPrices(ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range rows {
+		if r.VendorSell == 0 {
+			r.VendorSell = sell[r.ItemID]
+		}
 		if out[r.Key] == nil {
 			out[r.Key] = map[int]MarketRow{}
 		}
 		out[r.Key][r.House] = r
+	}
+	return out, nil
+}
+
+// clientSellPrices are the vendor sell prices the game client's item data
+// gives (the gear model's itemdata/, `wow-addons item-data export`), by item
+// id. The collector's Battle.net item records lack most gear, and a vendor
+// price of 0 made listing look better than selling to a merchant. Empty
+// when the export has not been made yet.
+func clientSellPrices(ids []int) (map[int]int64, error) {
+	path := filepath.Join(gearDir(), "itemdata", "items.parquet")
+	if _, err := os.Stat(path); err != nil {
+		return map[int]int64{}, nil
+	}
+	var rows []struct {
+		ItemID int   `json:"item_id"`
+		Sell   int64 `json:"sell"`
+	}
+	if err := runSQL("item_sell.sql", map[string]any{"itemdata": path, "ids": ids}, &rows); err != nil {
+		return nil, err
+	}
+	out := make(map[int]int64, len(rows))
+	for _, r := range rows {
+		out[r.ItemID] = r.Sell
 	}
 	return out, nil
 }

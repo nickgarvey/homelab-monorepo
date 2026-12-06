@@ -60,6 +60,19 @@ func TestMarketSQL(t *testing.T) {
 		t.Fatalf("fixtures: %v: %s", err, out)
 	}
 
+	// The client's item data: the gauntlets have no Battle.net record, and
+	// it must not replace Goblin Rocket Fuel's.
+	gd := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(gd, "itemdata"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	idata := "COPY (SELECT * FROM (VALUES (10331, 8000::BIGINT), (9061, 999)) t(item_id, sell)) TO '" +
+		filepath.Join(gd, "itemdata", "items.parquet") + "' (FORMAT parquet);"
+	if out, err := exec.Command("duckdb", "-bail", ":memory:", "-c", idata).CombinedOutput(); err != nil {
+		t.Fatalf("item data: %v: %s", err, out)
+	}
+	t.Setenv("WOW_TRADE_GEAR_DIR", gd)
+
 	now := time.Date(2026, 12, 4, 7, 0, 0, 0, time.UTC)
 	t.Setenv("WOWAH_ROOT", ah)
 	m, err := readMarket(now, []string{"9061", "10331", "10331:5"})
@@ -79,7 +92,10 @@ func TestMarketSQL(t *testing.T) {
 	if a.Kind != "auction" || a.Sales != 1 || a.Buys != 1 || a.SaleMedian != 60000 || len(a.SalePrices) != 1 || a.SalePrices[0] != 60000 || a.Floor != 99000 || a.Units != 1 || a.Hours != 3 {
 		t.Errorf("gauntlets on 110: %+v", a)
 	}
-	if s, _ := m.at("10331:5", 110); s.Sales != 0 || s.Floor != 45000 {
+	if a.VendorSell != 8000 {
+		t.Errorf("gauntlets' vendor price from the client's item data: %d", a.VendorSell)
+	}
+	if s, _ := m.at("10331:5", 110); s.Sales != 0 || s.Floor != 45000 || s.VendorSell != 8000 {
 		t.Errorf("suffixed gauntlets on 110: %+v", s)
 	}
 	if b, _ := m.at("10331", 116); b.Sales != 0 || b.Floor != 90000 {
