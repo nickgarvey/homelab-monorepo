@@ -312,9 +312,14 @@ func runAdvice(now time.Time, intervalH int) (*AdviceReport, error) {
 	return r, nil
 }
 
-// tsvName is an item name safe for the addons' TSV files.
-func tsvName(s string) string {
-	return strings.NewReplacer("\t", " ", "\"", "", "\\", "", ";", ",", "^", "").Replace(s)
+// tsvName is an item name safe for the addons' TSV files, which refuse an
+// empty name: an item our data has no name for is "item <id>".
+func tsvName(s string, id int) string {
+	s = strings.TrimSpace(strings.NewReplacer("\t", " ", "\"", "", "\\", "", ";", ",", "^", "").Replace(s))
+	if s == "" {
+		return fmt.Sprintf("item %d", id)
+	}
+	return s
 }
 
 // adviceTSV is the file `wow-addons advice` reads.
@@ -322,7 +327,7 @@ func adviceTSV(items []Advice) string {
 	var b strings.Builder
 	b.WriteString("# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\n")
 	for _, a := range items {
-		fmt.Fprintf(&b, "%d\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", a.ItemID, tsvName(a.Name), a.Action, a.House, a.Price, a.Expiries, a.Target, a.Vendor)
+		fmt.Fprintf(&b, "%d\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", a.ItemID, tsvName(a.Name, a.ItemID), a.Action, a.House, a.Price, a.Expiries, a.Target, a.Vendor)
 	}
 	return b.String()
 }

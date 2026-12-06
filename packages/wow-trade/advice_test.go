@@ -158,10 +158,12 @@ func TestAdviceTSV(t *testing.T) {
 	got := adviceTSV([]Advice{
 		{ItemID: 5750, Name: `Warchief's "Girdle"`, Action: "list", House: 110, Price: 6070},
 		{ItemID: 12810, Name: "Enchanted Leather", Action: "stop", House: 116, Vendor: 1000},
+		{ItemID: 5784, Name: "", Action: "stop"},
 	})
 	want := "# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\n" +
 		"5750\tWarchief's Girdle\tlist\t110\t6070\t0\t0\t0\n" +
-		"12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\n"
+		"12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\n" +
+		"5784\titem 5784\tstop\t0\t0\t0\t0\t0\n"
 	if got != want {
 		t.Errorf("got %q", got)
 	}
