@@ -396,7 +396,13 @@ in proportion to the units sold
   within 2–6h. The cheapest copy vanishes unreplaced at 4.1% an hour, any
   other copy at 0.44%, so about 90% of what passes is a buy. Without the
   cheapest-copy rule, sellers walking a price down (Flask of the Titans
-  recipe 800 → 500 → 666 → 275 → 217g) count as a string of sales.
+  recipe 800 → 500 → 666 → 275 → 217g) count as a string of sales. Two or
+  more copies of one item and suffix at the identical price that vanish in
+  the same snapshot are one seller pulling a batch, never sales: four Mighty
+  Armsplints of the Prophet at 55g 28s 46c on 110 (2026-12-06) set a 55g
+  gear pick before the gear model left them out (about a quarter of 110's
+  strict gear sales are such batches; gear-model README, "What the research
+  found").
 - **Cross-house moves:** a seller clearing a market to post it on another
   house looks like a buy-out. Wool lots of 640–1,000 vanished from 116 and the
   same lot sizes appeared on the Horde house (113) that hour at a higher price.
@@ -558,6 +564,17 @@ rest). The rules, and why:
   (69g realised); calibrated XGBoost picks expected 14% and sold 10%
   (293g), better than the own record in 95% of resamples by item. An MLP
   with item embeddings on a GPU tied XGBoost and was not adopted.
+- **The list price is judged against similar gear.** Each candidate has a
+  peer price: what the item's other suffixes, or failing enough of them
+  gear of the same slot, type, quality, level band (and suffix), sold for,
+  with the key's own sales weighed in by their number and one-off sales
+  far above the group left out (gear-model README, "Peer price"). A pick
+  listed above 1.5× it is dropped. In the 8h replay of 12-02 to 12-05
+  (unsold copies at vendor) the screen lost 46% per gold-day at 24h
+  whatever the sell model; with the 1.5× rule it made +28.5%, and today's
+  XGBoost stayed the best sell model, ahead of XGBoost with peer features
+  and of a peer-only model. The evidence column shows the peer price and
+  which group set it.
 - **Expected profit over the selling horizon**, as carries: the chance to
   sell within the horizon's listings (3 at 8h) × net, less the deposits of
   the listings expected to expire; at least 10% of buy plus deposit.

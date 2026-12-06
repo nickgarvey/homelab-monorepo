@@ -10,6 +10,7 @@ own-record rule. Measured on 2026-12-06 over collector data 2026-11-29 to
 |---|---|
 | `sim.py` | Every 8h from 2026-12-02 00:00 UTC: every key with a buyable copy on 110 or 116 and 3+ strict sales of the key on the sell house, routes 110→110, 110→116 and 116→110, list prices at the sales' p25, median, and 1c under the cheapest copy there. XGBoost retrained each day on listings whose 8h label was known; both models' p at each price; each candidate settled on the sales that followed. Writes `cands_<H>.parquet` for H = 24, 48, 72. |
 | `strategies.py` | Picks by expected value over the horizon (relisting every 8h, a deposit per listing, unsold marked at the vendor price), one copy per key and sell house held at a time, and reports the gold held and the return, by model, price, deposit rule, price band, route and high-end. |
+| `peerbake.py`, `peerreport.py` | The same replay with a peer price (`gear-model/nn/peers.py`) offered as a list price and three sell models compared: today's XGBoost, XGBoost with peer features and no item ids, and a peer-only logistic model; the report gives each model's strategies by price set. Results: gear-model README, "Peer price". Run `$P peerbake.py $D/work.duckdb $D/listings.parquet ~/.cache/wow-trade/gear/suffix_names.parquet $D/sim; $P peerreport.py $D/sim`. |
 | `sweep.py` | Stricter selections (expected return of 10-100% of buy + deposit, buy at most 70% of list) to find the most capital held at a positive return. |
 
     P=/path/to/gear-model-nn/bin/python3   # nix build .#gear-model-nn

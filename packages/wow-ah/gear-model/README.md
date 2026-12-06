@@ -163,6 +163,46 @@ other. Held-out listings XGBoost put at 60%+ sold 66%. The MLP grid
 and depth) moved AUC by under 0.005, so XGBoost, which needs no GPU, is the
 one in use.
 
+## Peer price
+
+`nn/peers.py` prices a key against similar gear, as of any time, and
+`candidates_all.csv` carries it (`peer_fair`, `peer_level`, `peer_n_key`,
+`peer_dropped`) for wow-trade's gear screen, which drops a pick listed
+above 1.5× it. The group is the finest of these with enough sold keys: the
+item's other suffixes (3 keys); slot, armor or weapon type, quality,
+5-level band and suffix (5); the same without the suffix (5); slot,
+quality and 10-level band (3). Its price is the median over its keys of
+each key's median strict sale over 7 days. The key's own sales pull the
+price toward theirs by n ÷ (n + 3), and own sales over 3× the group count
+only when they fall on 2+ days.
+
+Mighty Armsplints of the Prophet on 110 (2026-12-06): four copies pulled
+together at 55g 28s 46c had set a 55g list price; its peer price, from the
+item's other suffixes, was 3g 36s, against real sales at 1g 90s-3g.
+
+Measured on 2026-12-06 with `deploy-research/gear/peerbake.py` and
+`peerreport.py` (the screen replayed every 8h from 12-02 to 12-05, 11
+rounds, models retrained daily, picks settled on the key's strict sales
+with the `pulled` rule, unsold copies marked at vendor, picks needing a
+10% expected return and the deposit rule), at the 24h horizon:
+
+| Picks listed at most | Model | Picks | Sold | Profit | Per gold-day (5th-95th pct over items) |
+|---|---|---|---|---|---|
+| any price | XGBoost (today's) | 909 | 19% | −440g | −46% (−61% to −25%) |
+| any price | XGBoost + peer features, no item ids | 921 | 18% | −445g | −47% |
+| any price | peer features only (logistic) | 939 | 18% | −455g | −46% |
+| 3× peer price | XGBoost | 578 | 27% | +15g | +4% (−16% to +28%) |
+| 1.5× peer price | XGBoost | 382 | 35% | +62g | +28.5% (−1% to +60%) |
+| 1.5× peer price | XGBoost + peer features | 382 | 33% | +54g | +24% |
+| 1.5× peer price | peer features only | 382 | 33% | +21g | +9% |
+| 1.25× peer price | XGBoost | 285 | 36% | +25g | +17% |
+
+The list price decides the outcome, not the sell model: about 40% of the
+uncapped picks listed over 3× their peer price, most at 1c under a far
+too dear cheapest copy (a 1,000g list against a 101g peer price). At 48h
+the 1.5× cap gives XGBoost +25g (+7%). XGBoost stays best or tied at every
+cap. Nine rounds before the raids open on 2026-12-09, so noisy.
+
 ## Suffixed items on 116
 
 A 110->116 candidate needs at least 3 strict sales on 116 to take its list
@@ -209,6 +249,10 @@ Measured on 2026-12-02 over 2026-11-29 to 12-03 with the research version
   listing of the same item (any suffix) reappearing within ±15 % of its
   price, at above 1.25× vendor: about 85k on 110 and 13k on 116 over the 4
   days. Of new gear listings, 10.8 % on 116 and 5.0 % on 110 sold within 8h.
+  A copy that vanished together with another copy of the same key at the
+  identical price, in the same snapshot, is a seller pulling a batch and
+  not a sale (`pulled`): over 2026-12-01 to 12-06 that was 24.6 % of 110's
+  strict sales (98k of 555k gold) and 16.2 % of 116's.
 - **What predicts a sale:** being CheapUpgrades' headline pick for many
   players at its price. Trained before 12-01 16:00 and tested after, it
   raised 116's per-listing AUC from 0.723 to 0.740 (gradient boosting 0.727
