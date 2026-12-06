@@ -11,7 +11,11 @@ Models, each giving p per 8h listing at the candidate's price:
 - xgbpeer  XGBoost on the same features plus the peer features, no item id
 - peer     logistic regression on the peer features only (price vs fair,
            group sell rate, own-sale count, peer level), house and quality
+- dnn      a residual MLP with embeddings of the item, key and its kind of gear
+           (gear-model/nn/dnn.py) on the same features plus the peer features
 - own      the own-record rule
+Each candidate also gets its CheapUpgrades price (gear-model/nn/cuprice.py):
+cu_price, cu_reach and cu_win at its list price.
 Writes OUT_DIR/cands_<H>.parquet; peerreport.py turns them into strategies.
 """
 import argparse
@@ -28,12 +32,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'gear-model', 'nn'))
 sys.path.insert(0, HERE)
 import bakeoff as bo  # noqa: E402
+import cuprice  # noqa: E402
+import dnn  # noqa: E402
 import peers  # noqa: E402
 import sim  # noqa: E402
 
 H8 = pd.Timedelta('8h')
+CU_SHARES = (0.1, 0.25, 0.5)  # shares of a key's buyers it must win at the CheapUpgrades price
+MAX_PRICE = 500000  # CheapUpgrades' default price cap (gear_model.py --max-price)
 XGBPEER_COLS = bo.ALL_NUM + peers.PEER_NUM + ['house116']
 PEER_COLS = peers.PEER_NUM + ['house116']
+DNN_COLS = bo.ALL_NUM + peers.PEER_NUM
 
 
 def split(L, t):
@@ -142,6 +151,46 @@ def candidates(con, t, vf, fair):
     return c
 
 
+def load_listings(con, listings, suffix_names):
+    """dataset.py's listings with peer features as of each listing, history features, and the peer
+    attributes (kind, band) the deep model embeds. Also runs peers.prepare on con."""
+    peers.prepare(con, suffix_names)
+    last = pd.Timestamp(con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0]).tz_convert('UTC')
+    first = pd.Timestamp(con.sql("SELECT min(snapshot_time) FROM snaps").fetchone()[0]).tz_convert('UTC')
+    L = pd.read_parquet(listings)
+    L['first_seen'] = pd.to_datetime(L.first_seen, utc=True)
+    L['sale_8h'] = L.sale_8h.astype(bool)
+    ticks = pd.date_range((first + pd.Timedelta('1D')).ceil('4h'), last, freq='4h')
+    bo.log(f'fair prices at {len(ticks)} ticks')
+    L = peers.add_peer(peers.attach_asof(L, peers.fair_ticks(con, ticks)))
+    L = bo.add_hist(L)
+    L = add_attrs(con, L)
+    bo.log(f'{len(L)} listings, {L.fair.notna().mean():.1%} with a fair price')
+    return L
+
+
+def add_attrs(con, d):
+    a = con.sql("SELECT item_id, bonus, kind, band FROM pattr").df()
+    for k in ('item_id', 'bonus'):
+        a[k] = a[k].astype('int64')
+        d[k] = d[k].astype('int64')
+    d = d.drop(columns=[c for c in ('kind', 'band') if c in d]).merge(a, on=['item_id', 'bonus'], how='left')
+    d['kind'] = d.kind.fillna('?')
+    d['band'] = d.band.fillna('?')
+    return d
+
+
+def train_dnn(L, t, seeds=3):
+    """The deep model, the mean of SEEDS trainings, Platt-calibrated per house."""
+    tr, va = split(L, t)
+    fs = [dnn.fit_dnn(tr, va, DNN_COLS, seed=s) for s in range(1, seeds + 1)]
+    return per_house_platt(lambda d: np.mean([f(d) for f in fs], axis=0), va)
+
+
+def train_all(L, t):
+    return dict(xgb=sim.train_model(L, t), xgbpeer=train_xgbpeer(L, t), peer=train_peer(L, t), dnn=train_dnn(L, t))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('work')
@@ -154,19 +203,11 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     con = duckdb.connect(a.work, read_only=True)
     con.execute("SET TimeZone = 'UTC'")
-    peers.prepare(con, a.suffix_names)
     last = pd.Timestamp(con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0]).tz_convert('UTC')
-    first = pd.Timestamp(con.sql("SELECT min(snapshot_time) FROM snaps").fetchone()[0]).tz_convert('UTC')
 
-    L = pd.read_parquet(a.listings)
-    L['first_seen'] = pd.to_datetime(L.first_seen, utc=True)
-    L['sale_8h'] = L.sale_8h.astype(bool)
-    ticks = pd.date_range((first + pd.Timedelta('1D')).ceil('4h'), last, freq='4h')
-    bo.log(f'fair prices at {len(ticks)} ticks')
-    L = peers.add_peer(peers.attach_asof(L, peers.fair_ticks(con, ticks)))
-    L = bo.add_hist(L)
-    bo.log(f'{len(L)} listings, {L.fair.notna().mean():.1%} with a fair price')
+    L = load_listings(con, a.listings, a.suffix_names)
 
+    vmap = con.sql("SELECT vid, item_id::BIGINT AS item_id, bonus::BIGINT AS bonus FROM vmap").df()
     vf = con.sql("SELECT item_id, bonus, req, ilvl, quality, slot, vendor_price, scored, d_any_default, n_classes, gain_pct FROM vf").df()
     dtop_all = con.sql("""SELECT d.house, d.snapshot_time, m.item_id, m.bonus, d.d_top_default AS d_top
                           FROM dtop d JOIN vmap m USING (vid)""").df()
@@ -177,7 +218,7 @@ def main():
     allc, models, model_day = [], None, None
     for t in times:
         if model_day != t.floor('1D'):
-            models = dict(xgb=sim.train_model(L, t), xgbpeer=train_xgbpeer(L, t), peer=train_peer(L, t))
+            models = train_all(L, t)
             model_day = t.floor('1D')
         fair = peers.fair_asof(con, t)
         c = candidates(con, t, vf, fair)
@@ -188,6 +229,11 @@ def main():
         d = d.merge(fair[['house', 'item_id', 'bonus', 'fair', 'gm', 'n_key', 'n_dropped', 'peer_level',
                           'g_rate72', 'g_new72']], on=['house', 'item_id', 'bonus'], how='left')
         d = peers.add_peer(d)
+        d = add_attrs(con, d)
+        d = d.merge(vmap, on=['item_id', 'bonus'], how='left')
+        cc = cuprice.cells(con, t, d.vid.dropna().unique(), MAX_PRICE)
+        d = d.merge(cuprice.summarize(cc, CU_SHARES), on=['house', 'vid'], how='left')
+        d['cu_win'] = cuprice.share_at(cc, d.assign(price=d.list, vid=d.vid.fillna(-1).astype('int64')))
         for name, f in models.items():
             d[f'p_{name}'] = f(d)
         kk = d.k_s8.fillna(0) / d.k_new.where(d.k_new > 0)
@@ -196,7 +242,7 @@ def main():
         d['p_own'] = d.p_own.fillna(0)
         keep = ['t', 'buy_house', 'house', 'delay', 'item_id', 'bonus', 'quality', 'req', 'ilvl', 'vendor_price',
                 'buy', 'list', 'opt', 'net', 'n_sales', 'p25', 'med', 'fair', 'gm', 'n_key', 'n_dropped',
-                'peer_level', 'thin', 'p_xgb', 'p_xgbpeer', 'p_peer', 'p_own']
+                'peer_level', 'thin', 'cu_p10', 'cu_p25', 'cu_p50', 'cu_reach', 'cu_win', 'p_xgb', 'p_xgbpeer', 'p_peer', 'p_dnn', 'p_own']
         allc.append(d[keep])
         bo.log(f'{t}: {len(d)} candidates ({d.thin.sum()} thin), {d[["item_id", "bonus"]].drop_duplicates().shape[0]} keys')
     c = pd.concat(allc, ignore_index=True)
