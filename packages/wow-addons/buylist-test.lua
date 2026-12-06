@@ -111,30 +111,30 @@ check(#Tooltip(2589) == 1, "no line for an item not on the list")
 
 -- 3b. Items bought on 116 go to a second list, named for Booty Bay.
 Reset(true)
-AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 3500, name = "Plan: Dec 4, 9:30pm", items = {
+AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 3500, name = "Plan: Dec 4, 21:30", items = {
   LIST.items[1],
   {id = 17050, name = "Chan's Imperial Robes", qty = 1, max = 90000, list = 337200, house = 110, buy = 116},
 }}
 Load()
 handler(nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
-check(#created == 2 and created[1].name == "Plan: Dec 4, 9:30pm" and #created[1].strings == 1
-  and created[2].name == "Plan: Dec 4, 9:30pm (Booty Bay)" and #created[2].strings == 1
+check(#created == 2 and created[1].name == "Plan: Dec 4, 21:30" and #created[1].strings == 1
+  and created[2].name == "Plan: Dec 4, 21:30 (Booty Bay)" and #created[2].strings == 1
   and created[2].strings[1]:find("Chan's Imperial Robes", 1, true) ~= nil,
   "one list per buy house")
-check(messages[2] and messages[2]:find('"Plan: Dec 4, 9:30pm (Booty Bay)": 1 items, 9g 0s 0c', 1, true) ~= nil,
+check(messages[2] and messages[2]:find('"Plan: Dec 4, 21:30 (Booty Bay)": 1 items, 9g 0s 0c', 1, true) ~= nil,
   "chat line per list: " .. tostring(messages[2]))
 lines = Tooltip(17050)
 check(lines[2] == "Buy list: 1 at ≤ 9g 0s 0c in Booty Bay", "tooltip says where to buy: " .. tostring(lines[2]))
 
 -- 3c. Importing a list deletes the dated lists of other days, not today's
 -- earlier lists or undated ones.
-lists = {"Plan: Dec 3, 10:45pm", "Plan: Dec 3, 10:45pm (Booty Bay)", "Mats", "Plan: Dec 4, 8:00pm", "Recipes: Dec 3, 8:01pm",
-  "Plan: Dec 5, 9:00am", "Plan: Dec 5, 9:00am (Booty Bay)", "Plan for later"}
+lists = {"Plan: Dec 3, 10:45pm", "Plan: Dec 3, 10:45pm (Booty Bay)", "Mats", "Plan: Dec 4, 8:00pm", "Recipes: Dec 3, 20:01",
+  "Plan: Dec 5, 09:00", "Plan: Dec 5, 09:00 (Booty Bay)", "Plan for later"}
 Reset(true)
-AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 3600, name = "Plan: Dec 5, 9:30pm", items = LIST.items}
+AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST = {generated = 3600, name = "Plan: Dec 5, 21:30", items = LIST.items}
 Load()
 handler(nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
-check(table.concat(lists, ";") == "Mats;Plan: Dec 5, 9:00am;Plan: Dec 5, 9:00am (Booty Bay);Plan for later",
+check(table.concat(lists, ";") == "Mats;Plan: Dec 5, 09:00;Plan: Dec 5, 09:00 (Booty Bay);Plan for later",
   "other days' plan lists deleted: " .. table.concat(lists, ";"))
 check(messages[1] == "Neutral House: deleted 4 shopping lists from earlier days", "chat line: " .. tostring(messages[1]))
 lists = {"Mats"}

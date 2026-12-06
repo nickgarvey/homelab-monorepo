@@ -305,10 +305,11 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, i
 	return out, budget - spent()
 }
 
-// planName is the buy list's name: "Plan: Dec 3, 10:45pm" in Pacific time.
+// planName is the buy list's name: "Plan: Dec 3, 22:45" in Pacific time,
+// on a zero-padded 24-hour clock so the day's lists sort by time in game.
 func planName(now time.Time) string {
 	t := now.In(pacific)
-	return "Plan: " + t.Format("Jan 2, 3:04") + strings.ToLower(t.Format("PM"))
+	return "Plan: " + t.Format("Jan 2, 15:04")
 }
 
 // PlanOpts are the plan command's flags.

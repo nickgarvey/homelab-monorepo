@@ -149,8 +149,12 @@ func TestAllocatePlanNoLimit(t *testing.T) {
 
 func TestPlanName(t *testing.T) {
 	now := time.Date(2026, 12, 4, 6, 45, 0, 0, time.UTC) // 10:45pm PST on Dec 3
-	if got := planName(now); got != "Plan: Dec 3, 10:45pm" {
+	if got := planName(now); got != "Plan: Dec 3, 22:45" {
 		t.Errorf("planName = %q", got)
+	}
+	morning := time.Date(2026, 12, 4, 17, 5, 0, 0, time.UTC) // 9:05am PST
+	if got := planName(morning); got != "Plan: Dec 4, 09:05" {
+		t.Errorf("planName (morning) = %q, want a zero-padded hour", got)
 	}
 }
 

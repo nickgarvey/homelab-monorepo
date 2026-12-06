@@ -67,7 +67,7 @@ write it too. The interval defaults to the newest plan record's. JSON unless
 	"plan": `Spends the deployable gold on the methods' picks, most underweight method
 first, and writes the plan record ($WOW_TRADE_PLANS, default
 ~/.local/share/wow-trade/plans/<UTC>.json) and the buy list ("Plan: <Mon D>,
-<h:mmam>" Pacific). Picks are bought on 110 (gear on the 116→110 route at Booty Bay): commodity carries (the
+<HH:MM>" Pacific). Picks are bought on 110 (gear on the 116→110 route at Booty Bay): commodity carries (the
 doc's "Arbitrage method", with three tier tables), recipes, pets and bags,
 gear (the gear model's picks) and high-end gear (its epics and rares of level 45+). Besides the picks it shows each
 screen's evidence and what its rules dropped. Stops (exit 1) when the

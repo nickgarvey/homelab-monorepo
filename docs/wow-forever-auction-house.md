@@ -168,7 +168,7 @@ from the newest 110 and 116 snapshots: the lowest unit price per item, and
 A buy list goes into the game the same way. `wow-trade plan` writes one (its
 name is under [Plan records](#plan-records-and-attribution)); a list made by
 hand uses `nix run .#wow-addons -- buy-list FILE.tsv --name "<Type>: <Mon D>,
-<h:mmam/pm>"`, e.g. "Recipes: Dec 3, 8:01pm". Both write the
+<HH:MM>"`, e.g. "Recipes: Dec 3, 20:01". Both write the
 AuctionatorNeutralHouse_BuyList addon. After a /reload, the first
 auctioneer opened turns it into an Auctionator shopping list, once per
 list, and deletes the dated lists ("<Type>: <Mon D>, ...") from earlier
@@ -799,8 +799,9 @@ to this one.
 `wow-trade plan` (without `--dry-run`) writes
 `~/.local/share/wow-trade/plans/<UTC yyyymmddThhmmssZ>.json` and loads the
 buy list. Every buy list, from a plan or by hand, is named by its kind and
-the user's local (US Pacific) time, never UTC: "Plan: <Mon D>, <h:mmam/pm>",
-e.g. "Plan: Dec 3, 10:59pm". `journalator ledger`
+the user's local (US Pacific) time, never UTC: "Plan: <Mon D>, <HH:MM>",
+e.g. "Plan: Dec 3, 22:59" (a zero-padded 24-hour clock, so a day's lists sort
+by time in Auctionator). `journalator ledger`
 gives a buy to the first plan (by creation time) with an item of the same
 id, created at most 24h before the buy, whose buy limit the unit price does
 not exceed; other buys are unmanaged. The record format is in `journalator

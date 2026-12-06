@@ -12,8 +12,8 @@
 -- maximum checks only the cheapest listing: a bigger quantity buys up the
 -- ladder, so the dialog's price per unit is what to check against the line.
 --
--- Importing a list ("Plan: Dec 5, 9:30pm") deletes the dated lists from
--- other days ("Plan: Dec 4, 8:00pm", "Recipes: Dec 3, 8:01pm" and their Booty
+-- Importing a list ("Plan: Dec 5, 21:30") deletes the dated lists from
+-- other days ("Plan: Dec 4, 08:00", "Recipes: Dec 3, 20:01" and their Booty
 -- Bay lists); the day's earlier lists and lists without a date stay.
 
 local _, ns = ...
@@ -76,10 +76,11 @@ local function SearchTerms(house)
   return terms
 end
 
--- The day in a dated list name "<Type>: <Mon D>, <h:mmam/pm>": "Dec 5" from
--- "Plan: Dec 5, 9:30pm". nil for other names.
+-- The day in a dated list name "<Type>: <Mon D>, <HH:MM>" (older lists end in
+-- am/pm, "9:30pm"): "Dec 5" from
+-- "Plan: Dec 5, 21:30". nil for other names.
 local function ListDay(name)
-  return type(name) == "string" and name:match("^%a+: (%a+ %d+), %d+:%d%d[ap]m") or nil
+  return type(name) == "string" and name:match("^%a+: (%a+ %d+), %d+:%d%d") or nil
 end
 
 -- Deletes the dated Auctionator shopping lists from days other than the
