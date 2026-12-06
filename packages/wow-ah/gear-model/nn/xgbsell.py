@@ -1,5 +1,6 @@
 # The XGBoost sell model behind wow-trade's gear p: trains on every labelled gear listing with leak-free item history, recalibrates on the gear screen's own candidates of the last day, and scores gear_model.py's candidates at their list price, as gear_model.py --sell-model xgb.
 import math
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -46,17 +47,23 @@ WINDOW
           RANGE BETWEEN INTERVAL 82 HOUR PRECEDING AND INTERVAL 10 HOUR PRECEDING)
 """
 
-# The same item's record on the other house, as of the listing.
+# The same item's record on the other house, as of the listing: running totals per house and
+# item, read with an ASOF join at the listing's first sighting less 10h.
 OTHER = """
 CREATE OR REPLACE TABLE hist_other AS
-SELECT x.house, x.auction_id,
-       count(*) FILTER (o.is_new) AS o_new, count(*) FILTER (o.sale_8h) AS o_s8,
-       avg(ln(o.unit_price)) FILTER (o.sale_8h) AS o_lps_mean
-FROM auctions x
-JOIN auctions o ON o.house <> x.house AND o.item_id = x.item_id
-               AND o.first_seen <= x.first_seen - INTERVAL 10 HOUR
-WHERE x.is_new
-GROUP BY ALL
+WITH run AS (
+  SELECT DISTINCT ON (house, item_id, first_seen) house, item_id, first_seen,
+         sum(is_new::INT) OVER w AS o_new, sum(sale_8h::INT) OVER w AS o_s8,
+         sum(CASE WHEN sale_8h THEN ln(unit_price) END) OVER w AS o_lps
+  FROM auctions
+  WINDOW w AS (PARTITION BY house, item_id ORDER BY first_seen
+               RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)),
+x AS (SELECT house, auction_id, item_id, first_seen - INTERVAL 10 HOUR AS t,
+             CASE house WHEN 110 THEN 116 ELSE 110 END AS other
+      FROM auctions WHERE is_new)
+SELECT x.house, x.auction_id, r.o_new::BIGINT AS o_new, r.o_s8::BIGINT AS o_s8,
+       r.o_lps / nullif(r.o_s8, 0) AS o_lps_mean
+FROM x ASOF JOIN run r ON r.house = x.other AND r.item_id = x.item_id AND r.first_seen <= x.t
 """
 
 # The same history as of now (each house's latest snapshot), per key, per item, and per item on
@@ -84,13 +91,32 @@ GROUP BY ALL
 """
 
 
-def listings_with_history(gm, a, con, var):
-    lf = gm.listing_frame(a, con, var)
+def history(con):
+    """Each listing's history as of its first sighting (hist, hist_other) and each key's, item's and
+    other house's as of now, as frames. Needs only the auctions and snaps tables."""
     con.execute(HIST)
     con.execute(OTHER)
-    h = con.sql("SELECT * FROM hist").df()
-    o = con.sql("SELECT * FROM hist_other").df()
-    return lf.merge(h, on=['house', 'auction_id'], how='left').merge(o, on=['house', 'auction_id'], how='left')
+    return dict(hist=con.sql("SELECT * FROM hist").df(), other=con.sql("SELECT * FROM hist_other").df(),
+                k=con.sql(NOW).df().set_index(['house', 'item_id', 'bonus']),
+                i=con.sql(NOW_ITEM).df().set_index(['house', 'item_id']),
+                o=con.sql(NOW_OTHER).df().set_index(['house', 'item_id']))
+
+
+def start_history(con):
+    """history() on a second cursor in a thread, so it runs while gear_model.py scores items (DuckDB
+    releases the GIL). Returns a future of its result."""
+    ex = ThreadPoolExecutor(1)
+    fut = ex.submit(history, con.cursor())
+    ex.shutdown(wait=False)
+    return fut
+
+
+def listings_with_history(gm, a, con, var, hist=None):
+    """Every new listing with its features and history; hist is history()'s result if already run."""
+    lf = gm.listing_frame(a, con, var)
+    hist = hist if hist is not None else history(con)
+    return lf.merge(hist['hist'], on=['house', 'auction_id'], how='left') \
+             .merge(hist['other'], on=['house', 'auction_id'], how='left')
 
 
 class SellModel:
@@ -100,8 +126,10 @@ class SellModel:
     ordinary listings rarely show; so it is recalibrated on candidates replayed every 4h over those
     24h (candreplay.py), on whether their first 8h listing would have sold."""
 
-    def __init__(self, gm, a, con, var):
-        df = listings_with_history(gm, a, con, var)
+    def __init__(self, gm, a, con, var, hist=None):
+        """hist: a start_history() future, or None to run the history queries here."""
+        hist = hist.result() if hist is not None else history(con)
+        df = listings_with_history(gm, a, con, var, hist)
         df['first_seen'] = pd.to_datetime(df.first_seen, utc=True)
         df = bo.add_hist(df)
         df['sale_8h'] = df.sale_8h.astype(bool)
@@ -137,9 +165,7 @@ class SellModel:
         else:
             gm.log(f'  WARNING: no recalibration ({len(rc)} replayed candidates); p is the listing model\'s, '
                    'about twice too high on candidates')
-        self.k = con.sql(NOW).df().set_index(['house', 'item_id', 'bonus'])
-        self.i = con.sql(NOW_ITEM).df().set_index(['house', 'item_id'])
-        self.o = con.sql(NOW_OTHER).df().set_index(['house', 'item_id'])
+        self.k, self.i, self.o = hist['k'], hist['i'], hist['o']
         self.now = con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0]
 
     def _p(self, d):

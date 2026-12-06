@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import sys
 import time
 
 import duckdb
@@ -284,6 +285,12 @@ def main():
     log('item data:', item_data_info)
     log('auctions.sql')
     con.execute(open(os.path.join(HERE, 'auctions.sql')).read())
+    hist = None
+    if a.sell_model == 'xgb':
+        sys.path.insert(0, os.path.join(HERE, 'nn'))
+        import xgbsell
+        # the sell model's history queries need only the auctions: run them while items are scored
+        hist = xgbsell.start_history(con)
 
     W, specs, K = load_weights(a)
     items, variants, suffix_info = load_items(a, con, K)
@@ -302,10 +309,7 @@ def main():
     models = train_models(a, con, variants)
     sm = None
     if a.sell_model == 'xgb':
-        import sys
-        sys.path.insert(0, os.path.join(HERE, 'nn'))
-        import xgbsell
-        sm = xgbsell.SellModel(sys.modules[__name__], a, con, variants)
+        sm = xgbsell.SellModel(sys.modules[__name__], a, con, variants, hist)
     candidates(a, con, variants, U, P, models, sm)
     with open(os.path.join(a.out, 'sell_model.txt'), 'w') as f:
         f.write(a.sell_model + '\n')
@@ -420,7 +424,8 @@ def load_items(a, con, K):
     items['iidx'] = np.arange(len(items))
 
     # listed variants (item + bonus) on either house
-    var = con.sql("SELECT item_id, bonus, count(*) AS snap_rows FROM snap_var GROUP BY ALL").df()
+    # in a fixed order, so vids (and the float rounding of what is computed per vid) repeat run to run
+    var = con.sql("SELECT item_id, bonus, count(*) AS snap_rows FROM snap_var GROUP BY ALL ORDER BY item_id, bonus").df()
     var = var.merge(items[['item_id', 'iidx']], on='item_id', how='inner').reset_index(drop=True)
     var['vid'] = np.arange(len(var))
 
@@ -480,11 +485,11 @@ def load_items(a, con, K):
         vstat_src[j] = s.stats_source
         if r.bonus != 0:
             src[j] = s.stats_source
-    n_bonus = int((var.bonus != 0).sum())
-    n_client = int(sum(1 for j in range(len(var)) if var.bonus.iat[j] != 0 and vstat_src[j] is not None))
-    info += f'; client/Wowhead stats for {n_client} of {n_bonus} suffixed and ' \
-            f'{int(sum(1 for j in range(len(var)) if var.bonus.iat[j] == 0 and vstat_src[j] is not None))} ' \
-            f'of {len(var) - n_bonus} plain variants'
+    suffixed = var.bonus.values != 0
+    has_client = np.array([s is not None for s in vstat_src], dtype=bool)
+    n_bonus = int(suffixed.sum())
+    info += f'; client/Wowhead stats for {int((suffixed & has_client).sum())} of {n_bonus} suffixed and ' \
+            f'{int((~suffixed & has_client).sum())} of {len(var) - n_bonus} plain variants'
     var['suffix_source'] = src
     var['suffix_name'] = suffix_name
     var['variant_stats_source'] = vstat_src

@@ -61,7 +61,7 @@ interval without asking.
    return per gold-day, target and gap, free gold and deployable.
 5. **Plan**: `wow-trade plan --interval <i> --dry-run --md [--cap GOLD]`.
    Spends the deployable gold on the methods' picks, most underweight method
-   first. `--no-gear` skips the gear model (under a minute; its output is
+   first. `--no-gear` skips the gear model (about 30 seconds; its output is
    reused for an hour). Its markdown ends with each screen's evidence and
    drops, and carry's three tier tables sized to the same budget (see
    "Report"). Present them with your checks.

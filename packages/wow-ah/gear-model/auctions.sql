@@ -73,15 +73,20 @@ CREATE OR REPLACE TEMP TABLE ev AS
          l.last_time_left IN ('LONG', 'VERY_LONG') AS last_long
   FROM life l JOIN snaps s ON s.house = l.house AND s.snapshot_time = l.last_seen;
 
+-- Each vanished auction appears twice, at its last snapshot and the next, so the
+-- join on first_seen is an equality (a hash join; IN (a, b) is not).
 CREATE OR REPLACE TEMP TABLE rel AS
+  WITH v AS (
+    SELECT house, auction_id, item_id, bonus, unit_price, last_seen AS t FROM ev WHERE vanished
+    UNION ALL
+    SELECT house, auction_id, item_id, bonus, unit_price, nxt FROM ev WHERE vanished AND nxt IS NOT NULL)
   SELECT v.house, v.auction_id,
          bool_or(n.bonus = v.bonus) AS relist,
          true AS relist_any
-  FROM ev v
-  JOIN ev n ON n.house = v.house AND n.item_id = v.item_id AND n.is_new AND n.auction_id <> v.auction_id
-           AND n.first_seen IN (v.last_seen, v.nxt)
+  FROM v
+  JOIN ev n ON n.house = v.house AND n.item_id = v.item_id AND n.first_seen = v.t AND n.is_new
+           AND n.auction_id <> v.auction_id
            AND n.unit_price BETWEEN v.unit_price * 0.85 AND v.unit_price * 1.15
-  WHERE v.vanished
   GROUP BY 1, 2;
 
 CREATE OR REPLACE TABLE auctions AS

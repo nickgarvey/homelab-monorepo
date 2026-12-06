@@ -106,7 +106,7 @@ the data (step 1).
 ## XGBoost sell model
 
 `nn/xgbsell.py`, run by `--sell-model xgb`: one XGBoost model for both
-houses (on the GPU about 30 s, or about 2 minutes on the CPU when no GPU is usable or `WOW_GEAR_XGB_DEVICE=cpu`) on every new gear listing of the window, label a
+houses (eta 0.1, 128 bins, early stopping after 50 rounds; on the GPU about 5 s, several times that on the CPU when no GPU is usable or `WOW_GEAR_XGB_DEVICE=cpu`) on every new gear listing of the window, label a
 strict sale within 8h, with the logistic model's features, the item id as
 a category, and history as of the listing: the key's and the item's 8h
 sales, new listings and mean log sale price, over everything and the last
@@ -142,7 +142,9 @@ torch and XGBoost):
 
 Measured on 2026-12-05 over 2026-11-29 to 12-06, four test days each
 trained only on the days before (116 cheapest copies of keys with 3+
-sales):
+sales; XGBoost then at eta 0.05, 256 bins, early stop 100. On 2026-12-06 the
+faster settings above gave calibration-day AUC 0.003 lower on 110, 0.002 on 116, and
+candidate p within 0.005 median):
 
 | Test day | Own record AUC | Logistic | Logistic + history | XGBoost | MLP |
 |---|---|---|---|---|---|

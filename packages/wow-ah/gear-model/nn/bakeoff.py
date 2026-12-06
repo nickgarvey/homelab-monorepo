@@ -140,10 +140,11 @@ def fit_gbm(tr, va, use_ids, seed=1):
         return X
     dtr = xgb.DMatrix(frame(tr), tr.sale_8h.astype(int), enable_categorical=True, nthread=-1)
     dva = xgb.DMatrix(frame(va), va.sale_8h.astype(int), enable_categorical=True, nthread=-1)
-    params = dict(objective='binary:logistic', eval_metric='logloss', tree_method='hist', eta=0.05,
+    params = dict(objective='binary:logistic', eval_metric='logloss', tree_method='hist', eta=0.1,
                   max_depth=8, min_child_weight=50, subsample=0.8, colsample_bytree=0.8, reg_lambda=1.0,
-                  max_cat_to_onehot=8, max_cat_threshold=64, seed=seed, nthread=0, device=xgb_device())
-    b = xgb.train(params, dtr, num_boost_round=3000, evals=[(dva, 'val')], early_stopping_rounds=100,
+                  max_cat_to_onehot=8, max_cat_threshold=64, seed=seed, nthread=0, device=xgb_device(),
+                  max_bin=128)
+    b = xgb.train(params, dtr, num_boost_round=3000, evals=[(dva, 'val')], early_stopping_rounds=50,
                   verbose_eval=False)
     log(f'  xgb ids={use_ids} on {xgb_device()}: {b.best_iteration} rounds')
 

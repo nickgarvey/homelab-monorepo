@@ -243,7 +243,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		capGold := fs.Float64("cap", 0, "spend at most `GOLD` (with no holdings snapshot it stands in for the deployable gold)")
 		dry := fs.Bool("dry-run", false, "write no plan record and no buy list")
 		force := fs.Bool("force", false, "plan even when the freshness gate fails (never for the user's report)")
-		noGear := fs.Bool("no-gear", false, "leave gear out (the model takes under a minute; its output is reused when under 1h old)")
+		noGear := fs.Bool("no-gear", false, "leave gear out (the model takes about 30 seconds; its output is reused when under 1h old)")
 		tier := fs.String("tier", "", "`conservative|balanced|high`: carry picks only from that carry table (the tier and safer ones); other methods are unaffected")
 		noScan := fs.Bool("no-scan", false, "write the plan without a fresh Auctionator scan of 110, when the user asks to: buy prices from the collector")
 		minNet := fs.Float64("min-net", 0.35, "`GOLD` each line must net if it all sells: per unit for gear and recipes, per stack for carries (the user's click-worth rule); 0 to measure what the rule costs")
