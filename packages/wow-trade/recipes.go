@@ -292,6 +292,9 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, 
 	case r.Scan != nil && !r.Scan.Missing:
 		// The scan is newer than the collector: its cheapest copy is the buy.
 		r.SrcPrices = scanPrices(r.SrcPrices, r.Scan.Min)
+		if len(r.SrcPrices) == 0 {
+			return drop(fmt.Sprintf("the scan's cheapest %s is not in the collector's latest snapshot of %d (sold since, or listed within the hour)", money(r.Scan.Min), p.Src))
+		}
 		scanned = true
 		flags = append(flags, "buy price from the Auctionator scan")
 	case r.Scan != nil:
@@ -493,12 +496,16 @@ func recipeLimit(listNet, dep int64) int64 {
 	return min(RecipeMaxBuy, listNet-MinNetSale, listNet-int64(math.Ceil(float64(dep)/RecipeMaxDeposit)))
 }
 
-// scanPrices is the source's copies as the scan leaves them: those under
-// the scan's cheapest are gone, and the scan's cheapest is first.
+// scanPrices is the collector's copies as the scan leaves them: those under
+// the scan's cheapest are gone. The scan removes copies but never adds one:
+// Auctionator keeps one entry per item a day, so its cheapest may be a copy
+// an earlier scan saw today that has sold since (Infiltrator Boots of the
+// Monkey, 2026-12-05), and a copy the collector's latest snapshot doesn't
+// show is not bought.
 func scanPrices(prices []int64, scanMin int64) []int64 {
-	out := []int64{scanMin}
+	var out []int64
 	for _, x := range prices {
-		if x > scanMin {
+		if x >= scanMin {
 			out = append(out, x)
 		}
 	}

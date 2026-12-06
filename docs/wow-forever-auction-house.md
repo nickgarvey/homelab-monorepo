@@ -123,6 +123,14 @@ What a scan is:
 - It holds only the cheapest unit price and the total units of each item,
   not the listings. A day's low and high are the lowest and highest of the
   minimums that day's scans saw, not a price range of the listings.
+- It keeps one entry per item a day, and a scan that doesn't see an item
+  leaves that day's entry alone. A copy an earlier scan saw today stays in
+  the table after it sold: on 2026-12-05 the Booty Bay table still held
+  Infiltrator Boots of the Monkey at 50s from an evening scan, while the
+  collector's snapshots showed it gone an hour before the 10:13pm scan. So
+  `plan` buys a one-copy pick (gear, recipes, writs) only when the
+  collector's latest snapshot of the buy house still lists that exact copy
+  at or under its limit; the scan may remove copies, never add one.
 - It covers one house: the one the user stood at. Upstream Auctionator keys
   the database by ruleset and the character's faction (`PvP Alliance`), not
   by house, so a scan at Blackwater (116) by an Alliance character lands in

@@ -67,11 +67,26 @@ func TestCarryWithScan(t *testing.T) {
 func TestRecipeWithScan(t *testing.T) {
 	p := RecipeParams{Src: HouseAlliance, Dst: HouseBlackwater, IntervalH: 8, WindowH: 60}
 	r := recipeRow()
+	// The collector's copies at 25000 and 26000 are gone; 30000 is still there.
+	r.SrcPrices = []int64{25000, 26000, 30000, 40000}
 	r.Scan = &RowScan{Min: 30000, Available: 2}
 	pick, _, drop := evalRecipe(r, p, nil, OwnSellThrough{}, 0)
 	if pick == nil || pick.Cost != 30000 || pick.NetUnit != 42500-30000 {
 		t.Fatalf("scan buy: %+v %+v", pick, drop)
 	}
+	// A scan cheaper than every collector copy is a copy that sold since an
+	// earlier scan today, or one listed within the hour: buy the collector's.
+	r.Scan = &RowScan{Min: 20000, Available: 1}
+	if pick, _, drop := evalRecipe(r, p, nil, OwnSellThrough{}, 0); pick == nil || pick.Cost != 25000 {
+		t.Errorf("scan below the collector: %+v %+v", pick, drop)
+	}
+	// The scan's cheapest is above every collector copy: nothing to buy.
+	r.SrcPrices = []int64{25000, 26000}
+	r.Scan = &RowScan{Min: 30000, Available: 1}
+	if _, _, drop := evalRecipe(r, p, nil, OwnSellThrough{}, 0); drop == nil || !strings.Contains(drop.Reason, "not in the collector's latest snapshot") {
+		t.Errorf("scan copy the collector lacks: %+v", drop)
+	}
+	r.SrcPrices = []int64{25000, 40000}
 	r.Scan = &RowScan{Min: 40000, Available: 1}
 	if _, _, drop := evalRecipe(r, p, nil, OwnSellThrough{}, 0); drop == nil || drop.Reason != "scan price 4g over the buy limit 3g 90s" {
 		t.Errorf("over the limit: %+v", drop)

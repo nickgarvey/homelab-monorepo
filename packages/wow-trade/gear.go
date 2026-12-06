@@ -185,6 +185,15 @@ func runGear(now time.Time, o GearOptions) (map[string]*MethodReport, error) {
 			h, info.Realm, info.NewestDate, info.Saved.In(pacific).Format("Jan 2 3:04pm"), dur(now.Sub(info.Saved).Round(time.Minute))))
 	}
 
+	live, lerr := readLiveCopies(now, ids)
+	if lerr != nil {
+		r.Notes = append(r.Notes, "collector's latest listings unreadable ("+lerr.Error()+"); picks not checked against them")
+		live = nil
+	} else {
+		r.Notes = append(r.Notes, fmt.Sprintf("each pick checked against the collector's latest listings (110 %s, 116 %s): Auctionator keeps one entry per item a day, so a copy seen earlier today may have sold",
+			orNone(live.Snapshot[HouseAlliance]), orNone(live.Snapshot[HouseBlackwater])))
+	}
+
 	held, hnote, err := heldListings()
 	if err != nil {
 		return nil, err
@@ -221,6 +230,15 @@ func runGear(now time.Time, o GearOptions) (map[string]*MethodReport, error) {
 			key += ":" + strconv.Itoa(c.Bonus)
 		}
 		pick, detail, drop := evalGear(c, gearParams{buyHouse, sellHouse, o.IntervalH}, mine, scans[buyHouse], infos[buyHouse], own[key].SellThrough(sellHouse), listed)
+		if pick != nil {
+			if why := liveDrop(live, buyHouse, key, pick.BuyLimit); why != "" {
+				name := c.Name
+				if c.Bonus != 0 {
+					name += " " + c.Suffix
+				}
+				pick, drop = nil, &Dropped{ItemID: c.ItemID, Name: name + " (" + c.Route + ")", Reason: why, WindowBuys: int64(c.StrictSales)}
+			}
+		}
 		if pick == nil {
 			r.Dropped = append(r.Dropped, *drop)
 			dropMethod = append(dropMethod, gearMethod(c))
@@ -839,4 +857,84 @@ func gearRoute(route string) (buy, sell int) {
 		return HouseBlackwater, HouseAlliance
 	}
 	return HouseAlliance, HouseBlackwater
+}
+
+// LiveCopies is the cheapest copy per house and item key ("<id>" for an
+// item with no bonus ids, "<id>:<bonus>" for each bonus id it carries) on
+// each house's latest collector snapshot, with that snapshot's time.
+type LiveCopies struct {
+	Price    map[int]map[string]int64
+	Snapshot map[int]string
+}
+
+// readLiveCopies runs sql/live_copies.sql for the item ids.
+func readLiveCopies(now time.Time, ids []int) (*LiveCopies, error) {
+	var rows []struct {
+		House      int    `json:"house"`
+		ItemID     int    `json:"item_id"`
+		BonusLists []int  `json:"bonus_lists"`
+		Price      int64  `json:"price"`
+		Snapshot   string `json:"snapshot"`
+	}
+	if err := runSQL("live_copies.sql", map[string]any{
+		"wowah_root": wowahRoot(), "ids": ids, "since": now.Add(-FreshCollector),
+	}, &rows); err != nil {
+		return nil, err
+	}
+	lc := &LiveCopies{Price: map[int]map[string]int64{}, Snapshot: map[int]string{}}
+	for _, r := range rows {
+		if lc.Price[r.House] == nil {
+			lc.Price[r.House] = map[string]int64{}
+		}
+		lc.Snapshot[r.House] = r.Snapshot
+		if r.ItemID == 0 {
+			continue // the house's snapshot line
+		}
+		keys := []string{strconv.Itoa(r.ItemID)}
+		if len(r.BonusLists) > 0 {
+			keys = keys[:0]
+			for _, b := range r.BonusLists {
+				keys = append(keys, strconv.Itoa(r.ItemID)+":"+strconv.Itoa(b))
+			}
+		}
+		for _, k := range keys {
+			if p, ok := lc.Price[r.House][k]; !ok || r.Price < p {
+				lc.Price[r.House][k] = r.Price
+			}
+		}
+	}
+	return lc, nil
+}
+
+// liveDrop is why a one-copy pick bought on house is dropped by the
+// collector's latest snapshot, "" when it stays: the exact copy must still
+// be listed there at or under the buy limit. Auctionator keeps one entry
+// per item a day, so a copy an earlier scan saw today stays in the scan
+// after it sold (Infiltrator Boots of the Monkey, 2026-12-05).
+func liveDrop(lc *LiveCopies, house int, key string, limit int64) string {
+	if lc == nil || lc.Snapshot[house] == "" {
+		return "" // no snapshot of the house to check against
+	}
+	p, ok := lc.Price[house][key]
+	switch {
+	case !ok:
+		return fmt.Sprintf("not in the collector's latest snapshot of %d%s (sold since the scan that saw it)", house, lc.at(house))
+	case p > limit:
+		return fmt.Sprintf("cheapest copy in the collector's latest snapshot of %d%s is %s, over the buy limit %s", house, lc.at(house), money(p), money(limit))
+	}
+	return ""
+}
+
+func (lc *LiveCopies) at(house int) string {
+	if s := lc.Snapshot[house]; s != "" {
+		return " (" + s + ")"
+	}
+	return ""
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
 }

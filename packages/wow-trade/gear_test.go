@@ -287,3 +287,27 @@ func TestGearRoute(t *testing.T) {
 		}
 	}
 }
+
+// A one-copy pick must still be on the collector's latest snapshot of the
+// house it is bought on, at or under its buy limit.
+func TestLiveDrop(t *testing.T) {
+	lc := &LiveCopies{
+		Price:    map[int]map[string]int64{HouseBlackwater: {"7409:12741": 5000, "3848": 2497}},
+		Snapshot: map[int]string{HouseBlackwater: "2026-12-06T06:04:33Z", HouseAlliance: "2026-12-06T06:05:05Z"},
+	}
+	if why := liveDrop(lc, HouseBlackwater, "7409:12721", 9228); !strings.Contains(why, "not in the collector's latest snapshot of 116") {
+		t.Errorf("sold Monkey boots: %q", why)
+	}
+	if why := liveDrop(lc, HouseBlackwater, "7409:12741", 4000); !strings.Contains(why, "over the buy limit") {
+		t.Errorf("over the limit: %q", why)
+	}
+	if why := liveDrop(lc, HouseBlackwater, "3848", 4656); why != "" {
+		t.Errorf("listed under the limit: %q", why)
+	}
+	if why := liveDrop(lc, HouseAlliance, "3848", 4656); !strings.Contains(why, "of 110") {
+		t.Errorf("snapshot without the item: %q", why)
+	}
+	if liveDrop(nil, HouseAlliance, "3848", 1) != "" || liveDrop(&LiveCopies{}, HouseAlliance, "3848", 1) != "" {
+		t.Error("no snapshot: unchecked")
+	}
+}
