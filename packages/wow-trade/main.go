@@ -57,7 +57,7 @@ and deployable gold. JSON unless --md.`,
 	"flags": `Wrong-house flags (move, stop, draining) for every item the bank alt holds
 or has listed, with the deposits each loses per day. JSON unless --md.`,
 	"advice": `What to do with each item the bank alt holds or has listed, one line per
-item id: stop listing it (a stop flag), or list it on a house at a price (a
+item key (each suffix its own): stop listing it (a stop flag), or list it on a house at a price (a
 move flag, else the newest plan record within 7 days that bought it unless
 the item was since moved from the plan's house, else where it is listed).
 Commodities list at the floor. Auctions follow the step-down: after k

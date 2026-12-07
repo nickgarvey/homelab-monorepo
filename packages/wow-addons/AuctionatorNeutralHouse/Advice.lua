@@ -60,26 +60,82 @@ local function White(text)
   return WHITE_FONT_COLOR:WrapTextInColorCode(text)
 end
 
--- item id -> advice entry
+-- The suffix bonus id of an item link: 0 for none, nil when it can't be told
+-- (no link, or an Auctionator without Forever's suffix table).
+local function SuffixOf(link)
+  local ids = Auctionator.Utilities and Auctionator.Utilities.SuffixBonusIDs
+  local s = type(link) == "string" and link:match("item:([%-%d:]*)")
+  if type(ids) ~= "table" or s == nil then
+    return nil
+  end
+  -- id, enchant, 4 gems, suffix, unique, link level, spec, upgrade type,
+  -- difficulty, then the number of bonus ids and the ids.
+  local f = {}
+  for v in (s .. ":"):gmatch("([^:]*):") do
+    f[#f + 1] = v
+  end
+  for i = 14, 13 + (tonumber(f[13]) or 0) do
+    local b = tonumber(f[i])
+    if b and ids[b] then
+      return b
+    end
+  end
+  return 0
+end
+ns.SuffixOf = SuffixOf
+
+-- item id -> its advice entries, one per item key, the strongest first (as
+-- wow-trade writes them). An entry's bonus lists the key's bonus ids
+-- ("12749", or "" for a key without them).
 local byItem = {}
 local advice = AUCTIONATOR_NEUTRAL_HOUSE_ADVICE
 if type(advice) == "table" and type(advice.items) == "table" then
   for _, item in ipairs(advice.items) do
-    byItem[item.id] = item
+    byItem[item.id] = byItem[item.id] or {}
+    table.insert(byItem[item.id], item)
   end
 else
   advice = nil
 end
 local intervalH = advice and advice.interval_h
 
--- The advice for an item, else what the buy list says, else nil.
-local function Entry(itemID)
+-- The suffix bonus id among an entry's bonus ids: 0 for none.
+local function EntrySuffix(entry)
+  local ids = Auctionator.Utilities and Auctionator.Utilities.SuffixBonusIDs or {}
+  for b in tostring(entry.bonus or ""):gmatch("%d+") do
+    if ids[tonumber(b)] then
+      return tonumber(b)
+    end
+  end
+  return 0
+end
+
+-- The advice for an item (and its suffix bonus id, when known: two suffixes
+-- of one item sell at very different prices), else what the buy list says,
+-- else nil. An entry of the item's suffix wins, then one without bonus ids;
+-- with the suffix unknown (nil), the strongest. A known suffix never takes
+-- another suffix's entry.
+local function Entry(itemID, suffix)
   if itemID == nil then
     return nil
   end
-  local item = byItem[itemID]
-  if item then
-    return item
+  local entries = byItem[itemID]
+  if entries then
+    if suffix ~= nil then
+      for _, e in ipairs(entries) do
+        if EntrySuffix(e) == suffix then
+          return e
+        end
+      end
+    end
+    for _, e in ipairs(entries) do
+      if (e.bonus or "") == "" then
+        return e
+      end
+    end
+    if suffix == nil then
+      return entries[1]
+    end
   end
   local listed = ns.buyList and ns.buyList[itemID]
   if listed and HOUSES[listed.house or 0] then
@@ -139,7 +195,7 @@ local function HookTooltip()
   local showTip = tip.ShowTipWithPricingDBKey
   tip.ShowTipWithPricingDBKey = function(tooltipFrame, dbKeys, itemLink, ...)
     showTip(tooltipFrame, dbKeys, itemLink, ...)
-    local lines = itemLink and TipLines(Entry(C_Item.GetItemInfoInstant(itemLink)))
+    local lines = itemLink and TipLines(Entry(C_Item.GetItemInfoInstant(itemLink), SuffixOf(itemLink)))
     for _, line in ipairs(lines or {}) do
       tooltipFrame:AddDoubleLine(line[1], line[2])
     end
@@ -152,6 +208,12 @@ end
 -- when a bag opens, when the game redraws a bag, and when bag contents
 -- change. Every copy of an item gets its ring.
 local GetItemID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
+
+-- The item link in a bag slot, for its suffix; nil when the API has none.
+local function SlotLink(bag, slot)
+  local info = C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot)
+  return info and info.hyperlink
+end
 
 local function ContainerFrames()
   local frames = {}
@@ -238,7 +300,8 @@ local function UpdateBag(frame)
   local trading = Trading()
   for _, button in ipairs(ItemButtons(frame)) do
     local bag = button.GetBagID and button:GetBagID() or frame:GetID()
-    SetRing(button, trading and RingColour(Entry(GetItemID(bag, button:GetID()))) or nil)
+    local slot = button:GetID()
+    SetRing(button, trading and RingColour(Entry(GetItemID(bag, slot), SuffixOf(SlotLink(bag, slot)))) or nil)
   end
 end
 
@@ -303,29 +366,6 @@ end
 -- In Forever a suffix is a bonus id in the item link
 -- (Auctionator.Utilities.SuffixBonusIDs).
 
--- The suffix bonus id of an item link: 0 for none, nil when it can't be told
--- (no link, or an Auctionator without Forever's suffix table).
-local function SuffixOf(link)
-  local ids = Auctionator.Utilities and Auctionator.Utilities.SuffixBonusIDs
-  local s = type(link) == "string" and link:match("item:([%-%d:]*)")
-  if type(ids) ~= "table" or s == nil then
-    return nil
-  end
-  -- id, enchant, 4 gems, suffix, unique, link level, spec, upgrade type,
-  -- difficulty, then the number of bonus ids and the ids.
-  local f = {}
-  for v in (s .. ":"):gmatch("([^:]*):") do
-    f[#f + 1] = v
-  end
-  for i = 14, 13 + (tonumber(f[13]) or 0) do
-    local b = tonumber(f[i])
-    if b and ids[b] then
-      return b
-    end
-  end
-  return 0
-end
-ns.SuffixOf = SuffixOf
 
 -- The latest live search per item and suffix ("<id>:<bonus id>"):
 -- {same, sameMin, other, otherMin}, other sellers' copies only.
@@ -382,7 +422,7 @@ ns.SuffixText = SuffixText
 -- tests: a list of strings, empty when the post follows the advice. suffix
 -- is the item's suffix bonus id (nil: unknown).
 local function PostProblems(itemID, unitPrice, duration, house, suffix)
-  local entry = Entry(itemID)
+  local entry = Entry(itemID, suffix)
   local problems = {}
   if entry == nil then
     return problems
@@ -486,8 +526,8 @@ local DURATION_VALUES = {[2] = 12, [8] = 24, [24] = 48} -- hours -> Auctionator'
 
 -- The Selling tab's line for an item at a house (nil: none), and the price to
 -- put in the box (nil: leave Auctionator's).
-local function SellAdvice(itemID, isCommodity, house)
-  local entry = Entry(itemID)
+local function SellAdvice(itemID, isCommodity, house, suffix)
+  local entry = Entry(itemID, suffix)
   local lines = TipLines(entry)
   if lines == nil then
     return nil
@@ -525,7 +565,7 @@ local function ApplySellAdvice(frame, newItem, itemKey)
   local info = frame.itemInfo
   local text, price
   if info and info.itemID then
-    text, price = SellAdvice(info.itemID, info.isCommodity, currentHouse)
+    text, price = SellAdvice(info.itemID, info.isCommodity, currentHouse, SuffixOf(info.itemLink))
   end
   if newItem or info == nil then
     frame.neutralHouseSuffix = nil
@@ -549,7 +589,7 @@ local function ApplySellAdvice(frame, newItem, itemKey)
     frame:UpdateSalesPrice(price)
   end
   local duration = DURATION_VALUES[intervalH or 0]
-  if newItem and text and duration and Entry(info.itemID).action ~= "stop"
+  if newItem and text and duration and Entry(info.itemID, SuffixOf(info.itemLink)).action ~= "stop"
       and frame.Duration and frame.Duration.SetSelectedValue then
     frame.Duration:SetSelectedValue(duration)
   end

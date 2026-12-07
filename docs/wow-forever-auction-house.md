@@ -1009,7 +1009,8 @@ writes (`plan --help`).
 ### In-game advice
 
 `wow-trade advice` says what to do with every item the bank alt holds or
-has listed, one line per item id, and `--write` loads it into the
+has listed, one line per item key (each suffix of an item its own line,
+with the key's bonus ids), and `--write` loads it into the
 AuctionatorNeutralHouse_Advice addon. `plan` and `flags` write it too, and a
 user timer on talos (modules/desktop/wow/advice.nix) refreshes it hourly;
 the game reads it at login or `/reload`.
@@ -1069,8 +1070,12 @@ the game reads it at login or `/reload`.
   another suffix's: on 2026-12-05 an Ivycloth Sash of Shadow Wrath bought
   for 1g 19s was posted at the 14s of the cheapest other suffixes and sold
   within a minute. A commodity keeps Auctionator's price (its live floor).
-  The advice is one line per item id, so two suffixes of one base item
-  share a price.
+  Each suffix of an item has its own line and price: the bag ring, the
+  tooltip, the Selling tab and the post check read the suffix from the
+  item's link and take that suffix's line, else a line without bonus ids.
+  A suffix with no line gets none (never another suffix's), and where the
+  suffix can't be read the strongest line of the item stands (stop, move,
+  plan, listed).
 - **Suffix note:** the search lists every suffix of the base item together,
   so a suffixed piece priced for its own suffix can look far over the
   market (2026-12-07: Cobalt Ring of the Monkey advised at 2g, 43 copies on

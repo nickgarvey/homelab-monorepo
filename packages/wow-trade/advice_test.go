@@ -86,21 +86,24 @@ func TestAdvise(t *testing.T) {
 			Market: map[int]MarketRow{110: {Kind: "commodity", Floor: 500, Buys: 100, Hours: 24, Ladder: []Level{{500, 10}}}}},
 		// Never posted, no plan, no market: nothing to say.
 		{Key: "856", ItemID: 856, Name: "Blue Leather Bag"},
-		// Two suffixes of one item: the stop wins over the list.
-		{Key: "9756:1", ItemID: 9756, Name: "Nomad Trousers", Here: 116},
-		{Key: "9756:2", ItemID: 9756, Name: "Nomad Trousers", Here: 116},
+		// Two suffixes of one item: a line each, the stop first.
+		{Key: "9756:12719", ItemID: 9756, Name: "Nomad Trousers of the Whale", Here: 116, ListPrice: 349},
+		{Key: "9756:12745", ItemID: 9756, Name: "Nomad Trousers of the Sorcerer", Here: 116},
 	}
 	flags := []Flag{
 		{Key: "12810", Flags: []string{"stop", "draining"}, Action: "stop listing"},
 		{Key: "15416", Flags: []string{"move"}, Action: "move to 110",
 			Outlook: []HouseOutlook{{House: 110, Price: 3899}, {House: 116, Price: 25735}}},
-		{Key: "9756:2", Flags: []string{"stop"}, Action: "stop listing"},
+		{Key: "9756:12745", Flags: []string{"stop"}, Action: "stop listing"},
 	}
 	posts := map[string]*postInfo{"250980": {runs: map[int]*priceRun{116: {start: 89999, fails: 1}}}}
 	plans := map[string]planEntry{"5750": {plan: "Plan: Dec 4, 1:25pm", sellHouse: 110, listUnit: 6070}}
+	lines := advise(items, flags, posts, plans, nil, 8)
 	got := map[int]Advice{}
-	for _, a := range advise(items, flags, posts, plans, nil, 8) {
-		got[a.ItemID] = a
+	for _, a := range lines {
+		if _, ok := got[a.ItemID]; !ok {
+			got[a.ItemID] = a // the strongest line of the item
+		}
 	}
 	check := func(id int, action string, house int, price int64) {
 		t.Helper()
@@ -128,6 +131,19 @@ func TestAdvise(t *testing.T) {
 	}
 	if a := got[12810]; a.Vendor != 1000 {
 		t.Errorf("stop item vendor = %d", a.Vendor)
+	}
+	var nomad []Advice
+	for _, a := range lines {
+		if a.ItemID == 9756 {
+			nomad = append(nomad, a)
+		}
+	}
+	if len(nomad) != 2 || nomad[0].Bonus != "12745" || nomad[0].Action != "stop" ||
+		nomad[1].Bonus != "12719" || nomad[1].Action != "list" || nomad[1].Price != 349 {
+		t.Errorf("two suffixes: %+v", nomad)
+	}
+	if got[2592].Bonus != "" {
+		t.Errorf("plain key bonus = %q", got[2592].Bonus)
 	}
 }
 
@@ -167,11 +183,13 @@ func TestAdviceTSV(t *testing.T) {
 		{ItemID: 5750, Name: `Warchief's "Girdle"`, Action: "list", House: 110, Price: 6070},
 		{ItemID: 12810, Name: "Enchanted Leather", Action: "stop", House: 116, Vendor: 1000},
 		{ItemID: 5784, Name: "", Action: "stop"},
+		{ItemID: 10147, Name: "Mighty Armsplints of the Prophet", Action: "list", House: 110, Price: 24061, Bonus: "12749"},
 	})
-	want := "# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\n" +
-		"5750\tWarchief's Girdle\tlist\t110\t6070\t0\t0\t0\n" +
-		"12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\n" +
-		"5784\titem 5784\tstop\t0\t0\t0\t0\t0\n"
+	want := "# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\tbonus ids\n" +
+		"5750\tWarchief's Girdle\tlist\t110\t6070\t0\t0\t0\t\n" +
+		"12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\t\n" +
+		"5784\titem 5784\tstop\t0\t0\t0\t0\t0\t\n" +
+		"10147\tMighty Armsplints of the Prophet\tlist\t110\t24061\t0\t0\t0\t12749\n"
 	if got != want {
 		t.Errorf("got %q", got)
 	}

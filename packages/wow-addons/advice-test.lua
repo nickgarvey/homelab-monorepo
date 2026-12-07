@@ -383,6 +383,41 @@ C_AuctionHouse.GetNumItemSearchResults = function() return #results end
 C_AuctionHouse.GetItemSearchResultInfo = function(_, i) return results[i] end
 f = SelectLink("Alliance", 11984, MONKEY)
 check(f.neutralHouseAdvice.text == "List on |cff3fa9ffStormwind|r at 2g 0s 0c", "no suffix table: the line only: " .. tostring(f.neutralHouseAdvice.text))
+
+-- 6c. Two suffixes of one item, each with its own line: the link's suffix
+-- picks the line; without the suffix table, the strongest (first) one.
+local WHALE = "|cff1eff00|Hitem:9756::::::::1:1491:::1:12719::::::|h[Nomad Trousers of the Whale]|h|r"
+local SORC = "|cff1eff00|Hitem:9756::::::::1:1491:::1:12745::::::|h[Nomad Trousers of the Sorcerer]|h|r"
+local NOMAD = {generated = 5000, interval_h = 8, items = {
+  {id = 9756, name = "Nomad Trousers of the Sorcerer", action = "stop", house = 116, price = 0, expiries = 0, target = 0, vendor = 120, bonus = "12745"},
+  {id = 9756, name = "Nomad Trousers of the Whale", action = "list", house = 116, price = 349, expiries = 0, target = 0, vendor = 120, bonus = "12719"},
+}}
+local function TipFor(link)
+  local out = {}
+  local frame = {AddDoubleLine = function(_, l, r) table.insert(out, l .. ": " .. r) end}
+  Auctionator.Tooltip.ShowTipWithPricingDBKey(frame, {"k"}, link, 1)
+  return out
+end
+Reset()
+Auctionator.Utilities.SuffixBonusIDs = {[12719] = 6, [12745] = 30}
+AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = NOMAD
+Load()
+check((TipFor(WHALE)[2] or ""):find("List on", 1, true), "the Whale's own line: " .. tostring(TipFor(WHALE)[2]))
+check((TipFor(SORC)[2] or ""):find("Stop listing", 1, true), "the Sorcerer's own line: " .. tostring(TipFor(SORC)[2]))
+check(#TipFor("|cff1eff00|Hitem:9756::::::::1:1491:::1:12718::::::|h[Nomad Trousers of the Eagle]|h|r") == 1,
+  "a suffix with no line never takes another suffix's")
+slotLinks["0:1"] = WHALE
+local e = Post(nil, 1, 9756, 2, 349)
+check(#e == 0, "posting the Whale: no stop warning")
+slotLinks["0:1"] = SORC
+e = Post(nil, 1, 9756, 2, 349)
+check(#e == 1 and e[1]:find("stop listing", 1, true), "posting the Sorcerer: stop: " .. tostring(e[1]))
+f = SelectLink(nil, 9756, WHALE)
+check(f.neutralHouseAdvice.text:find("List on", 1, true) and f.prices[#f.prices] == 349, "Selling tab: the Whale's line and price")
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = NOMAD
+Load()
+check((TipFor(WHALE)[2] or ""):find("Stop listing", 1, true), "no suffix table: the strongest line")
 -- Auctionator without the Selling methods: the rest still loads.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = ADVICE

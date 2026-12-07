@@ -1,7 +1,8 @@
 // `wow-trade advice`: what to do with each item the bank alt holds or has
 // listed, for the AuctionatorNeutralHouse addon's bag rings, tooltips and
 // post check (docs/wow-forever-auction-house.md, "In-game advice"). One
-// line per item: list it on a house at a price, or stop listing it.
+// line per item key (suffixes apart): list it on a house at a price, or stop
+// listing it.
 //
 // The action comes from the flags (stop, move), else the newest plan record
 // that bought the item (its sell house and list price) unless the item was
@@ -53,12 +54,15 @@ type Advice struct {
 	Price int64 `json:"price"`
 	// Expiries is the expiry periods of the current price run at House
 	// (auctions); the post check judges the price only when it is above 0.
-	Expiries int    `json:"expiries"`
-	Start    int64  `json:"start"`  // the run's first price (shown only)
-	Target   int64  `json:"target"` // the expected sale price at House (expectedSale); 0: unknown
-	Vendor   int64  `json:"vendor"` // vendor sell per unit
-	Why      string `json:"why"`
-	rank     int    // precedence: lower wins when two keys share an item id
+	Expiries int   `json:"expiries"`
+	Start    int64 `json:"start"`  // the run's first price (shown only)
+	Target   int64 `json:"target"` // the expected sale price at House (expectedSale); 0: unknown
+	Vendor   int64 `json:"vendor"` // vendor sell per unit
+	// Bonus is the key's bonus ids, comma-separated ("" for none): the
+	// addon tells two suffixes of one item apart by them.
+	Bonus string `json:"bonus"`
+	Why   string `json:"why"`
+	rank  int    // precedence: lower is stronger; orders the lines of one item id
 }
 
 // AdviceReport is the output of `wow-trade advice`.
@@ -349,13 +353,25 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model mod
 	return a
 }
 
-// advise builds the advice for every item, one line per item id. Pure.
+// keyBonus is a key's bonus ids, comma-separated: "" for a plain key.
+func keyBonus(key string) string {
+	_, b, ok := strings.Cut(normKey(key), ":")
+	if !ok {
+		return ""
+	}
+	return strings.ReplaceAll(b, ";", ",")
+}
+
+// advise builds the advice for every item, one line per item key (two
+// suffixes of one item sell at very different prices). Lines of one item id
+// go strongest first (stop, move, plan, listed, held), which the addon takes
+// when it can't tell an item's suffix. Pure.
 func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans map[string]planEntry, model modelValues, intervalH int) []Advice {
 	byKey := map[string]*Flag{}
 	for i := range flags {
 		byKey[flags[i].Key] = &flags[i]
 	}
-	byID := map[int]*Advice{}
+	out := []Advice{}
 	for _, it := range items {
 		var plan *planEntry
 		if p, ok := plans[it.Key]; ok {
@@ -367,15 +383,18 @@ func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans ma
 		if a == nil || a.ItemID == 0 {
 			continue
 		}
-		if b := byID[a.ItemID]; b == nil || a.rank < b.rank {
-			byID[a.ItemID] = a
-		}
-	}
-	out := make([]Advice, 0, len(byID))
-	for _, a := range byID {
+		a.Bonus = keyBonus(it.Key)
 		out = append(out, *a)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ItemID < out[j].ItemID })
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].ItemID != out[j].ItemID {
+			return out[i].ItemID < out[j].ItemID
+		}
+		if out[i].rank != out[j].rank {
+			return out[i].rank < out[j].rank
+		}
+		return out[i].Key < out[j].Key
+	})
 	return out
 }
 
@@ -415,9 +434,9 @@ func tsvName(s string, id int) string {
 // adviceTSV is the file `wow-addons advice` reads.
 func adviceTSV(items []Advice) string {
 	var b strings.Builder
-	b.WriteString("# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\n")
+	b.WriteString("# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\tbonus ids\n")
 	for _, a := range items {
-		fmt.Fprintf(&b, "%d\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", a.ItemID, tsvName(a.Name, a.ItemID), a.Action, a.House, a.Price, a.Expiries, a.Target, a.Vendor)
+		fmt.Fprintf(&b, "%d\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", a.ItemID, tsvName(a.Name, a.ItemID), a.Action, a.House, a.Price, a.Expiries, a.Target, a.Vendor, a.Bonus)
 	}
 	return b.String()
 }
@@ -475,8 +494,8 @@ func writeAdviceMarkdown(w io.Writer, r *AdviceReport) {
 			}
 			return money(c)
 		}
-		fmt.Fprintf(w, "| %s (%d) | %s | %s | %s | %d | %s | %s | %s |\n",
-			a.Name, a.ItemID, a.Action, house, cell(a.Price), a.Expiries, cell(a.Start), cell(a.Target), a.Why)
+		fmt.Fprintf(w, "| %s (%s) | %s | %s | %s | %d | %s | %s | %s |\n",
+			a.Name, a.Key, a.Action, house, cell(a.Price), a.Expiries, cell(a.Start), cell(a.Target), a.Why)
 	}
 	fmt.Fprintln(w)
 }

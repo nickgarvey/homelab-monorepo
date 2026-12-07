@@ -114,22 +114,23 @@ in
     bl clear $TMPDIR/bl
     test ! -e $TMPDIR/bl
 
-    # advice: a stop and a list line at a 2h interval; a bad action or house
+    # advice: a stop and two list lines (one with its key's bonus ids) at a 2h interval; a bad action or house
     # leaves the old advice in place; an empty file is valid advice.
-    printf '# id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor\n12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\n250980\tSpellblasting\tlist\t116\t73366\t1\t40100\t0\n' > $TMPDIR/advice.tsv
+    printf '# id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor\n12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\n250980\tSpellblasting\tlist\t116\t73366\t1\t40100\t0\n10147\tMighty Armsplints of the Prophet\tlist\t110\t24061\t1\t26734\t2063\t12749\n' > $TMPDIR/advice.tsv
     adv() { WOW_DIR=$TMPDIR/wow ${lib.getExe package} advice "$@"; }
     adv $TMPDIR/advice.tsv --interval 2 --out $TMPDIR/adv
     lua -e "
       dofile('$TMPDIR/adv/Advice.lua')
       local a = AUCTIONATOR_NEUTRAL_HOUSE_ADVICE
       assert(a.generated > 0 and a.interval_h == 2, 'stamp, interval')
-      assert(#a.items == 2, 'two items')
+      assert(#a.items == 3, 'three items')
       local s, l = a.items[1], a.items[2]
       assert(s.id == 12810 and s.action == 'stop' and s.house == 116 and s.vendor == 1000, 'stop fields')
       assert(l.action == 'list' and l.price == 73366 and l.expiries == 1 and l.target == 40100, 'list fields')
+      assert(#l.bonus == 0 and a.items[3].bonus == '12749', 'bonus ids')
     "
     test -f $TMPDIR/adv/AuctionatorNeutralHouse_Advice.toc
-    adv status $TMPDIR/adv | grep -q '^advice: 2 items (1 stop)'
+    adv status $TMPDIR/adv | grep -q '^advice: 3 items (1 stop)'
     printf '1\tX\tsell\t116\t0\t0\t0\t0\n' > $TMPDIR/bad.tsv
     if adv $TMPDIR/bad.tsv --out $TMPDIR/adv; then echo "bad action accepted"; exit 1; fi
     printf '1\tX\tlist\t113\t0\t0\t0\t0\n' > $TMPDIR/bad.tsv
