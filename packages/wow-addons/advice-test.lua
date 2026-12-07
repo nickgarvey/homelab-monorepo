@@ -65,7 +65,7 @@ local function Reset()
     GetContainerItemID = function(bag, slot) return bagSlots[bag .. ":" .. slot] end,
     GetContainerItemInfo = function(bag, slot)
       local id = bagSlots[bag .. ":" .. slot]
-      return id and {hyperlink = "|Hitem:" .. id .. "::|h"}
+      return id and {hyperlink = slotLinks[bag .. ":" .. slot] or ("|Hitem:" .. id .. "::|h")}
     end,
   }
   NUM_CONTAINER_FRAMES = 2
@@ -309,6 +309,80 @@ check(f.prices[#f.prices] == 1400 and f.neutralHouseAdvice.text == "" and f.Dura
 f.itemInfo = nil
 f:UpdateForNoItem()
 check(f.neutralHouseAdvice.text == "", "no item: the line is cleared")
+
+-- 6b. Random suffixes: the Selling tab counts the live copies of the
+-- item's own suffix, and the post check catches another suffix's price.
+-- Cobalt Ring of the Monkey on 110, 2026-12-07: advised at 2g, the copies
+-- listed all other suffixes from 35s.
+local MONKEY = "|cff1eff00|Hitem:11984::::::::1:1491:::1:12721::::::|h[Cobalt Ring of the Monkey]|h|r"
+local EAGLE = "|cff1eff00|Hitem:11984::::::::1:1491:::1:12718::::::|h[Cobalt Ring of the Eagle]|h|r"
+local results
+local function Suffixes()
+  Auctionator.Utilities.SuffixBonusIDs = {[12718] = 5, [12721] = 51, [12749] = 30}
+  C_AuctionHouse.GetNumItemSearchResults = function() return #results end
+  C_AuctionHouse.GetItemSearchResultInfo = function(_, i) return results[i] end
+end
+local RING = {generated = 5000, interval_h = 8, items = {
+  {id = 11984, name = "Cobalt Ring of the Monkey", action = "list", house = 110, price = 20000, expiries = 0, target = 0, vendor = 0},
+}}
+local function SelectLink(npc, itemID, link)
+  npcFaction = npc
+  handlers.PLAYER_INTERACTION_MANAGER_FRAME_SHOW(nil, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 21)
+  local f = SaleFrame()
+  f.itemInfo = {itemID = itemID, itemLink = link}
+  f:UpdateForNewItem()
+  f:ProcessItemResults({itemID = itemID})
+  return f
+end
+Reset()
+Suffixes()
+AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = RING
+Load()
+check(ns.SuffixOf(MONKEY) == 12721 and ns.SuffixOf(EAGLE) == 12718, "suffix bonus ids from links")
+check(ns.SuffixOf("|cff0070dd|Hitem:10331::::::::1:1491::1::1:28:5247:::::|h[Scarlet Gauntlets]|h|r") == 0,
+  "no suffix: 0 (modifiers are not bonus ids)")
+check(ns.SuffixOf("|cff1eff00|Hitem:10391::::::::1:1491::1:1:12727:1:28:5251:::::|h[x]|h|r") == 0,
+  "a bonus id that is not a suffix: 0")
+results = {
+  {itemLink = EAGLE, buyoutAmount = 3500},
+  {itemLink = EAGLE, buyoutAmount = 4000},
+  {itemLink = MONKEY, buyoutAmount = 20000, containsOwnerItem = true},
+}
+local f = SelectLink("Alliance", 11984, MONKEY)
+check(f.prices[#f.prices] == 20000, "the advice price still goes in the box")
+check(f.neutralHouseAdvice.text == "List on |cff3fa9ffStormwind|r at 2g 0s 0c  ·  this suffix: none listed (other suffixes from 35s 0c)",
+  "no other copy of the suffix (ours left out): " .. tostring(f.neutralHouseAdvice.text))
+slotLinks["0:1"] = MONKEY
+local e = Post("Alliance", 1, 11984, 2, 3465)
+check(#e == 1 and e[1]:find("is another suffix's price", 1, true), "posted at another suffix's price: " .. tostring(e[1]))
+e = Post("Alliance", 1, 11984, 2, 19999)
+check(#e == 0, "posted at the advice: no warning")
+-- Copies of the suffix listed: counted, and a price at them is fine.
+results = {
+  {itemLink = EAGLE, buyoutAmount = 3500},
+  {itemLink = MONKEY, buyoutAmount = 3800},
+  {itemLink = MONKEY, buyoutAmount = 6000},
+}
+f = SelectLink("Alliance", 11984, MONKEY)
+check(f.neutralHouseAdvice.text:find("this suffix: 2 listed from 38s 0c", 1, true), "copies of the suffix: " .. tostring(f.neutralHouseAdvice.text))
+e = Post("Alliance", 1, 11984, 2, 3500)
+check(#e == 0, "a copy of the suffix that cheap: no warning")
+-- A new item clears the note until its results come in; a plain item gets none.
+f.itemInfo = {itemID = 11984, itemLink = MONKEY}
+f:UpdateForNewItem()
+check(not f.neutralHouseAdvice.text:find("this suffix", 1, true), "new item: the old note is cleared")
+results = {{itemLink = "|cff1eff00|Hitem:5750::::::::1:1491::::::::|h[Warchief's Girdle]|h|r", buyoutAmount = 1}}
+f = SelectLink("Alliance", 5750, "|cff1eff00|Hitem:5750::::::::1:1491::::::::|h[Warchief's Girdle]|h|r")
+check(not (f.neutralHouseAdvice.text or ""):find("this suffix", 1, true), "plain item: no note")
+-- Without Forever's suffix table: no note, no suffix warning.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = RING
+Load()
+results = {{itemLink = EAGLE, buyoutAmount = 3500}}
+C_AuctionHouse.GetNumItemSearchResults = function() return #results end
+C_AuctionHouse.GetItemSearchResultInfo = function(_, i) return results[i] end
+f = SelectLink("Alliance", 11984, MONKEY)
+check(f.neutralHouseAdvice.text == "List on |cff3fa9ffStormwind|r at 2g 0s 0c", "no suffix table: the line only: " .. tostring(f.neutralHouseAdvice.text))
 -- Auctionator without the Selling methods: the rest still loads.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = ADVICE

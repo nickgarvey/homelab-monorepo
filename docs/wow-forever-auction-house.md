@@ -1071,6 +1071,17 @@ the game reads it at login or `/reload`.
   within a minute. A commodity keeps Auctionator's price (its live floor).
   The advice is one line per item id, so two suffixes of one base item
   share a price.
+- **Suffix note:** the search lists every suffix of the base item together,
+  so a suffixed piece priced for its own suffix can look far over the
+  market (2026-12-07: Cobalt Ring of the Monkey advised at 2g, 43 copies on
+  110 from 35s, none of the Monkey). For gear with a random suffix the
+  Selling tab's line adds what the live search holds of other sellers'
+  copies: "this suffix: 2 listed from 38s", or "this suffix: none listed
+  (other suffixes from 35s)". The suffix is read from each result's item
+  link (a bonus id in Auctionator's `SuffixBonusIDs`). The post check warns
+  when a piece is posted at or under the other suffixes' cheapest copy and
+  under half the advice price, while no copy of its own suffix is listed
+  under half the advice.
 
 ## Arbitrage method
 

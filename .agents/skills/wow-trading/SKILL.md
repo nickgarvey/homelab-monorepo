@@ -96,8 +96,10 @@ interval without asking.
    auction's relist against that, not against the other asks. In game, the bag
    rings (blue Stormwind, orange Booty Bay, red stop), the tooltip's
    "List on"/"Relist on"/"Stop listing" line, the Selling tab (the same
-   line, and the advice price prefilled for auctions) and the post check
-   carry this:
+   line, the advice price prefilled for auctions, and for suffixed gear
+   the live count of other sellers' copies of that exact suffix) and the
+   post check carry this. When the user says a suffixed price looks far
+   over the market, check the suffix note before the price:
    `plan` and `flags` refresh the advice (`wow-trade advice --md` shows it),
    and the user `/reload`s to see it.
 9. **Gear outcomes** come from the plan records: `journalator ledger` tags

@@ -15,12 +15,15 @@
 --   listing";
 -- - in Auctionator's Selling tab: a line beside the item's name, the
 --   advice's price in the price box for an auction at the right house (a
---   commodity keeps Auctionator's floor price), and the check interval as
---   the duration;
+--   commodity keeps Auctionator's floor price), the check interval as the
+--   duration, and for gear with a random suffix how many other sellers'
+--   copies of that exact suffix the live search shows (the list mixes every
+--   suffix);
 -- - a check when an auction is posted, which warns (red chat line and
 --   on-screen error) on a stopped item, the wrong house, an auction relisted
---   after an expiry above the step-down price, or a duration other than the
---   agreed check interval. A first listing is never warned about its price:
+--   after an expiry above the step-down price, a suffixed piece priced from
+--   another suffix's copy, or a duration other than the agreed check
+--   interval. A first listing is never warned about its price:
 --   a high first try is the user's call. The check runs after the post
 --   (C_AuctionHouse is hooked, never blocked).
 
@@ -293,9 +296,92 @@ local function Warn(text)
   end
 end
 
+-- Random suffixes. Auctionator's Selling tab lists every copy of a base
+-- item, whatever its suffix, so a suffixed piece can look far over or under
+-- the market when the copies shown are other suffixes (2026-12-07: Cobalt
+-- Ring of the Monkey advised at 2g, 43 copies from 35s, none of the Monkey).
+-- In Forever a suffix is a bonus id in the item link
+-- (Auctionator.Utilities.SuffixBonusIDs).
+
+-- The suffix bonus id of an item link: 0 for none, nil when it can't be told
+-- (no link, or an Auctionator without Forever's suffix table).
+local function SuffixOf(link)
+  local ids = Auctionator.Utilities and Auctionator.Utilities.SuffixBonusIDs
+  local s = type(link) == "string" and link:match("item:([%-%d:]*)")
+  if type(ids) ~= "table" or s == nil then
+    return nil
+  end
+  -- id, enchant, 4 gems, suffix, unique, link level, spec, upgrade type,
+  -- difficulty, then the number of bonus ids and the ids.
+  local f = {}
+  for v in (s .. ":"):gmatch("([^:]*):") do
+    f[#f + 1] = v
+  end
+  for i = 14, 13 + (tonumber(f[13]) or 0) do
+    local b = tonumber(f[i])
+    if b and ids[b] then
+      return b
+    end
+  end
+  return 0
+end
+ns.SuffixOf = SuffixOf
+
+-- The latest live search per item and suffix ("<id>:<bonus id>"):
+-- {same, sameMin, other, otherMin}, other sellers' copies only.
+local suffixSearches = {}
+
+local function SuffixKey(itemID, suffix)
+  return tostring(itemID) .. ":" .. tostring(suffix)
+end
+
+-- Counts the search results of the selling item's suffix and of the others;
+-- nil for an item without suffixes on either side.
+local function SuffixSummary(itemKey, link)
+  local ah = C_AuctionHouse
+  local mine = SuffixOf(link)
+  if mine == nil or itemKey == nil or not (ah and ah.GetNumItemSearchResults and ah.GetItemSearchResultInfo) then
+    return nil
+  end
+  local s = {same = 0, other = 0}
+  local suffixed = mine ~= 0
+  for i = 1, ah.GetNumItemSearchResults(itemKey) or 0 do
+    local r = ah.GetItemSearchResultInfo(itemKey, i)
+    local price = r and (r.buyoutAmount or r.bidAmount)
+    local suffix = r and SuffixOf(r.itemLink)
+    if suffix ~= nil and suffix ~= 0 then
+      suffixed = true
+    end
+    if price and price > 0 and suffix ~= nil and not r.containsOwnerItem then
+      if suffix == mine then
+        s.same, s.sameMin = s.same + 1, math.min(s.sameMin or price, price)
+      else
+        s.other, s.otherMin = s.other + 1, math.min(s.otherMin or price, price)
+      end
+    end
+  end
+  return suffixed and s or nil
+end
+
+-- The Selling tab's note on a summary.
+local function SuffixText(s)
+  if s == nil then
+    return nil
+  end
+  if s.same > 0 then
+    return string.format("this suffix: %d listed from %s", s.same, Money(s.sameMin))
+  end
+  if s.other > 0 then
+    return "this suffix: none listed (other suffixes from " .. Money(s.otherMin) .. ")"
+  end
+  return "this suffix: none listed"
+end
+ns.SuffixText = SuffixText
+
 -- The warnings for one post (unit price in copper, duration 1-3), for the
--- tests: a list of strings, empty when the post follows the advice.
-local function PostProblems(itemID, unitPrice, duration, house)
+-- tests: a list of strings, empty when the post follows the advice. suffix
+-- is the item's suffix bonus id (nil: unknown).
+local function PostProblems(itemID, unitPrice, duration, house, suffix)
   local entry = Entry(itemID)
   local problems = {}
   if entry == nil then
@@ -314,6 +400,18 @@ local function PostProblems(itemID, unitPrice, duration, house)
     table.insert(problems, string.format("%s: expired %d time%s in this price run; relist at ≤ %s, not %s",
       name, entry.expiries, entry.expiries == 1 and "" or "s", Money(entry.price), Money(unitPrice)))
   end
+  -- Priced from another suffix: at or under the other suffixes' cheapest
+  -- copy and under half the advice, while no copy of its own suffix is
+  -- listed under half the advice (then its own market is that low too). An
+  -- Ivycloth Sash of Shadow Wrath posted at the 14s of other suffixes sold
+  -- within a minute, 2026-12-05.
+  local s = suffix and suffixSearches[SuffixKey(itemID, suffix)]
+  if s and s.otherMin and unitPrice and (entry.price or 0) > 0 and (house == nil or house == entry.house)
+      and unitPrice <= s.otherMin * PRICE_SLACK and unitPrice < entry.price / 2
+      and not (s.sameMin and s.sameMin < entry.price / 2) then
+    table.insert(problems, string.format("%s: %s is another suffix's price (%s); the advice for this one is %s",
+      name, Money(unitPrice), SuffixText(s), Money(entry.price)))
+  end
   local hours = DURATION_HOURS[duration]
   if intervalH and hours and hours ~= intervalH then
     table.insert(problems, string.format("%s: posted for %dh; the check interval is %dh", name, hours, intervalH))
@@ -322,18 +420,19 @@ local function PostProblems(itemID, unitPrice, duration, house)
 end
 ns.PostProblems = PostProblems
 
-local function ItemIDAt(location)
+local function ItemAt(location)
   local info = C_Container and C_Container.GetContainerItemInfo
     and C_Container.GetContainerItemInfo(location:GetBagAndSlot())
-  return info and info.hyperlink and C_Item.GetItemInfoInstant(info.hyperlink)
+  local link = info and info.hyperlink
+  return link and C_Item.GetItemInfoInstant(link), link
 end
 
 local function CheckPost(location, duration, unitPrice)
-  local ok, itemID = pcall(ItemIDAt, location)
+  local ok, itemID, link = pcall(ItemAt, location)
   if not ok or itemID == nil then
     return
   end
-  for _, text in ipairs(PostProblems(itemID, unitPrice, duration, currentHouse)) do
+  for _, text in ipairs(PostProblems(itemID, unitPrice, duration, currentHouse, SuffixOf(link))) do
     Warn(text)
   end
 end
@@ -420,12 +519,27 @@ local function SellLabel(frame)
 end
 
 -- Shows the line and fills the price for the frame's item; newItem when the
--- item was just chosen (the duration is set only then).
-local function ApplySellAdvice(frame, newItem)
+-- item was just chosen (the duration is set only then). itemKey: the search
+-- whose results just came in (ProcessItemResults), for the suffix note.
+local function ApplySellAdvice(frame, newItem, itemKey)
   local info = frame.itemInfo
   local text, price
   if info and info.itemID then
     text, price = SellAdvice(info.itemID, info.isCommodity, currentHouse)
+  end
+  if newItem or info == nil then
+    frame.neutralHouseSuffix = nil
+  end
+  if itemKey ~= nil and info and info.itemID and not info.isCommodity then
+    local suffix = SuffixOf(info.itemLink)
+    local s = SuffixSummary(itemKey, info.itemLink)
+    frame.neutralHouseSuffix = SuffixText(s)
+    if suffix ~= nil then
+      suffixSearches[SuffixKey(info.itemID, suffix)] = s
+    end
+  end
+  if frame.neutralHouseSuffix then
+    text = (text and text ~= "" and (text .. "  ·  ") or "") .. White(frame.neutralHouseSuffix)
   end
   local label = SellLabel(frame)
   if label then
@@ -460,7 +574,7 @@ local function HookSelling()
     local original = mixin[method]
     mixin[method] = function(self, ...)
       original(self, ...)
-      pcall(ApplySellAdvice, self, method == "UpdateForNewItem")
+      pcall(ApplySellAdvice, self, method == "UpdateForNewItem", method == "ProcessItemResults" and (...) or nil)
     end
   end
 end
