@@ -59,6 +59,24 @@ func TestMarketSQL(t *testing.T) {
 	if out, err := exec.Command("duckdb", "-bail", ":memory:", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("fixtures: %v: %s", err, out)
 	}
+	// Earlier days of Goblin Rocket Fuel on 116, for its earlier daily floor:
+	// 20s on 12-01 (two hours at 19s and 21s), 21s on 12-02. Its snapshots
+	// span 73 hours on 116 from 12-01 03:00.
+	for _, e := range []struct{ date, stamp, rows string }{
+		{"2026-12-01", "20261201T030000Z", "(1::BIGINT, 9061, 9, 1900::BIGINT)"},
+		{"2026-12-01", "20261201T040000Z", "(1::BIGINT, 9061, 9, 2100::BIGINT)"},
+		{"2026-12-02", "20261202T030000Z", "(1::BIGINT, 9061, 9, 2100::BIGINT)"},
+	} {
+		dir := filepath.Join(ah, "listings", "house=116", "date="+e.date)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		q := "SET TimeZone='UTC'; COPY (SELECT TIMESTAMPTZ '" + stampTime(e.stamp) + "' AS snapshot_time, 'commodities' AS kind, * FROM (VALUES " + e.rows +
+			") t(auction_id, item_id, quantity, unit_price)) TO '" + filepath.Join(dir, "commodities-"+e.stamp+".parquet") + "' (FORMAT parquet);"
+		if out, err := exec.Command("duckdb", "-bail", ":memory:", "-c", q).CombinedOutput(); err != nil {
+			t.Fatalf("earlier days: %v: %s", err, out)
+		}
+	}
 
 	// The client's item data: the gauntlets have no Battle.net record, and
 	// it must not replace Goblin Rocket Fuel's.
@@ -81,8 +99,11 @@ func TestMarketSQL(t *testing.T) {
 	}
 	g, ok := m.at("9061", 116)
 	if !ok || g.Kind != "commodity" || g.Name != "Goblin Rocket Fuel" || g.VendorSell != 250 || g.Floor != 2400 || g.unitsAtOrBelow(2400) != 14 ||
-		g.Units != 19 || g.Buys != 6 || g.Sales != 1 || g.Hours != 1 || g.Snapshot != "2026-12-04T04:00:00Z" {
+		g.Units != 19 || g.Buys != 6 || g.Sales != 1 || g.Hours != 73 || g.Snapshot != "2026-12-04T04:00:00Z" {
 		t.Errorf("GRF on 116: %+v", g)
+	}
+	if g.PriorFloor != 2050 || g.PriorDays != 2 {
+		t.Errorf("GRF's earlier daily floor on 116: %d over %d days, want 20s 50c over 2", g.PriorFloor, g.PriorDays)
 	}
 	if g, ok := m.at("9061", 110); !ok || g.Floor != 0 || g.Buys != 0 {
 		t.Errorf("GRF on 110 (not listed): %+v", g)

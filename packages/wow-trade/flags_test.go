@@ -362,3 +362,44 @@ func TestFlagOwnRecordEmptyHouse(t *testing.T) {
 		t.Errorf("thin history: %+v", o)
 	}
 }
+
+// Mithril Tube, 2026-12-07: 7 listed on 116 at 45s 34c, where the user sold
+// every one so far. 110's floor had been 17-20s all week; at 10:00 UTC a
+// buyout put it at 1g 9s, and by 14:00 it was 65s 66c. Priced at that, 110
+// looked better and the flags said to move. Priced at its earlier daily
+// floor, 18s, it doesn't.
+func TestFlagOtherHouseReset(t *testing.T) {
+	oneListing(t)
+	it := FlagItem{Key: "10559", ItemID: 10559, Name: "Mithril Tube", Units: 7, Listed: 7, UnitCost: 2005, Here: 116, ListPrice: 4534,
+		VendorSell: 750, Market: map[int]MarketRow{}, Own: map[int]ItemHouse{},
+		OwnST: map[int]OwnSellThrough{116: {Listings: 3, Sold: 4, Expired: 0}}}
+	it.Market[116] = MarketRow{Kind: "commodity", Floor: 4534, Ladder: []Level{{4534, 7}}, Units: 20, Buys: 20, Hours: 168}
+	it.Market[110] = MarketRow{Kind: "commodity", Floor: 6566, Ladder: []Level{{6566, 3}}, Units: 3, Buys: 200, Hours: 168,
+		PriorFloor: 1800, PriorDays: 5}
+	f := flagItem(it, 8)
+	if f != nil && hasName(f.Flags, "move") {
+		t.Fatalf("reset on 110 read as a move: %+v", f)
+	}
+	if f != nil {
+		for _, o := range f.Outlook {
+			if o.House == 110 && (o.Price != 1800 || !strings.Contains(o.Note, "earlier daily floor")) {
+				t.Errorf("110 priced at %d (%s), want the earlier 18s", o.Price, o.Note)
+			}
+		}
+	}
+	// Without the earlier floors it is the move the flags gave.
+	it.Market[110] = MarketRow{Kind: "commodity", Floor: 6566, Ladder: []Level{{6566, 3}}, Units: 3, Buys: 200, Hours: 168}
+	if f := flagItem(it, 8); f == nil || !hasName(f.Flags, "move") {
+		t.Errorf("no earlier floor: want the move, got %+v", f)
+	}
+	// A floor within 1.35x of the earlier one stands.
+	it.Market[110] = MarketRow{Kind: "commodity", Floor: 2400, Ladder: []Level{{2400, 3}}, Units: 3, Buys: 200, Hours: 168,
+		PriorFloor: 1800, PriorDays: 5}
+	if f := flagItem(it, 8); f != nil {
+		for _, o := range f.Outlook {
+			if o.House == 110 && (o.Price != 2400 || o.Note != "") {
+				t.Errorf("settled floor repriced: %+v", o)
+			}
+		}
+	}
+}

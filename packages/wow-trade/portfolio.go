@@ -326,8 +326,12 @@ type MarketRow struct {
 	// RecentPrices are the auction sales of the last 48h before the latest
 	// snapshot, and at least the latest 3, cheapest first: what sells now.
 	RecentPrices []int64 `json:"recent_prices"`
-	Hours        float64 `json:"hours"` // hours of snapshots behind the sales
-	Snapshot     string  `json:"snapshot"`
+	// PriorFloor is a commodity's earlier daily floor (the median daily floor
+	// before the settle window) and PriorDays the days it rests on; 0: none.
+	PriorFloor int64   `json:"prior_floor"`
+	PriorDays  int     `json:"prior_days"`
+	Hours      float64 `json:"hours"` // hours of snapshots behind the sales
+	Snapshot   string  `json:"snapshot"`
 }
 
 // unitsAtOrBelow counts the latest listings priced at or below a price.
@@ -367,6 +371,7 @@ func readMarket(now time.Time, keys []string) (Market, error) {
 	var rows []MarketRow
 	if err := runSQL("market.sql", map[string]any{
 		"wowah_root": wowahRoot(), "ids": ids, "keys": strings.Join(keys, "|"), "lookback": now.Add(-Lookback),
+		"settle_h": int(SettleWindow.Hours()),
 	}, &rows); err != nil {
 		return nil, err
 	}

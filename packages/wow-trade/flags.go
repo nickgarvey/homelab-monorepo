@@ -198,6 +198,16 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 		o.Note = fmt.Sprintf("not enough evidence on %d (%d sales of this key)", house, m.Sales)
 		return o
 	}
+	// A commodity floor over JumpRatio times its earlier daily floor is a
+	// reset, priced at the earlier floor as carry prices it, on either house.
+	// On 2026-12-07 Mithril Tube's floor on 110 went from 19s 80c to 1g 9s
+	// in an hour after a week at 17-20s, and the flags said to move it there
+	// from 116 at 65s 66c.
+	if ok && m.Kind == "commodity" && !listedHere && m.PriorDays > 0 && m.PriorFloor > 0 &&
+		float64(price) > JumpRatio*float64(m.PriorFloor) {
+		o.Note = fmt.Sprintf("floor %s on %d is over %.2fx its earlier daily floor: priced at %s", money(price), house, JumpRatio, money(m.PriorFloor))
+		price = m.PriorFloor
+	}
 	if price <= 0 {
 		o.Note = fmt.Sprintf("no price on %d", house)
 		return o
@@ -310,8 +320,12 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 		if !here.Known {
 			f.GainIfMoved = other.Expected
 		}
-		actions = append(actions, fmt.Sprintf("move to %d: list at %s (expects %s over %dh vs %s on %d)",
-			other.House, money(other.Price), money(other.Expected), max(HorizonH, intervalH), money(here.Expected), it.Here))
+		move := fmt.Sprintf("move to %d: list at %s (expects %s over %dh vs %s on %d)",
+			other.House, money(other.Price), money(other.Expected), max(HorizonH, intervalH), money(here.Expected), it.Here)
+		if other.Note != "" {
+			move += "; " + other.Note
+		}
+		actions = append(actions, move)
 	}
 	if f.DepLost >= DrainMin && f.DepLost > f.NetSoFar {
 		f.Flags = append(f.Flags, "draining")

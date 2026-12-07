@@ -957,13 +957,20 @@ Each flag shows the gold per day it costs (deposits actually lost per day
 on the item at its house over 7 days) and, for a move, the gain over the
 horizon.
 
-The flags have no jump guard: they price the other house at its current
-floor, so a reset there reads as a move. On 2026-12-06 Thundering Charm's
-floor on 110, 2c-48c every day for a week (lowest hourly floor per day,
-collector), was 1g 25s after about 1,850 units went in 24h, and the flags
-said to move five units from 116 (14s floor) to 110 at 1g 63s. Check the
-other house's daily floors before relaying a move whose gain is several
-times the item's price ([Markets get reset](#market-behaviour)).
+A commodity's floor on either house that is over 1.35x its earlier daily
+floor (the median of the daily floors before the last 24h, each the median
+of the day's hourly floors) is priced at that earlier floor, carry's jump
+rule (`JumpRatio`); our own listing is still priced as listed. The outlook
+notes it, and so does a move's action. Without it a reset read as a move:
+on 2026-12-06 Thundering Charm's floor on 110, 2c-48c every day for a week,
+was 1g 25s after about 1,850 units went in 24h, and the flags said to move
+five units from 116 (14s floor) to 110 at 1g 63s; on 2026-12-07 Mithril
+Tube (110's floor 17-20s all week, 1g 9s after a buyout at 10:00 UTC) and
+Inlaid Mithril Cylinder (71-96s, then 2g 60s) were flagged to 110, and the
+user moved them. Auctions are priced at their recent sales, not the ask,
+and need no guard. A guarded floor can still be a real new price; judge
+one whose gain is several times the item's price against the daily floors
+([Markets get reset](#market-behaviour)).
 
 ### Own sell-through
 

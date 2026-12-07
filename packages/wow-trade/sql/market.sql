@@ -5,7 +5,7 @@
 --
 -- Set by wow-trade before this file: wowah_root, ids (INTEGER[]), keys
 -- (item keys joined by '|': "<id>", or "<id>:<bonus ids>" for suffixed
--- gear), lookback (TIMESTAMPTZ).
+-- gear), lookback (TIMESTAMPTZ), and optionally settle_h (hours; 24).
 --
 -- Sales are counted as docs/wow-forever-auction-house.md, "How sales were
 -- counted", says. Commodities, per item: a listing whose quantity went down
@@ -96,6 +96,18 @@ CREATE TEMP TABLE recent AS
   JOIN lastsnap l USING (house)
   WHERE s.t0 >= l.t - INTERVAL 48 HOUR OR s.rn <= 3
   GROUP BY 1, 2;
+-- A commodity's earlier daily floor per house: the median of the daily
+-- floors (each the median of the day's hourly floors) on the days before the
+-- settle window (settle_h, 24h unless set), as carry's jump rule prices it. A
+-- floor far above it is a reset (docs: "Markets get reset").
+CREATE TEMP TABLE dayfloor AS
+  SELECT h.house, h.key, h.snapshot_time::DATE AS d, median(h.lo)::BIGINT AS floor
+  FROM (SELECT house, key, snapshot_time, min(unit_price) AS lo FROM c WHERE kind = 'commodity' GROUP BY ALL) h
+  JOIN lastsnap l USING (house)
+  WHERE h.snapshot_time::DATE < (l.t - to_hours(coalesce(getvariable('settle_h'), 24)))::DATE
+  GROUP BY ALL;
+CREATE TEMP TABLE prior AS
+  SELECT house, key, median(floor)::BIGINT AS prior_floor, count(*) AS prior_days FROM dayfloor GROUP BY 1, 2;
 CREATE TEMP TABLE covered AS
   SELECT house, coalesce(sum(epoch(t1) - epoch(t0)) / 3600.0, 0) AS hours FROM pairs WHERE t1 IS NOT NULL GROUP BY 1;
 CREATE TEMP TABLE kinds AS SELECT DISTINCT key, kind FROM c;
@@ -120,6 +132,7 @@ SELECT g.house, g.item_id, g.key, coalesce(any_value(kd.kind), '') AS kind,
        coalesce(any_value(s.sale_median), 0) AS sale_median,
        coalesce(any_value(s.sale_prices), []) AS sale_prices,
        coalesce(any_value(rc.recent_prices), []) AS recent_prices,
+       coalesce(any_value(pr.prior_floor), 0) AS prior_floor, coalesce(any_value(pr.prior_days), 0) AS prior_days,
        round(coalesce(any_value(v.hours), 0), 2) AS hours,
        strftime(any_value(l.t), '%Y-%m-%dT%H:%M:%SZ') AS snapshot
 FROM grid g
@@ -127,6 +140,7 @@ JOIN lastsnap l USING (house)
 LEFT JOIN latest x USING (house, key)
 LEFT JOIN sold s USING (house, key)
 LEFT JOIN recent rc USING (house, key)
+LEFT JOIN prior pr USING (house, key)
 LEFT JOIN covered v USING (house)
 LEFT JOIN kinds kd USING (key)
 LEFT JOIN it i ON i.item_id = g.item_id
