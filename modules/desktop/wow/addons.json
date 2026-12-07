@@ -15,11 +15,11 @@
   },
   "cheap-upgrades": {
     "project": 1796167,
-    "file": 10047553,
-    "version": "CheapUpgrades-0.18.20.zip",
-    "fileName": "CheapUpgrades-0.18.20.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10047/553/CheapUpgrades-0.18.20.zip",
-    "hash": "sha256-KkSTN4lhdmno5sn5SkBIIKoKdNEcKDqCczAB1feVKEI=",
+    "file": 10101239,
+    "version": "CheapUpgrades-0.18.21.zip",
+    "fileName": "CheapUpgrades-0.18.21.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10101/239/CheapUpgrades-0.18.21.zip",
+    "hash": "sha256-QFBDZ7iAGg1rc3Q6Rl7dm0hu1H3BhQTZCSEVfp8O8Ps=",
     "zipFolders": [
       "CheapUpgrades"
     ],
@@ -100,11 +100,11 @@
   },
   "details": {
     "project": 61284,
-    "file": 9801507,
-    "version": "Details.20261124.15450.172",
-    "fileName": "Details-Details.20261124.15450.172.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9801/507/Details-Details.20261124.15450.172.zip",
-    "hash": "sha256-/f4FQD/g0nWhD2advrJ44AfJkQjTAuqtsNwY9Kk1lKU=",
+    "file": 10096660,
+    "version": "Details.20261206.15465.172",
+    "fileName": "Details-Details.20261206.15465.172.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10096/660/Details-Details.20261206.15465.172.zip",
+    "hash": "sha256-khXyn/olLbJwT/HhztQ+JExthBYPDAPOIH5G0BeEm9I=",
     "zipFolders": [
       "Details",
       "Details_Compare2",
@@ -230,11 +230,11 @@
   "questiedb": {
     "github": "Questie/QuestieDB",
     "asset": "QuestieDB-{version}-all.zip",
-    "tag": "v1.1.10",
-    "version": "1.1.10",
-    "fileName": "QuestieDB-1.1.10-all.zip",
-    "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.10/QuestieDB-1.1.10-all.zip",
-    "hash": "sha256-u65b4WjfiyQ0FX0K3BW4CPNLY6jkja/QkgiY2TNaK+E=",
+    "tag": "v1.1.11",
+    "version": "1.1.11",
+    "fileName": "QuestieDB-1.1.11-all.zip",
+    "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.11/QuestieDB-1.1.11-all.zip",
+    "hash": "sha256-G5gC6fkGdzuF2dz3D8J6qLP31VQ7UUj2rx16ig8b3no=",
     "zipFolders": [
       "QuestieDB"
     ],
