@@ -371,6 +371,11 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 	if c.HistSource != "variant" {
 		flags = append(flags, "history pooled over the item's suffixes")
 	}
+	if c.Quality == "POOR" {
+		// Grey items are vendor trash and starter gear (the user's rule): their
+		// few sales are one-offs, not demand.
+		return drop("poor quality")
+	}
 	if listed > 0 {
 		return drop(fmt.Sprintf("already listed (%d)", listed))
 	}

@@ -522,6 +522,11 @@ unknown quality requiring level 45+, or item level 50+ when they require no
 level, as engineering items; disabled since 2026-12-05) and **gear** (the
 rest). The rules, and why:
 
+- **No grey items** (the user's rule, 2026-12-06). Poor-quality gear is
+  vendor trash and starter gear; its few high sales are one-offs, not
+  demand. The bargain screen already left greys out; on 2026-12-06 the gear
+  screen picked Apprentice's Pants (grey) at 25s to relist on 110 at 74s.
+
 - **The sell chance comes from the deep sell model, recalibrated on
   candidates.** p per listing is its chance of a sale within 8h at the list
   price (`packages/wow-ah/gear-model/nn/dnnsell.py`; the gear-model README,
