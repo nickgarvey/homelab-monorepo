@@ -44,6 +44,10 @@ const (
 	// MinShare is the gate's floor: every table keeps at least 90% of the
 	// current version's entries.
 	MinShare = 0.9
+
+	// GoneSuffix names the table in which forever-db lists the entries it
+	// removed from another on purpose: slagone for sla.
+	GoneSuffix = "gone"
 )
 
 func RawKey(version, asset string) string { return "raw/" + version + "/" + asset }
@@ -340,6 +344,10 @@ func (s *Syncer) reject(rel *ReleaseInfo, build, reason string, now time.Time) {
 // cur's, and every table of cur with entries must keep at least MinShare of
 // them. Any version passes when there is none yet.
 //
+// forever-db lists the entries it removed from a table t on purpose in a
+// table named t+GoneSuffix (slagone for sla), so those count toward t's
+// share: a deliberate prune passes, an unexplained shrink does not.
+//
 // meta.build is a date and forever-db releases up to several times a day,
 // so a release with the same build date as the current one passes.
 func Gate(cur *Current, d *fdb.Dump, tables []*fdb.Table) error {
@@ -365,11 +373,16 @@ func Gate(cur *Current, d *fdb.Dump, tables []*fdb.Table) error {
 			continue
 		}
 		now, ok := got[n]
+		gone := got[n+GoneSuffix]
 		switch {
 		case !ok:
 			reasons = append(reasons, fmt.Sprintf("table %s is gone (had %d)", n, was))
-		case float64(now) < MinShare*float64(was):
-			reasons = append(reasons, fmt.Sprintf("table %s has %d entries, under %.0f%% of %d", n, now, MinShare*100, was))
+		case float64(now+gone) < MinShare*float64(was):
+			msg := fmt.Sprintf("table %s has %d entries, under %.0f%% of %d", n, now, MinShare*100, was)
+			if gone > 0 {
+				msg = fmt.Sprintf("table %s has %d entries and %s%s lists %d removed, under %.0f%% of %d", n, now, n, GoneSuffix, gone, MinShare*100, was)
+			}
+			reasons = append(reasons, msg)
 		}
 	}
 	if reasons != nil {

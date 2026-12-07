@@ -34,7 +34,8 @@ traffic is allowed on 8080) and `curl localhost:8080/status`.
 
 The service checks forever-db every 15 minutes (`CHECK_INTERVAL`), downloads a
 new release, gates it (no table below 90% of the current version's entries,
-meta.build not older), writes its Parquet tables and then flips
+counting those forever-db lists as removed on purpose in `<table>gone`, such
+as `slagone` for `sla`; meta.build not older), writes its Parquet tables and then flips
 `current.json`; the API reloads within `RELOAD_INTERVAL` (1 min). A refused
 release is in `status.json` (`rejected`) and raises
 `WowGamedataReleaseRejected`; to accept it anyway, the gate or `current.json`

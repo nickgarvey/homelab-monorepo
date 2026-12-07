@@ -356,3 +356,21 @@ func TestGate(t *testing.T) {
 		t.Errorf("first version rejected: %v", err)
 	}
 }
+
+// forever-db's 2026-12-07 release cut sla from 7390 to 6263 entries and
+// listed the 1127 it removed in slagone.
+func TestGateCountsListedRemovals(t *testing.T) {
+	cur := &Current{Build: "2026-12-07", Tables: map[string]fdb.Table{"sla": {Entries: 7390}}}
+	d := &fdb.Dump{Build: "2026-12-07"}
+	if err := Gate(cur, d, []*fdb.Table{{Name: "sla", Entries: 6263}, {Name: "slagone", Entries: 1127}}); err != nil {
+		t.Errorf("listed removals rejected: %v", err)
+	}
+	err := Gate(cur, d, []*fdb.Table{{Name: "sla", Entries: 6263}})
+	if err == nil || err.Error() != "table sla has 6263 entries, under 90% of 7390" {
+		t.Errorf("unlisted shrink: %v", err)
+	}
+	err = Gate(cur, d, []*fdb.Table{{Name: "sla", Entries: 5000}, {Name: "slagone", Entries: 1127}})
+	if err == nil || err.Error() != "table sla has 5000 entries and slagone lists 1127 removed, under 90% of 7390" {
+		t.Errorf("shrink beyond the listed removals: %v", err)
+	}
+}
