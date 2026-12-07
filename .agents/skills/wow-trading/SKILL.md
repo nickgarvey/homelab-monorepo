@@ -90,9 +90,10 @@ interval without asking.
 8. **Listing rules** to remind them of: match the floor on commodities,
    undercut slightly on auctions, list for the agreed interval, and never
    relist more often than it. A high first price on an auction is their
-   call when asks are high or none are listed; after each expiry it steps
-   down toward what sells (doc: "In-game advice"). Judge an auction's
-   price against its step, not against the sales alone. In game, the bag
+   call when asks are high or none are listed; after each expiry it relists
+   at 10% per expiry (at most 30%) under the key's expected sale price,
+   whatever it was listed at before (doc: "In-game advice"). Judge an
+   auction's relist against that, not against the other asks. In game, the bag
    rings (blue Stormwind, orange Booty Bay, red stop), the tooltip's
    "List on"/"Relist on"/"Stop listing" line, the Selling tab (the same
    line, and the advice price prefilled for auctions) and the post check

@@ -51,9 +51,9 @@ type FlagItem struct {
 	// and DrainDays the days of that window it has been posted there.
 	Drain     int64
 	DrainDays float64
-	// Stepping: an auction whose price run at Here is stepping down toward
-	// what sells (advice.go): its expiries there are the step-down at work,
-	// so its own sell-through there doesn't judge it yet.
+	// Stepping: an auction whose price run at Here has not yet taken the
+	// step-down's full discount (advice.go): its expiries there are the
+	// step-down at work, so its own sell-through there doesn't judge it yet.
 	Stepping bool
 	// The item on each house: its market, the user's ledger there (bank
 	// alt: net and deposits lost) and the own sell-through every command
@@ -264,7 +264,7 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 	if it.Here != 0 && here.Known && here.Expected < 0 && it.ListPrice > 0 && it.Market[it.Here].Kind == "auction" {
 		// An auction listed above what sells is judged at what sells: a
 		// high first price is the user's call, and the step-down (advice.go)
-		// brings it down after each expiry. Only the price is wrong, so
+		// relists it under the expected sale after each expiry. Only the price is wrong, so
 		// it is neither stop nor move.
 		at := it
 		at.Here = 0
@@ -348,6 +348,7 @@ type postInfo struct {
 	lastTime   int64
 	drain      map[int]int64 // house → deposits lost in the window
 	firstPost  map[int]int64 // house → first post in the window (unix)
+	lastPost   map[int]int64 // house → newest post (unix)
 	// unsoldSince is the first post after the last sale (any house), unix;
 	// 0: no post since.
 	unsoldSince int64
@@ -431,7 +432,7 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 		}
 		p := out[k]
 		if p == nil {
-			p = &postInfo{drain: map[int]int64{}, firstPost: map[int]int64{}, runs: map[int]*priceRun{}}
+			p = &postInfo{drain: map[int]int64{}, firstPost: map[int]int64{}, lastPost: map[int]int64{}, runs: map[int]*priceRun{}}
 			out[k] = p
 			lastDep[k] = map[int]float64{}
 		}
@@ -450,6 +451,7 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 					p.runs[*e.House] = &priceRun{start: e.Buyout}
 				}
 				lastDep[k][*e.House] = float64(e.Deposit) / float64(e.Count)
+				p.lastPost[*e.House] = max(p.lastPost[*e.House], e.Time)
 				if e.Time >= since {
 					if t, ok := p.firstPost[*e.House]; !ok || e.Time < t {
 						p.firstPost[*e.House] = e.Time
@@ -602,7 +604,7 @@ func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postI
 				if t, ok := p.firstPost[it.Here]; ok {
 					it.DrainDays = math.Min(now.Sub(time.Unix(t, 0)).Hours()/24, DrainWindow.Hours()/24)
 				}
-				if r := p.runs[it.Here]; r != nil && r.fails < StepDownSteps && r.start > saleTarget(it.Market[it.Here]) {
+				if r := p.runs[it.Here]; r != nil && r.fails < StepDownSteps {
 					it.Stepping = true
 				}
 			}

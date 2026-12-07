@@ -4,12 +4,12 @@
 // line per item: list it on a house at a price, or stop listing it.
 //
 // The action comes from the flags (stop, move), else the newest plan record
-// that bought the item (its sell house and list price), else the house the
-// item is listed on. Auctions then follow the step-down rule: the user's
-// first price at a house may be high, and after each expiry there the price
-// steps down toward what sells, reaching it after StepDownSteps expiries.
-// A gear copy whose first price is over StepDownModelCap times the gear
-// model's value at the house steps down from that cap instead.
+// that bought the item (its sell house and list price) unless the item was
+// posted to the other house after it had been posted to the plan's, else the
+// house the item is listed on. Auctions then follow the step-down rule: the
+// first price at a house is the user's, and after k expiries there the price
+// is the key's expected sale price less StepDownDiscount per expiry, at most
+// StepDownSteps of them. The earlier prices of the run play no part.
 package main
 
 import (
@@ -27,18 +27,12 @@ import (
 )
 
 const (
-	// StepDownSteps is how many expiries the step-down takes to reach the
-	// price that sells.
+	// StepDownDiscount is the step-down's discount off the expected sale
+	// price per expiry of the run (the user's rule, 2026-12-07).
+	StepDownDiscount = 0.10
+	// StepDownSteps is how many expiries the discount grows for: after that
+	// it stays at StepDownSteps × StepDownDiscount.
 	StepDownSteps = 3
-	// StepDownNoTarget is the factor per expiry when nothing says what sells.
-	StepDownNoTarget = 0.8
-	// StepDownModelCap: a gear run's step-down starts at most this times the
-	// gear model's value at the house (the gear screen's peer limit), so a
-	// first price set from bad evidence does not take expiries to unwind.
-	StepDownModelCap = 1.25
-	// TargetQuantile is the share of the key's sales at or below the price
-	// that sells.
-	TargetQuantile = 0.8
 	// PlanAdviceWindow is how far back plan records give advice.
 	PlanAdviceWindow = 7 * 24 * time.Hour
 	// DefaultIntervalH is the check interval when no plan record names one.
@@ -55,13 +49,13 @@ type Advice struct {
 	House int `json:"house"`
 	// Price is the unit price to list at: the floor for commodities; for
 	// auctions the plan's or the flag's price, or after an expiry the
-	// step-down's next price. 0: unknown.
+	// step-down's price. 0: unknown.
 	Price int64 `json:"price"`
 	// Expiries is the expiry periods of the current price run at House
 	// (auctions); the post check judges the price only when it is above 0.
 	Expiries int    `json:"expiries"`
-	Start    int64  `json:"start"`  // the run's first price
-	Target   int64  `json:"target"` // what sells at House; 0: unknown
+	Start    int64  `json:"start"`  // the run's first price (shown only)
+	Target   int64  `json:"target"` // the expected sale price at House (expectedSale); 0: unknown
 	Vendor   int64  `json:"vendor"` // vendor sell per unit
 	Why      string `json:"why"`
 	rank     int    // precedence: lower wins when two keys share an item id
@@ -126,8 +120,18 @@ func adviceInterval(recs []planRecord) int {
 // planEntry is a plan's sell house and list price for an item.
 type planEntry struct {
 	plan      string
+	created   int64 // unix
 	sellHouse int
 	listUnit  int64
+}
+
+// movedAway is whether the item, now at here, was posted to the plan's sell
+// house after the plan and then to another house: the user moved it (on a
+// move flag), so the plan's house no longer holds. A first post to the wrong
+// house is a mistake the plan corrects.
+func (p planEntry) movedAway(here int, post *postInfo) bool {
+	return post != nil && here != 0 && here != p.sellHouse && post.lastHouse == here &&
+		post.lastPost[p.sellHouse] >= p.created && post.lastPost[p.sellHouse] > 0
 }
 
 // planEntries maps item keys to the newest plan (within the window) that
@@ -145,38 +149,53 @@ func planEntries(recs []planRecord, now time.Time) map[string]planEntry {
 				k = strconv.Itoa(it.ItemID)
 			}
 			if _, ok := out[k]; !ok {
-				out[k] = planEntry{plan: r.Name, sellHouse: it.SellHouse, listUnit: it.ListUnit}
+				out[k] = planEntry{plan: r.Name, created: r.Created, sellHouse: it.SellHouse, listUnit: it.ListUnit}
 			}
 		}
 	}
 	return out
 }
 
-// saleTarget is what sells of an auction key on a house: the TargetQuantile
-// of its recent sales, 0 with fewer than AuctionMinSales sales in the week.
-func saleTarget(m MarketRow) int64 {
-	ps := recentSales(m)
-	if m.Kind != "auction" || len(m.SalePrices) < AuctionMinSales || len(ps) == 0 {
+// expectedSalePrice is what an auction key is expected to sell for: the
+// median of its recent sales, at most the gear model's value (what similar
+// gear sells for); the model's value alone with no recent sale; 0 with
+// neither. The one definition the bargain table's list price and the
+// advice's step-down share (model 0: no model value).
+func expectedSalePrice(recent []int64, model int64) int64 {
+	med := medianOf(recent)
+	switch {
+	case med <= 0:
+		return max(model, 0)
+	case model > 0:
+		return min(med, model)
+	}
+	return med
+}
+
+// expectedSale is expectedSalePrice for an auction key on a house: its
+// sales of the last 48h (at least the latest 3; RecentPrices) when the week
+// has AuctionMinSales of them, and the gear model's value there. 0 for a
+// commodity.
+func expectedSale(m MarketRow, model int64) int64 {
+	if m.Kind != "auction" {
 		return 0
 	}
-	return quantile(ps, TargetQuantile)
-}
-
-// recentSales is what an auction key sells for now: the sales of the last
-// 48h (at least the latest 3; RecentPrices), else the week's.
-func recentSales(m MarketRow) []int64 {
-	if len(m.RecentPrices) > 0 {
-		return m.RecentPrices
+	var recent []int64
+	if len(m.SalePrices) >= AuctionMinSales {
+		recent = m.RecentPrices
+		if len(recent) == 0 {
+			recent = m.SalePrices
+		}
 	}
-	return m.SalePrices
+	return expectedSalePrice(recent, model)
 }
 
-// recentMedian is the median of the recent sales (the middle two averaged,
-// as DuckDB's median), else the week's SaleMedian.
-func recentMedian(m MarketRow) int64 {
-	ps := append([]int64(nil), m.RecentPrices...)
+// medianOf is the median of the prices (the middle two averaged, as
+// DuckDB's median); 0 with none.
+func medianOf(prices []int64) int64 {
+	ps := append([]int64(nil), prices...)
 	if len(ps) == 0 {
-		return m.SaleMedian
+		return 0
 	}
 	sort.Slice(ps, func(i, j int) bool { return ps[i] < ps[j] })
 	n := len(ps)
@@ -186,14 +205,13 @@ func recentMedian(m MarketRow) int64 {
 	return (ps[n/2-1] + ps[n/2]) / 2
 }
 
-// quantile is the q-th of the prices (nearest rank); 0 with none.
-func quantile(prices []int64, q float64) int64 {
-	if len(prices) == 0 {
-		return 0
+// recentMedian is the median of the recent sales, else the week's
+// SaleMedian.
+func recentMedian(m MarketRow) int64 {
+	if len(m.RecentPrices) == 0 {
+		return m.SaleMedian
 	}
-	ps := append([]int64(nil), prices...)
-	sort.Slice(ps, func(i, j int) bool { return ps[i] < ps[j] })
-	return ps[int(math.Round(q*float64(len(ps)-1)))]
+	return medianOf(m.RecentPrices)
 }
 
 // modelValues is the gear model's value per key and sell house: values.csv's
@@ -230,30 +248,25 @@ func modelValuesFrom(rows []ValueRow) modelValues {
 func readModelValues() (modelValues, string) {
 	f, err := os.Open(filepath.Join(gearDir(), "out", "values.csv"))
 	if err != nil {
-		return nil, fmt.Sprintf("no gear model values (%v): gear step-downs start at the first price", err)
+		return nil, fmt.Sprintf("no gear model values (%v): expected sale prices from sales alone", err)
 	}
 	defer f.Close()
 	rows, err := parseValues(f)
 	if err != nil {
-		return nil, fmt.Sprintf("gear model values unreadable (%v): gear step-downs start at the first price", err)
+		return nil, fmt.Sprintf("gear model values unreadable (%v): expected sale prices from sales alone", err)
 	}
 	return modelValuesFrom(rows), ""
 }
 
-// stepDown is the price after n expiries of a run that started at start:
-// a straight line to target over StepDownSteps expiries, never below it;
-// with no target, StepDownNoTarget per expiry; a start at or below the
-// target stays.
-func stepDown(start, target int64, n int) int64 {
-	switch {
-	case n <= 0 || start <= 0:
-		return start
-	case target <= 0:
-		return int64(math.Round(float64(start) * math.Pow(StepDownNoTarget, float64(n))))
-	case start <= target:
-		return start
+// stepDown is the price after n expiries of a run: the expected sale price
+// less StepDownDiscount per expiry, for at most StepDownSteps expiries.
+// 0 when there is no expected sale price.
+func stepDown(expected int64, n int) int64 {
+	if expected <= 0 {
+		return 0
 	}
-	return max(target, start-(start-target)*int64(n)/StepDownSteps)
+	k := min(max(n, 0), StepDownSteps)
+	return int64(math.Round(float64(expected) * (1 - StepDownDiscount*float64(k))))
 }
 
 func hasFlag(f *Flag, name string) bool {
@@ -284,10 +297,13 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model mod
 				a.Price = o.Price
 			}
 		}
-	case plan != nil && (plan.sellHouse == HouseAlliance || plan.sellHouse == HouseBlackwater):
+	case plan != nil && (plan.sellHouse == HouseAlliance || plan.sellHouse == HouseBlackwater) && !plan.movedAway(it.Here, post):
 		a.Action, a.rank, a.House, a.Price, a.Why = "list", 2, plan.sellHouse, plan.listUnit, plan.plan
 	case it.Here != 0:
 		a.Action, a.rank, a.Price, a.Why = "list", 3, it.ListPrice, "listed there"
+		if plan != nil && plan.movedAway(it.Here, post) {
+			a.Why = fmt.Sprintf("listed there, moved from %s's %d", plan.plan, plan.sellHouse)
+		}
 	default:
 		// Held, never listed, no plan, no flag: list on the house that
 		// expects more over the horizon (a stop would have been flagged).
@@ -313,19 +329,19 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model mod
 			a.Price = m.Floor
 		}
 	case "auction":
-		a.Target = saleTarget(m)
+		a.Target = expectedSale(m, model.at(it.Key, a.House))
 		if post != nil {
 			if r := post.runs[a.House]; r != nil {
 				a.Start = r.start
 				if r.fails > 0 {
 					a.Expiries = r.fails
-					start := r.start
-					if v := model.at(it.Key, a.House); v > 0 && float64(start) > StepDownModelCap*float64(v) {
-						start = int64(math.Round(StepDownModelCap * float64(v)))
-						a.Why += fmt.Sprintf("; first price %s is over %.2fx the gear model's %s: stepping down from %s",
-							money(r.start), StepDownModelCap, money(v), money(start))
+					a.Price = stepDown(a.Target, r.fails)
+					if a.Price > 0 {
+						a.Why += fmt.Sprintf("; expired %d×: %.0f%% under the expected sale %s", r.fails,
+							100*StepDownDiscount*float64(min(r.fails, StepDownSteps)), money(a.Target))
+					} else {
+						a.Why += "; expired, and no expected sale price (too few sales, no gear model value): price it by hand"
 					}
-					a.Price = stepDown(start, a.Target, r.fails)
 				}
 			}
 		}

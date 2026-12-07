@@ -308,13 +308,13 @@ func TestFlagRecentSales(t *testing.T) {
 	if o := outlook(it, 110, 2); o.Price != 14780 {
 		t.Errorf("priced at %d, want the 1g 47s 80c floor (recent median 1g 51s is above it)", o.Price)
 	}
-	if got := saleTarget(m); got != 19600 {
-		t.Errorf("step-down target %d, want the recent 80th percentile 1g 96s", got)
+	if got := expectedSale(m, 0); got != 15100 {
+		t.Errorf("expected sale %d, want the recent median 1g 51s", got)
 	}
 	// With no recent list, the week's sales stand.
 	m.RecentPrices = nil
-	if got := saleTarget(m); got != 15000 {
-		t.Errorf("week's target %d", got)
+	if got := expectedSale(m, 0); got != 9900 {
+		t.Errorf("week's expected sale %d", got)
 	}
 }
 

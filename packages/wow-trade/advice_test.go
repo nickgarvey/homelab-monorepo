@@ -9,30 +9,34 @@ import (
 )
 
 // Recipe: Superior Spellblasting Potion on 116, 2026-12-04: six sales at
-// 1g44s-4g20s; the user listed it at 8g99s99c. The 80th percentile of the
-// sales is 4g01s, and the step-down reaches it after three expiries.
+// 1g44s-4g20s; the user listed it at 8g99s. The expected sale is their median,
+// 2g25s50c, and each expiry takes 10% more off it, up to 30%. The first price
+// plays no part.
 func TestStepDownSpellblasting(t *testing.T) {
 	m := MarketRow{Kind: "auction", SalePrices: []int64{14400, 25000, 20000, 20100, 42000, 40100}}
-	target := saleTarget(m)
-	if target != 40100 {
-		t.Fatalf("target = %d", target)
+	exp := expectedSale(m, 0)
+	if exp != 22550 {
+		t.Fatalf("expected sale = %d", exp)
 	}
-	want := []int64{89999, 73366, 56733, 40100, 40100}
+	want := []int64{22550, 20295, 18040, 15785, 15785}
 	for n, w := range want {
-		if got := stepDown(89999, target, n); got != w {
+		if got := stepDown(exp, n); got != w {
 			t.Errorf("stepDown after %d expiries = %d, want %d", n, got, w)
 		}
 	}
-	// No target: 20% off per expiry. A start at or below the target stays.
-	if got := stepDown(10000, 0, 2); got != 6400 {
-		t.Errorf("no target, 2 expiries = %d", got)
+	if stepDown(0, 2) != 0 {
+		t.Error("no expected sale: no price")
 	}
-	if got := stepDown(30000, target, 2); got != 30000 {
-		t.Errorf("start below target = %d", got)
+	// Fewer than 3 sales, or a commodity: no expected sale (without a model).
+	if expectedSale(MarketRow{Kind: "auction", SalePrices: []int64{1, 2}}, 0) != 0 || expectedSale(MarketRow{Kind: "commodity", SalePrices: []int64{1, 2, 3}}, 0) != 0 {
+		t.Error("expected sale from too little evidence")
 	}
-	// Fewer than 3 sales, or a commodity: no target.
-	if saleTarget(MarketRow{Kind: "auction", SalePrices: []int64{1, 2}}) != 0 || saleTarget(MarketRow{Kind: "commodity", SalePrices: []int64{1, 2, 3}}) != 0 {
-		t.Error("target from too little evidence")
+	// The gear model's value caps it, and stands in when there are no sales.
+	if got := expectedSale(m, 20000); got != 20000 {
+		t.Errorf("capped at the model: %d", got)
+	}
+	if got := expectedSale(MarketRow{Kind: "auction"}, 7500); got != 7500 {
+		t.Errorf("model alone: %d", got)
 	}
 }
 
@@ -112,14 +116,14 @@ func TestAdvise(t *testing.T) {
 	check(12810, "stop", 116, 0)
 	check(15416, "list", 110, 3899)
 	check(5750, "list", 110, 6070)
-	check(250980, "list", 116, 73366)
+	check(250980, "list", 116, 20295)
 	check(274971, "list", 116, 1600)
 	check(9756, "stop", 116, 0)
 	check(2592, "list", 110, 500)
 	if _, ok := got[856]; ok {
 		t.Error("never-posted item without a plan got advice")
 	}
-	if a := got[250980]; a.Expiries != 1 || a.Target != 40100 || a.Start != 89999 {
+	if a := got[250980]; a.Expiries != 1 || a.Target != 22550 || a.Start != 89999 {
 		t.Errorf("spellblasting step-down fields: %+v", a)
 	}
 	if a := got[12810]; a.Vendor != 1000 {
@@ -175,8 +179,9 @@ func TestAdviceTSV(t *testing.T) {
 
 // Mighty Armsplints of the Prophet on 110, 2026-12-06: a plan from before the
 // gear peer price listed it at 55g 28s 46c, set by four copies one seller
-// pulled together; it expired once. The gear model values the copy at 2g 67s
-// 34c there, so the step-down starts at 1.25x that, not at 55g.
+// pulled together; it expired once. Its sales' median is 2g 94s 99c and the
+// gear model values the copy at 2g 67s 34c there, so the relist is 10% under
+// 2g 67s 34c. The 55g first price plays no part.
 func TestAdviseStepDownFromModel(t *testing.T) {
 	m := MarketRow{Kind: "auction", SalePrices: []int64{18699, 18802, 29499, 46435, 69999}}
 	it := FlagItem{Key: "10147:12749", ItemID: 10147, Name: "Mighty Armsplints of the Prophet", Here: 110, ListPrice: 552846,
@@ -188,22 +193,57 @@ func TestAdviseStepDownFromModel(t *testing.T) {
 		{Route: "110->116", ItemID: 10147, Bonus: 12749, List: 99999},
 	})
 
-	a := adviseItem(it, nil, plan, post, model, 8)
-	if a == nil || a.Price != 33418 || a.Start != 552846 || !strings.Contains(a.Why, "gear model") {
-		t.Errorf("capped step-down: %+v", a)
+	if a := adviseItem(it, nil, plan, post, model, 8); a == nil || a.Price != 24061 || a.Target != 26734 || a.Start != 552846 {
+		t.Errorf("step-down from the model's value: %+v", a)
 	}
-	// Without the model the run steps down from the first price.
-	if a := adviseItem(it, nil, plan, post, nil, 8); a == nil || a.Price != stepDown(552846, saleTarget(m), 1) {
-		t.Errorf("uncapped step-down: %+v", a)
+	// Without the model, from the sales' median.
+	if a := adviseItem(it, nil, plan, post, nil, 8); a == nil || a.Price != 26549 {
+		t.Errorf("step-down from the sales: %+v", a)
 	}
-	// A first price within 1.25x the model is left alone.
-	post.runs[110].start = 30000
-	if a := adviseItem(it, nil, plan, post, model, 8); a == nil || a.Price != 30000 || strings.Contains(a.Why, "gear model") {
-		t.Errorf("first price near the model: %+v", a)
+	// A low first price does not hold the relist down: Cabalist Cloak of the
+	// Tiger, first listed at 2g 10s, relists at 10% under what sells.
+	post.runs[110].start = 21000
+	if a := adviseItem(it, nil, plan, post, model, 8); a == nil || a.Price != 24061 {
+		t.Errorf("low first price: %+v", a)
+	}
+	// Three expiries and more: 30% off.
+	post.runs[110].fails = 5
+	if a := adviseItem(it, nil, plan, post, model, 8); a == nil || a.Price != 18714 {
+		t.Errorf("five expiries: %+v", a)
 	}
 	// Before any expiry the first price stands.
 	post.runs[110] = &priceRun{start: 552846}
 	if a := adviseItem(it, nil, plan, post, model, 8); a == nil || a.Price != 552846 {
 		t.Errorf("no expiry yet: %+v", a)
+	}
+	// Expired with nothing to price it by: no price.
+	bare := it
+	bare.Market = map[int]MarketRow{110: {Kind: "auction", SalePrices: []int64{5000}}}
+	post.runs[110].fails = 1
+	if a := adviseItem(bare, nil, plan, post, nil, 8); a == nil || a.Price != 0 || !strings.Contains(a.Why, "by hand") {
+		t.Errorf("no expected sale: %+v", a)
+	}
+}
+
+// Phoenix Pants, 2026-12-07: a plan of Dec 6 sold it on 116; it expired
+// there, a move flag sent it to 110, and the user listed it on 110. The
+// plan's 116 no longer holds: the advice keeps it where it was moved.
+func TestAdviseMovedAwayFromPlan(t *testing.T) {
+	it := FlagItem{Key: "4317", ItemID: 4317, Name: "Phoenix Pants", Here: 110, Listed: 1, ListPrice: 5000}
+	plan := &planEntry{plan: "Plan: Dec 6, 11:34", created: 1000, sellHouse: 116, listUnit: 23425}
+	moved := &postInfo{lastHouse: 110, lastPost: map[int]int64{116: 2000, 110: 3000}, runs: map[int]*priceRun{}}
+	if a := adviseItem(it, nil, plan, moved, nil, 8); a == nil || a.House != 110 || a.Price != 5000 || !strings.Contains(a.Why, "moved from") {
+		t.Errorf("moved away: %+v", a)
+	}
+	// Posted to 110 before ever going to the plan's 116: the plan wins.
+	first := &postInfo{lastHouse: 110, lastPost: map[int]int64{110: 3000}, runs: map[int]*priceRun{}}
+	if a := adviseItem(it, nil, plan, first, nil, 8); a == nil || a.House != 116 {
+		t.Errorf("first post on the wrong house: %+v", a)
+	}
+	// A newer plan for 116 after the move: it holds again.
+	newer := *plan
+	newer.created = 4000
+	if a := adviseItem(it, nil, &newer, moved, nil, 8); a == nil || a.House != 116 {
+		t.Errorf("newer plan: %+v", a)
 	}
 }

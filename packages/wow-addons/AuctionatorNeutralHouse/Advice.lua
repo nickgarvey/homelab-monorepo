@@ -311,7 +311,7 @@ local function PostProblems(itemID, unitPrice, duration, house)
     table.insert(problems, name .. ": list it on " .. want.name .. ", not " .. HOUSES[house].name)
   elseif (entry.expiries or 0) > 0 and (entry.price or 0) > 0 and unitPrice
       and unitPrice > entry.price * PRICE_SLACK then
-    table.insert(problems, string.format("%s: expired %d time%s since its first price; relist at ≤ %s, not %s",
+    table.insert(problems, string.format("%s: expired %d time%s in this price run; relist at ≤ %s, not %s",
       name, entry.expiries, entry.expiries == 1 and "" or "s", Money(entry.price), Money(unitPrice)))
   end
   local hours = DURATION_HOURS[duration]

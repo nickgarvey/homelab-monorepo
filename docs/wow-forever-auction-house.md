@@ -508,10 +508,10 @@ These are ceilings more than forecasts: one overlapping week, a strict
 sale is a proxy that can hold cancels, and the replay assumes our copy
 stays the cheapest for the whole 24h.
 
-An unsold gear copy steps its price down after each expiry
-([In-game advice](#in-game-advice)): a first price above the sales is the
-user's call when the asks are high or nothing is listed, but each relist
-after an expiry moves a third of the way toward what sells.
+An unsold gear copy relists after each expiry at a discount off its
+expected sale price ([In-game advice](#in-game-advice)): a first price
+above the sales is the user's call when the asks are high or nothing is
+listed, but the relists don't depend on it.
 
 ### How gear picks are made
 
@@ -1017,7 +1017,13 @@ the game reads it at login or `/reload`.
 - **Action:** stop (a stop flag: vendor, or hold when no merchant buys it), else list on the other
   house (a move flag), else list on the sell house at the list price of the
   newest plan record within 7 days that bought it, else list where it is
-  listed, else (held, never listed) list on the house that expects more
+  listed. A plan's house stops holding once the item, posted there after
+  the plan, is posted to the other house: the user moved it on a move flag,
+  which then goes quiet because the item sits on the better house. On
+  2026-12-07 Phoenix Pants, Scarlet Gauntlets and Feet of the Lynx, moved
+  from 116 to 110 on the flags, were advised back to 116 by their Dec 6
+  plans within the hour. A first post to the other house is taken as a
+  mistake, and the plan's house holds. Else (held, never listed) list on the house that expects more
   over the selling horizon. An item neither house can judge gets no
   advice, and Fug Gur's items none at all. Commodities list at the floor.
   A merchant's price comes from the collector's item records, else from
@@ -1025,24 +1031,29 @@ the game reads it at login or `/reload`.
   has no record of most gear, and with a vendor price of 0 the advice
   never said to vendor Tunnel Pick (49s 63c at a merchant, 49s 50c on
   110) on 2026-12-05.
+- **Expected sale price (auctions):** the median of the key's recent sales
+  at the house (the last 48h, at least the latest 3; the week needs at
+  least 3), at most the gear model's value there (values.csv's list price,
+  what similar gear sells for); the model's value alone when the key has
+  too few sales. The bargain table's list price is the same
+  (`expectedSalePrice`), from the gear model's real sales.
 - **Step-down (auctions):** a price run is an item's posts at one house
   since it last sold there. Its first price is the user's and is never
   judged: a high first try is reasonable when the asks are high or nothing
-  is listed. After each expiry period (failures collected within 30 minutes
-  count once) the price steps along a straight line from that first price
-  to what sells there (the 80th percentile of the key's recent sales: those
-  of the last 48h, at least the latest 3; the week needs at least 3), reaching it after 3 expiries; with no sales to go by, 20% off
-  per expiry. Recipe: Superior Spellblasting Potion, listed on 116 at 8g99s
-  on 2026-12-04 against six sales of 1g44s-4g20s: 7g33s after the first
-  expiry, then 5g66s, then 4g01s.
-  A gear copy whose first price is over 1.25x the gear model's value at the
-  house (values.csv's list price, what similar gear sells for there; the
-  gear screen's peer limit) steps down from 1.25x that value instead. Mighty
-  Armsplints of the Prophet, bought by a plan on 2026-12-06 to list on 110 at
-  55g 28s 46c (set by a batch one seller pulled; [Booty Bay: How sales were
-  counted](#how-sales-were-counted)), would otherwise have stepped to 38g 40s
-  after its first expiry against a model value of 2g 67s; Twilight Cape of
-  the Bandit (first price 80g, model 75s 80c) went from 53g 70s to 94s 75c.
+  is listed. After k expiry periods (failures collected within 30 minutes
+  count once) the price is the expected sale price less 10% per expiry, at
+  most 30% off from the third on (the user's rule, 2026-12-07;
+  `StepDownDiscount`, `StepDownSteps`). Neither the first price nor the
+  last one enters it, so a relist can be above an earlier price as well as
+  below. With no expected sale price the advice gives no price, and the
+  user prices it by hand. The rule before stepped from the first price to
+  the 80th percentile of the sales over 3 expiries and never rose: on
+  2026-12-07 Cabalist Cloak of the Tiger, first listed at a bargain's 2g
+  10s, was held there while its only other copy of the suffix asked 2g
+  93s, and Mighty Armsplints of the Prophet, first listed at 55g 28s 46c
+  (set by a batch one seller pulled; [Booty Bay: How sales were
+  counted](#how-sales-were-counted)), needed a cap at 1.25x the gear
+  model's value to come down.
 - **In game:** a ring around the bag slot (blue: list on Stormwind, orange:
   Booty Bay, red: stop), a tooltip line ("List on", "Relist on ... at ≤",
   "Stop listing"), and a check after each post that warns in red on a
@@ -1142,10 +1153,11 @@ them itself the moment a scan ends.
 - **The bargain table** (`wow-trade values`; `AuctionatorNeutralHouse_Values`):
   for every gear key with enough real sales on 110 (5), at each house it
   may be scanned at, the most worth paying for a copy resold on 110: bought
-  on 110 itself, or at Booty Bay (116→110). Its list price is what similar
-  gear sells for (the gear model's `values.csv`), at most the highest real
-  sale and the median of the real sales of the last 48h (`BargainRecentH`;
-  a key with none is left out). Its cap is at most half of that
+  on 110 itself, or at Booty Bay (116→110). Its list price is the expected
+  sale price the advice relists from ([In-game advice](#in-game-advice)):
+  the median of the real sales of the last 48h (`BargainRecentH`; a key with
+  none is left out), at most what similar gear sells for (the gear model's
+  `values.csv`). Its cap is at most half of that
   (`BargainMaxShare`) and half of the key's 24h median floor at the house
   scanned (`BargainMaxFloorShare`), within the gear rules' own buy limit at
   that list price (35s net, deposits at most half the net over the horizon,

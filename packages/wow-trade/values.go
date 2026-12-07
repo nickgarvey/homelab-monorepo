@@ -170,17 +170,8 @@ func valueLine(v ValueRow, in valueInputs, sales []GearSale) (*ValueLine, string
 	if len(recent) == 0 {
 		return nil, fmt.Sprintf("no real sale in %dh", BargainRecentH)
 	}
-	list := int64(math.Floor(v.List))
-	if !strings.HasPrefix(v.HistSource, "item") {
-		sort.Slice(genuine, func(i, j int) bool { return genuine[i] < genuine[j] })
-		list = min(list, genuine[len(genuine)-1])
-	}
-	sort.Slice(recent, func(i, j int) bool { return recent[i] < recent[j] })
-	med := recent[len(recent)/2]
-	if len(recent)%2 == 0 {
-		med = (recent[len(recent)/2-1] + recent[len(recent)/2]) / 2
-	}
-	list = min(list, med)
+	// The advice's step-down prices from the same expected sale.
+	list := expectedSalePrice(recent, int64(math.Floor(v.List)))
 	ct := cut(sellHouse)
 	listNet := int64(math.Floor(float64(list) * (1 - ct)))
 	vendor := int64(math.Round(v.Deposit / depositRate(sellHouse, 8)))
