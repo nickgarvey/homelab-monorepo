@@ -21,6 +21,14 @@ const (
 	// key's list price (what similar gear sells for), below the gear rules'
 	// own buy limit (the user's rule, 2026-12-06: 50%; doc: "Bargain method").
 	BargainMaxShare = 0.5
+	// BargainMaxFloorShare: ...and at most this share of the key's 24h
+	// median floor at the house scanned, so a copy at the floor of a deep
+	// market is not a bargain (the user's review, 2026-12-06).
+	BargainMaxFloorShare = 0.5
+	// BargainRecentH: the list price is at most the median of the key's real
+	// sales of these last hours, and a key with none is left out: a five-day
+	// price lags a market that fell.
+	BargainRecentH = 48
 )
 
 // Houses.

@@ -10,10 +10,14 @@ import (
 	"time"
 )
 
+// testNow is when the value tests run; gearSalesOf's sales are an hour before.
+var testNow = time.Date(2026, 12, 6, 23, 0, 0, 0, time.UTC)
+
 func gearSalesOf(house, item, bonus int, prices ...int64) []GearSale {
 	var out []GearSale
 	for i, p := range prices {
-		out = append(out, GearSale{House: house, ItemID: item, Bonus: bonus, AuctionID: int64(i + 1), UnitPrice: p})
+		out = append(out, GearSale{House: house, ItemID: item, Bonus: bonus, AuctionID: int64(i + 1), UnitPrice: p,
+			LastSeen: testNow.Add(-time.Hour).Format(time.RFC3339)})
 	}
 	return out
 }
@@ -31,12 +35,13 @@ func TestGearBuyLimitMatchesRules(t *testing.T) {
 	}
 }
 
-func TestValueLineCapIsHalfTheListOrTheRulesLimit(t *testing.T) {
-	in := valueInputs{IntervalH: 8}
+func TestValueLineCap(t *testing.T) {
+	in := valueInputs{IntervalH: 8, Now: testNow, Floor24: map[[3]int]int64{}}
 	// a suffixed item resold on 110 at 3g 34s: half is 1g 67s; the rules allow more
 	v := ValueRow{Route: "116->110", ItemID: 15156, Bonus: 12751, Name: "Nocturnal Cap", Suffix: "of the Bandit",
-		List: 33396, Deposit: 1053, PSell8h: 0.35, StrictSales: 22, HistSource: "variant"}
-	l, why := valueLine(v, in, gearSalesOf(110, 15156, 12751, 30000, 33000, 34000, 36000, 40000))
+		Quality: "UNCOMMON", List: 33396, Deposit: 1053, PSell8h: 0.35, StrictSales: 22, HistSource: "variant"}
+	sales := gearSalesOf(110, 15156, 12751, 30000, 33000, 34000, 36000, 40000)
+	l, why := valueLine(v, in, sales)
 	if l == nil {
 		t.Fatalf("dropped: %s", why)
 	}
@@ -47,10 +52,21 @@ func TestValueLineCapIsHalfTheListOrTheRulesLimit(t *testing.T) {
 		l.Name != "Nocturnal Cap of the Bandit" {
 		t.Errorf("line %+v", l)
 	}
-	// Booty Bay's deposit (the whole vendor price per 8h) holds a 110→116 cap under half
-	v2 := ValueRow{Route: "110->116", ItemID: 1, Name: "Dear Deposit", List: 20000, Deposit: 1500, PSell8h: 0.3,
+	// a low floor where it is scanned holds the cap to half of it
+	in.Floor24[[3]int{116, 15156, 12751}] = 20000
+	if l, _ := valueLine(v, in, sales); l == nil || l.Cap != 10000 || l.Floor24 != 20000 {
+		t.Errorf("cap %+v, want half the 2g floor at 116", l)
+	}
+	// the floor at the sell house is not the scan house's
+	delete(in.Floor24, [3]int{116, 15156, 12751})
+	in.Floor24[[3]int{110, 15156, 12751}] = 20000
+	if l, _ := valueLine(v, in, sales); l == nil || l.Cap != int64(math.Floor(BargainMaxShare*33396)) {
+		t.Errorf("cap %+v: 110's floor must not count for a scan at 116", l)
+	}
+	// a dear deposit: the rules' limit binds under half the list
+	v2 := ValueRow{Route: "116->110", ItemID: 1, Name: "Dear Deposit", List: 20000, Deposit: 2000, PSell8h: 0.3,
 		StrictSales: 5, HistSource: "variant"}
-	l2, why := valueLine(v2, in, gearSalesOf(116, 1, 0, 19000, 20000, 21000))
+	l2, why := valueLine(v2, valueInputs{IntervalH: 8, Now: testNow}, gearSalesOf(110, 1, 0, 19000, 20000, 20000, 21000, 22000))
 	if l2 == nil {
 		t.Fatalf("dropped: %s", why)
 	}
@@ -59,8 +75,34 @@ func TestValueLineCapIsHalfTheListOrTheRulesLimit(t *testing.T) {
 	}
 }
 
+func TestValueLineListFollowsRecentSales(t *testing.T) {
+	in := valueInputs{IntervalH: 8, Now: testNow}
+	v := ValueRow{Route: "110->110", ItemID: 5, Name: "Thing", List: 50000, Deposit: 500, PSell8h: 0.3,
+		StrictSales: 6, HistSource: "variant"}
+	sales := gearSalesOf(110, 5, 0, 48000, 50000, 51000, 52000, 53000)
+	for i := range sales[:3] { // three sold days ago, at the old price
+		sales[i].LastSeen = testNow.Add(-72 * time.Hour).Format(time.RFC3339)
+	}
+	sales[3].UnitPrice, sales[4].UnitPrice = 20000, 24000 // the market fell
+	l, why := valueLine(v, in, sales)
+	if l == nil || l.List != 22000 {
+		t.Fatalf("list %+v (%s), want the 48h median 2g 20s", l, why)
+	}
+	for i := range sales {
+		sales[i].LastSeen = testNow.Add(-72 * time.Hour).Format(time.RFC3339)
+	}
+	if _, why := valueLine(v, in, sales); why != "no real sale in 48h" {
+		t.Errorf("no recent sale: %q", why)
+	}
+	// the list price never goes above the highest real sale
+	l, _ = valueLine(v, in, gearSalesOf(110, 5, 0, 30000, 31000, 40000, 40000, 40000, 34000))
+	if l == nil || l.List != 37000 {
+		t.Errorf("list %+v, want the 48h median 3g 70s", l)
+	}
+}
+
 func TestValueLineDrops(t *testing.T) {
-	in := valueInputs{IntervalH: 8, Held: map[[2]int]int{{7, 110}: 1}}
+	in := valueInputs{IntervalH: 8, Now: testNow, Held: map[[2]int]int{{7, 110}: 1}}
 	base := ValueRow{Route: "110->110", ItemID: 5, Name: "Thing", List: 50000, Deposit: 500, PSell8h: 0.3,
 		StrictSales: 6, HistSource: "variant"}
 	five := gearSalesOf(110, 5, 0, 48000, 50000, 51000, 52000, 53000)
@@ -82,15 +124,20 @@ func TestValueLineDrops(t *testing.T) {
 	if _, why := valueLine(unnamed, in, five); !strings.HasPrefix(why, "suffix without a name") {
 		t.Errorf("unnamed suffix: %q", why)
 	}
+	grey := base
+	grey.Quality = "POOR"
+	if _, why := valueLine(grey, in, five); why != "poor quality" {
+		t.Errorf("grey item: %q", why)
+	}
+	carried := base
+	carried.Route = "110->116"
+	if _, why := valueLine(carried, in, gearSalesOf(116, 5, 0, 48000, 50000, 51000)); !strings.HasPrefix(why, "carried to 116") {
+		t.Errorf("110→116: %q", why)
+	}
 	capped := in
 	capped.ItemCap = func(int) int64 { return 0 }
 	if _, why := valueLine(base, capped, five); why != "no price worth paying" {
 		t.Errorf("item cap reached: %q", why)
-	}
-	// the list price never goes above the highest real sale
-	l, _ := valueLine(base, in, gearSalesOf(110, 5, 0, 30000, 31000, 32000, 33000, 34000))
-	if l == nil || l.List != 34000 {
-		t.Errorf("list %v, want the highest real sale 3g 40s", l)
 	}
 }
 
@@ -103,11 +150,11 @@ func TestValueLinesKeepsTheBestRoutePerScanHouse(t *testing.T) {
 	var ss []GearSale
 	ss = append(ss, gearSalesOf(116, 9, 0, 39000, 40000, 41000)...)
 	ss = append(ss, gearSalesOf(110, 9, 0, 19000, 20000, 20000, 21000, 22000)...)
-	lines, dropped := valueLines(rows, valueInputs{IntervalH: 8, Sales: ss})
-	if len(dropped) != 0 || len(lines) != 2 {
+	lines, dropped := valueLines(rows, valueInputs{IntervalH: 8, Now: testNow, Sales: ss})
+	if dropped["carried to 116 (the plan's gear screen)"] != 1 || len(lines) != 2 {
 		t.Fatalf("lines %+v, dropped %v", lines, dropped)
 	}
-	if lines[0].ScanHouse != 110 || lines[0].Route != "110->116" || lines[1].ScanHouse != 116 {
+	if lines[0].ScanHouse != 110 || lines[0].Route != "110->110" || lines[1].ScanHouse != 116 || lines[1].Route != "116->110" {
 		t.Errorf("lines %+v", lines)
 	}
 	tsv := valuesTSV(lines)

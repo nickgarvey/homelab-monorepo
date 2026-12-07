@@ -1121,15 +1121,26 @@ run about 2 minutes after a scan see too few of them, so the addon looks for
 them itself the moment a scan ends.
 
 - **The bargain table** (`wow-trade values`; `AuctionatorNeutralHouse_Values`):
-  for every gear key with enough real sales on a route's sell house (3 on
-  116, 5 on 110), at each house it may be scanned at, the most worth paying
-  for a copy. Its list price is what similar gear sells for (the gear model's
-  `values.csv`, at most the highest real sale), and its cap is at most half
-  of that (`BargainMaxShare`, the user's rule, 2026-12-06), within the gear
-  rules' own buy limit at that list price (35s net, deposits at most half
-  the net over the horizon, 10% ROI and 10% expected return) and the item
-  cap. Of the routes from a house, the one that expects most at its cap is
-  kept. Keys already held or listed are left out.
+  for every gear key with enough real sales on 110 (5), at each house it
+  may be scanned at, the most worth paying for a copy resold on 110: bought
+  on 110 itself, or at Booty Bay (116→110). Its list price is what similar
+  gear sells for (the gear model's `values.csv`), at most the highest real
+  sale and the median of the real sales of the last 48h (`BargainRecentH`;
+  a key with none is left out). Its cap is at most half of that
+  (`BargainMaxShare`) and half of the key's 24h median floor at the house
+  scanned (`BargainMaxFloorShare`), within the gear rules' own buy limit at
+  that list price (35s net, deposits at most half the net over the horizon,
+  10% ROI and 10% expected return) and the item cap. Grey items and keys
+  already held or listed are left out.
+- **What the first list taught** (2026-12-06, the user's review of the
+  16:00 list, 34 lines at 110): six were 110→116 lines priced at or above
+  110's own floor (Big Bronze Knife at 38s, with 59 of 60 copies on 110
+  near it), cheap only against Booty Bay's thin market (3-6 sales in 48h);
+  four were at 110's floor after it fell (Praetorian Boots: sales at a 4g
+  26s median before, 2g 28s in the last 48h), priced from five days of
+  sales; one was a grey starter item (Apprentice's Pants). The other 23 were
+  at 13-41% of their key's 24h floor on 110. The floor and 48h rules and
+  dropping 110→116 keep 18 of those and none of the 12.
 - **In game:** when an Auctionator scan of the whole house ends (its Scan
   button, or the Homelab tab's full scan), `Bargains.lua` compares every
   scanned key's lowest price with the table and makes the shopping list
@@ -1153,8 +1164,8 @@ them itself the moment a scan ends.
   | 50% | +105g | +27% | +69g | +77g | −39g |
   | 35% | +91g | +68% | +50g | +47g | −6g |
 
-  110→116 pays only at 25% or less (+3g); the gear rules' deposit limit
-  holds its caps there well under half. Ordering a short list by discount
+  110→116 pays only at 25% or less (+3g), so the bargain table leaves it to
+  the plan's gear screen. Ordering a short list by discount
   did not beat ordering by expected profit per gold in the replay (first 5
   lines a round: +11g against +18g), but the replay keeps every copy
   available to the end; the list goes by discount because the cheapest copies
