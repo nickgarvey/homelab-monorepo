@@ -208,6 +208,9 @@ func allocatePlan(stats []*MethodStat, picks map[string][]*Pick, budget int64, i
 			}
 			return st.cands[i].Expected > st.cands[j].Expected
 		})
+		if s.Method == "gear" && MaxGearPicks > 0 && len(st.cands) > MaxGearPicks {
+			st.cands = st.cands[:MaxGearPicks]
+		}
 		switch {
 		case len(picks[s.Method]) == 0:
 			mp.Note = "no picks"

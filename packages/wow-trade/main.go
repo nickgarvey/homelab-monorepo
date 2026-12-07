@@ -286,6 +286,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		tier := fs.String("tier", "", "`conservative|balanced|high`: carry picks only from that carry table (the tier and safer ones); other methods are unaffected")
 		noScan := fs.Bool("no-scan", false, "write the plan without a fresh Auctionator scan of 110, when the user asks to: buy prices from the collector")
 		minNet := fs.Float64("min-net", 0.35, "`GOLD` each line must net if it all sells: per unit for gear and recipes, per stack for carries (the user's click-worth rule); 0 to measure what the rule costs")
+		maxGear := fs.Int("max-gear", 0, "buy at most `N` gear lines, the best by expected profit per gold (0: no cap); for when many gear copies are already listed")
 		horizon := fs.String("horizon", "24h", "carry selling horizon (`HOURS`h, at least the interval): carries are sized to 30% of 116's real buys over it and scored over every listing in it, since unsold units are relisted each interval")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {
@@ -308,6 +309,10 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		}
 		MinNetSale = int64(math.Round(*minNet * 10000))
 		MinLineNet = MinNetSale
+		if *maxGear < 0 {
+			return 2, errors.New("--max-gear must be 0 or more")
+		}
+		MaxGearPicks = *maxGear
 		hz, err := strconv.Atoi(strings.TrimSuffix(*horizon, "h"))
 		if err != nil || hz < h || hz > 7*24 {
 			return 2, fmt.Errorf("--horizon must be hours from the interval (%dh) to 168h, not %q", h, *horizon)

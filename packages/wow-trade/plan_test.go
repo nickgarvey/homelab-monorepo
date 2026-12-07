@@ -232,6 +232,18 @@ func TestAllocatePlanLineMin(t *testing.T) {
 	}
 }
 
+func TestAllocatePlanMaxGear(t *testing.T) {
+	defer func(n int) { MaxGearPicks = n }(MaxGearPicks)
+	MaxGearPicks = 1
+	stats := []*MethodStat{{Method: "gear", Enabled: true, Gap: 1_000_000}}
+	a := pick("gear", 1, 1, 1000, 10000, 1, 1)
+	b := pick("gear", 2, 1, 1000, 20000, 1, 1) // better per gold
+	plans, _ := allocatePlan(stats, map[string][]*Pick{"gear": {a, b}}, 1_000_000, nil)
+	if it := plans[0].Items; len(it) != 1 || it[0].ItemID != 2 {
+		t.Errorf("items: %+v", it)
+	}
+}
+
 func TestAllocatePlanItemCap(t *testing.T) {
 	noLineMin(t)
 	stats := []*MethodStat{{Method: "carry", Enabled: true, Gap: 1_000_000}}

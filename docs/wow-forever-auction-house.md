@@ -850,7 +850,10 @@ to this one.
   (the user's rule). A cut-down line under 35s is skipped. The user keeps it
   while it costs under 30% of the expected return; on 2026-12-04 (an
   Alliance-only plan at 8h) 35s gave up 9.6% of it and 50s 23.5%.
-  `plan --min-net 0` measures it again.
+  `plan --min-net 0` measures it again. When many gear copies are already
+  listed, the user may hold a plan to a few gear lines (`plan --max-gear N`,
+  the best by expected profit per gold); the gold freed goes to the other
+  methods or stays cash.
 - **Epsilon** (the user's rule, 2026-12-06): 4% of carry's plan budget
   (`EpsilonShare`) buys probes, items whose market demand is too thin for
   the rules, to learn their sell-through ([Arbitrage

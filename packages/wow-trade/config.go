@@ -193,3 +193,8 @@ var (
 	MinNetSale int64 = 3500 // per sale of a non-stacking item
 	MinLineNet int64 = 3500 // per line of a stacking item, all units sold
 )
+
+// MaxGearPicks caps how many gear lines a plan buys (`plan --max-gear`; 0:
+// no cap), for a check when the user already has a lot of gear to list:
+// each copy is its own listing. The best by expected profit per gold stay.
+var MaxGearPicks = 0
