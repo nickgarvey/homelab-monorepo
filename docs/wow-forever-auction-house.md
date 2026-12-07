@@ -1035,6 +1035,14 @@ the game reads it at login or `/reload`.
   per expiry. Recipe: Superior Spellblasting Potion, listed on 116 at 8g99s
   on 2026-12-04 against six sales of 1g44s-4g20s: 7g33s after the first
   expiry, then 5g66s, then 4g01s.
+  A gear copy whose first price is over 1.25x the gear model's value at the
+  house (values.csv's list price, what similar gear sells for there; the
+  gear screen's peer limit) steps down from 1.25x that value instead. Mighty
+  Armsplints of the Prophet, bought by a plan on 2026-12-06 to list on 110 at
+  55g 28s 46c (set by a batch one seller pulled; [Booty Bay: How sales were
+  counted](#how-sales-were-counted)), would otherwise have stepped to 38g 40s
+  after its first expiry against a model value of 2g 67s; Twilight Cape of
+  the Bandit (first price 80g, model 75s 80c) went from 53g 70s to 94s 75c.
 - **In game:** a ring around the bag slot (blue: list on Stormwind, orange:
   Booty Bay, red: stop), a tooltip line ("List on", "Relist on ... at ≤",
   "Stop listing"), and a check after each post that warns in red on a

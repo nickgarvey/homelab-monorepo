@@ -237,7 +237,7 @@ func TestFlagUnvendorable(t *testing.T) {
 	if f := flagItem(it, 8); f == nil || !hasName(f.Flags, "stop") || !strings.Contains(f.Action, "hold (merchants won't buy it)") || strings.Contains(f.Action, "vendor for") {
 		t.Errorf("unvendorable stop: %+v", f)
 	}
-	if a := adviseItem(it, flagItem(it, 8), nil, nil, 8); a == nil || a.Vendor != 0 {
+	if a := adviseItem(it, flagItem(it, 8), nil, nil, nil, 8); a == nil || a.Vendor != 0 {
 		t.Errorf("advice vendor price: %+v", a)
 	}
 }

@@ -95,7 +95,7 @@ func TestAdvise(t *testing.T) {
 	posts := map[string]*postInfo{"250980": {runs: map[int]*priceRun{116: {start: 89999, fails: 1}}}}
 	plans := map[string]planEntry{"5750": {plan: "Plan: Dec 4, 1:25pm", sellHouse: 110, listUnit: 6070}}
 	got := map[int]Advice{}
-	for _, a := range advise(items, flags, posts, plans, 8) {
+	for _, a := range advise(items, flags, posts, plans, nil, 8) {
 		got[a.ItemID] = a
 	}
 	check := func(id int, action string, house int, price int64) {
@@ -170,5 +170,40 @@ func TestAdviceTSV(t *testing.T) {
 		"5784\titem 5784\tstop\t0\t0\t0\t0\t0\n"
 	if got != want {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Mighty Armsplints of the Prophet on 110, 2026-12-06: a plan from before the
+// gear peer price listed it at 55g 28s 46c, set by four copies one seller
+// pulled together; it expired once. The gear model values the copy at 2g 67s
+// 34c there, so the step-down starts at 1.25x that, not at 55g.
+func TestAdviseStepDownFromModel(t *testing.T) {
+	m := MarketRow{Kind: "auction", SalePrices: []int64{18699, 18802, 29499, 46435, 69999}}
+	it := FlagItem{Key: "10147:12749", ItemID: 10147, Name: "Mighty Armsplints of the Prophet", Here: 110, ListPrice: 552846,
+		Market: map[int]MarketRow{110: m}}
+	post := &postInfo{runs: map[int]*priceRun{110: {start: 552846, fails: 1}}}
+	plan := &planEntry{plan: "Plan: Dec 6, 11:34", sellHouse: 110, listUnit: 552846}
+	model := modelValuesFrom([]ValueRow{
+		{Route: "110->110", ItemID: 10147, Bonus: 12749, List: 26734},
+		{Route: "110->116", ItemID: 10147, Bonus: 12749, List: 99999},
+	})
+
+	a := adviseItem(it, nil, plan, post, model, 8)
+	if a == nil || a.Price != 33418 || a.Start != 552846 || !strings.Contains(a.Why, "gear model") {
+		t.Errorf("capped step-down: %+v", a)
+	}
+	// Without the model the run steps down from the first price.
+	if a := adviseItem(it, nil, plan, post, nil, 8); a == nil || a.Price != stepDown(552846, saleTarget(m), 1) {
+		t.Errorf("uncapped step-down: %+v", a)
+	}
+	// A first price within 1.25x the model is left alone.
+	post.runs[110].start = 30000
+	if a := adviseItem(it, nil, plan, post, model, 8); a == nil || a.Price != 30000 || strings.Contains(a.Why, "gear model") {
+		t.Errorf("first price near the model: %+v", a)
+	}
+	// Before any expiry the first price stands.
+	post.runs[110] = &priceRun{start: 552846}
+	if a := adviseItem(it, nil, plan, post, model, 8); a == nil || a.Price != 552846 {
+		t.Errorf("no expiry yet: %+v", a)
 	}
 }

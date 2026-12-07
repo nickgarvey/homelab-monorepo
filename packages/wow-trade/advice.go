@@ -8,6 +8,8 @@
 // item is listed on. Auctions then follow the step-down rule: the user's
 // first price at a house may be high, and after each expiry there the price
 // steps down toward what sells, reaching it after StepDownSteps expiries.
+// A gear copy whose first price is over StepDownModelCap times the gear
+// model's value at the house steps down from that cap instead.
 package main
 
 import (
@@ -30,6 +32,10 @@ const (
 	StepDownSteps = 3
 	// StepDownNoTarget is the factor per expiry when nothing says what sells.
 	StepDownNoTarget = 0.8
+	// StepDownModelCap: a gear run's step-down starts at most this times the
+	// gear model's value at the house (the gear screen's peer limit), so a
+	// first price set from bad evidence does not take expiries to unwind.
+	StepDownModelCap = 1.25
 	// TargetQuantile is the share of the key's sales at or below the price
 	// that sells.
 	TargetQuantile = 0.8
@@ -190,6 +196,50 @@ func quantile(prices []int64, q float64) int64 {
 	return ps[int(math.Round(q*float64(len(ps)-1)))]
 }
 
+// modelValues is the gear model's value per key and sell house: values.csv's
+// list price, what similar gear sells for there.
+type modelValues map[string]int64
+
+func modelValueKey(key string, house int) string { return normKey(key) + "@" + strconv.Itoa(house) }
+
+// at is the model's value of key at house; 0 when the model has none.
+func (m modelValues) at(key string, house int) int64 { return m[modelValueKey(key, house)] }
+
+// modelValuesFrom indexes values.csv's rows by key and sell house.
+func modelValuesFrom(rows []ValueRow) modelValues {
+	out := modelValues{}
+	for _, v := range rows {
+		if v.List <= 0 {
+			continue
+		}
+		_, sell := gearRoute(v.Route)
+		key := strconv.Itoa(v.ItemID)
+		if v.Bonus != 0 {
+			key += ":" + strconv.Itoa(v.Bonus)
+		}
+		k := modelValueKey(key, sell)
+		if _, ok := out[k]; !ok {
+			out[k] = int64(math.Round(v.List))
+		}
+	}
+	return out
+}
+
+// readModelValues reads the gear model's latest values.csv (the hourly
+// bargain-table timer keeps it current); nil and a note when there is none.
+func readModelValues() (modelValues, string) {
+	f, err := os.Open(filepath.Join(gearDir(), "out", "values.csv"))
+	if err != nil {
+		return nil, fmt.Sprintf("no gear model values (%v): gear step-downs start at the first price", err)
+	}
+	defer f.Close()
+	rows, err := parseValues(f)
+	if err != nil {
+		return nil, fmt.Sprintf("gear model values unreadable (%v): gear step-downs start at the first price", err)
+	}
+	return modelValuesFrom(rows), ""
+}
+
 // stepDown is the price after n expiries of a run that started at start:
 // a straight line to target over StepDownSteps expiries, never below it;
 // with no target, StepDownNoTarget per expiry; a start at or below the
@@ -221,7 +271,7 @@ func hasFlag(f *Flag, name string) bool {
 // adviseItem is the advice for one item; nil when there is nothing to say
 // (never listed, no plan, and neither house can be judged, or neither
 // expects a gain). Pure, for the tests.
-func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, intervalH int) *Advice {
+func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model modelValues, intervalH int) *Advice {
 	a := &Advice{ItemID: it.ItemID, Key: it.Key, Name: it.Name, Vendor: it.vendorValue(), House: it.Here}
 	switch {
 	case hasFlag(f, "stop"):
@@ -269,7 +319,13 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, intervalH
 				a.Start = r.start
 				if r.fails > 0 {
 					a.Expiries = r.fails
-					a.Price = stepDown(r.start, a.Target, r.fails)
+					start := r.start
+					if v := model.at(it.Key, a.House); v > 0 && float64(start) > StepDownModelCap*float64(v) {
+						start = int64(math.Round(StepDownModelCap * float64(v)))
+						a.Why += fmt.Sprintf("; first price %s is over %.2fx the gear model's %s: stepping down from %s",
+							money(r.start), StepDownModelCap, money(v), money(start))
+					}
+					a.Price = stepDown(start, a.Target, r.fails)
 				}
 			}
 		}
@@ -278,7 +334,7 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, intervalH
 }
 
 // advise builds the advice for every item, one line per item id. Pure.
-func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans map[string]planEntry, intervalH int) []Advice {
+func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans map[string]planEntry, model modelValues, intervalH int) []Advice {
 	byKey := map[string]*Flag{}
 	for i := range flags {
 		byKey[flags[i].Key] = &flags[i]
@@ -291,7 +347,7 @@ func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans ma
 		} else if p, ok := plans[strconv.Itoa(it.ItemID)]; ok {
 			plan = &p
 		}
-		a := adviseItem(it, byKey[it.Key], plan, posts[it.Key], intervalH)
+		a := adviseItem(it, byKey[it.Key], plan, posts[it.Key], model, intervalH)
 		if a == nil || a.ItemID == 0 {
 			continue
 		}
@@ -322,7 +378,11 @@ func runAdvice(now time.Time, intervalH int) (*AdviceReport, error) {
 		return nil, err
 	}
 	r := &AdviceReport{Generated: now.UTC(), IntervalH: intervalH, Notes: fr.Notes}
-	r.Items = advise(items, fr.Flags, posts, planEntries(recs, now), intervalH)
+	model, note := readModelValues()
+	if note != "" {
+		r.Notes = append(r.Notes, note)
+	}
+	r.Items = advise(items, fr.Flags, posts, planEntries(recs, now), model, intervalH)
 	return r, nil
 }
 
