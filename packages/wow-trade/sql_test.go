@@ -56,9 +56,9 @@ func TestCarrySQL(t *testing.T) {
 		snap("116", "20261204T040000Z", "(1::BIGINT, 9061, 14, 2400::BIGINT), (2, 6533, 10, 2000)") +
 		snap("116", "20261204T050000Z", "(1::BIGINT, 9061, 10, 2400::BIGINT), (2, 6533, 10, 2000)") +
 		snap("110", "20261204T050000Z", "(10::BIGINT, 9061, 5, 1300::BIGINT), (11, 9061, 50, 1400), (12, 6533, 9, 500)") +
-		"COPY (SELECT * FROM (VALUES (9061, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Goblin Rocket Fuel', 0::BIGINT, 'Trade Goods', 'Explosives')," +
-		" (6533, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Aquadynamic Fish Attractor', 0::BIGINT, 'Consumable', 'Other'))" +
-		" t(item_id, fetched_at, last_modified, name, sell_price, item_class, item_subclass)) TO '" + filepath.Join(ah, "items", "date="+day, "a.parquet") + "' (FORMAT parquet);" +
+		"COPY (SELECT * FROM (VALUES (9061, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Goblin Rocket Fuel', 0::BIGINT, 'Trade Goods', 'Explosives', 'COMMON')," +
+		" (6533, TIMESTAMPTZ '2026-12-01 00:00:00+00', TIMESTAMPTZ '2026-12-01 00:00:00+00', 'Aquadynamic Fish Attractor', 0::BIGINT, 'Consumable', 'Other', 'COMMON'))" +
+		" t(item_id, fetched_at, last_modified, name, sell_price, item_class, item_subclass, quality)) TO '" + filepath.Join(ah, "items", "date="+day, "a.parquet") + "' (FORMAT parquet);" +
 		"COPY (SELECT 2626 AS npc_id, 'Old Man Heming' AS name, 'Fisherman' AS subname) TO '" + filepath.Join(gd, "tables", "npc", v, "data.parquet") + "' (FORMAT parquet);" +
 		"COPY (SELECT 'c' AS kind, 2626 AS id, 1434 AS map, 274.0 AS x, 772.0 AS y) TO '" + filepath.Join(gd, "tables", "spz", v, "data.parquet") + "' (FORMAT parquet);" +
 		// Who uses them: 6533 is an objective of an Alliance quest (giver 500,

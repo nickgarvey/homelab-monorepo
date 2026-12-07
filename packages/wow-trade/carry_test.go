@@ -141,8 +141,15 @@ func TestEvalCarryTonight(t *testing.T) {
 		t.Errorf("listed units not taken off the cap: %+v", d)
 	}
 
+	// The same item graded grey is dropped whatever its margin.
+	r := row(9061, "Goblin Rocket Fuel", 2399, 1400, 0)
+	r.Quality = "POOR"
+	if p, d := evalCarry(r, params, nil, 0); p != nil || d == nil || d.Reason != "poor quality" {
+		t.Errorf("grey item: %+v %+v", p, d)
+	}
+
 	// Aquadynamic Fish Attractor: Old Man Heming sells it in Booty Bay.
-	r := row(6533, "Aquadynamic Fish Attractor", 2000, 500, 0)
+	r = row(6533, "Aquadynamic Fish Attractor", 2000, 500, 0)
 	r.Vendors = []Vendor{{NPC: "Old Man Heming", Subname: "Fisherman", Spawns: []Spawn{{1434, 274, 772}}}}
 	if _, d := evalCarry(r, params, nil, 0); d == nil || !strings.Contains(d.Reason, "Booty Bay") {
 		t.Errorf("vendor rule: %+v", d)

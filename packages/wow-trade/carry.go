@@ -49,6 +49,7 @@ type CarryRow struct {
 	VendorSell   int64      `json:"vendor_sell"`
 	ItemClass    string     `json:"item_class"`
 	ItemSubclass string     `json:"item_subclass"`
+	Quality      string     `json:"quality"` // POOR … EPIC; "" unknown
 	SettledMin   int64      `json:"settled_min"`
 	SettledMax   int64      `json:"settled_max"`
 	NowFloor     int64      `json:"now_floor"`
@@ -387,6 +388,11 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	c := cut(p.Dst)
 	flags := []string{}
 
+	if r.Quality == "POOR" {
+		// Grey items are vendor junk (the user's rule): their few sales are
+		// one-offs, not demand.
+		return drop("poor quality")
+	}
 	if why, _ := vendorVerdict(r.Vendors, p.Dst); why != "" {
 		return drop(why)
 	}

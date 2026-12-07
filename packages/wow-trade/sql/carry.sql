@@ -77,7 +77,7 @@ CREATE TEMP TABLE ladders AS
 
 -- Item details: name and vendor sell price (what deposits are a share of).
 CREATE TEMP TABLE it AS
-  SELECT item_id, name, sell_price, item_class, item_subclass
+  SELECT item_id, name, sell_price, item_class, item_subclass, quality
   FROM read_parquet(getvariable('wowah_root') || '/items/*/*.parquet', hive_partitioning = true)
   WHERE item_id IN (SELECT item_id FROM cand)
   QUALIFY row_number() OVER (PARTITION BY item_id ORDER BY last_modified DESC, fetched_at DESC) = 1;
@@ -159,6 +159,7 @@ CREATE TEMP TABLE demand AS
 
 SELECT x.item_id, coalesce(i.name, '') AS name, coalesce(i.sell_price, 0) AS vendor_sell,
        coalesce(i.item_class, '') AS item_class, coalesce(i.item_subclass, '') AS item_subclass,
+       coalesce(i.quality, '') AS quality,
        x.settled_min, x.settled_max, x.now_floor, x.settled_hours,
        coalesce(b.buys, 0) AS buys, coalesce(b.fills, 0) AS fills, coalesce(b.fill_hours, 0) AS fill_hours,
        coalesce(b.window_buys, 0) AS window_buys, coalesce(b.window_fills, 0) AS window_fills,
