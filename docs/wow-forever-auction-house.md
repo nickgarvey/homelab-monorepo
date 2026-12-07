@@ -1058,7 +1058,7 @@ thresholds are in [Allocation](#allocation) and `config.go`. What the screen
 checks, and why:
 
 - **No grey items** (the user's rule, 2026-12-06), as for gear. Poor-quality
-  commodities are vendor junk; the 21:51 plan that day picked Rough Vulture
+  commodities are vendor junk; the 19:51 plan that day picked Rough Vulture
   Feathers and An Exotic Cookbook to carry to 116.
 - **Sale price: the destination's lowest hourly floor over the last 24h,
   not the current ask.** A floor more than 35% above the item's earlier
