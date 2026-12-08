@@ -204,12 +204,11 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 	// in an hour after a week at 17-20s, and the flags said to move it there
 	// from 116 at 65s 66c.
 	// A commodity with nothing listed on the house is sold out there, the
-	// best case for a seller, not an unknown: priced at its earlier daily
-	// floor. On 2026-12-07 116 had no Lesser Arcane Elixir, and the flags
+	// best case for a seller, not an unknown: priced at soldOutPrice. On 2026-12-07 116 had no Lesser Arcane Elixir, and the flags
 	// said to move the 10 just bought for 116 to 110 at a third less.
 	if ok && m.Kind == "commodity" && !listedHere && price <= 0 && m.PriorDays > 0 && m.PriorFloor > 0 {
-		o.Note = fmt.Sprintf("none listed on %d: priced at its earlier daily floor %s", house, money(m.PriorFloor))
-		price = m.PriorFloor
+		price = soldOutPrice(m)
+		o.Note = fmt.Sprintf("none listed on %d: priced at %s, %.0f%% over its earlier daily floor %s", house, money(price), 100*(SoldOutMarkup-1), money(m.PriorFloor))
 	} else if ok && m.Kind == "commodity" && !listedHere && m.PriorDays > 0 && m.PriorFloor > 0 &&
 		float64(price) > JumpRatio*float64(m.PriorFloor) {
 		o.Note = fmt.Sprintf("floor %s on %d is over %.2fx its earlier daily floor: priced at %s", money(price), house, JumpRatio, money(m.PriorFloor))
@@ -366,6 +365,15 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 	}
 	f.Action = strings.Join(actions, "; ")
 	return f
+}
+
+// soldOutPrice is the list price of a commodity with nothing listed on its
+// house: the earlier daily floor times SoldOutMarkup; 0 without one.
+func soldOutPrice(m MarketRow) int64 {
+	if m.PriorDays <= 0 || m.PriorFloor <= 0 {
+		return 0
+	}
+	return int64(math.Round(float64(m.PriorFloor) * SoldOutMarkup))
 }
 
 // stopAlt is what to do with a stopped item instead of listing it.

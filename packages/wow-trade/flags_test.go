@@ -427,8 +427,8 @@ func TestFlagLowPostValue(t *testing.T) {
 	}
 }
 
-// A commodity sold out on its house is priced at the earlier daily floor
-// there, not left unknown: Lesser Arcane Elixir bought for 116 on
+// A commodity sold out on its house is priced 30% over its earlier daily
+// floor there, not left unknown: Lesser Arcane Elixir bought for 116 on
 // 2026-12-07 was told to move to 110 while 116 had none listed.
 func TestFlagSoldOutHouse(t *testing.T) {
 	oneListing(t)
@@ -443,8 +443,11 @@ func TestFlagSoldOutHouse(t *testing.T) {
 		t.Fatalf("sold out on 116 read as a move to 110: %+v", f)
 	}
 	o := outlook(it, 116, 8)
-	if !o.Known || o.Price != 2999 || !strings.Contains(o.Note, "none listed on 116") {
-		t.Errorf("116 outlook %+v: want priced at the earlier 29s 99c", o)
+	if !o.Known || o.Price != 3899 || !strings.Contains(o.Note, "none listed on 116") {
+		t.Errorf("116 outlook %+v: want 30%% over the earlier 29s 99c, 38s 99c", o)
+	}
+	if a := adviseItem(it, f, nil, nil, nil, 8); a == nil || a.House != 116 || a.Price != 3899 {
+		t.Errorf("advice %+v: want list on 116 at 38s 99c", a)
 	}
 	// With no earlier floor either, it stays unknown.
 	m := it.Market[116]

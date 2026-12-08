@@ -83,19 +83,24 @@ const (
 	Lookback       = 7 * 24 * time.Hour // demand, daily floors, own history
 	MaxFloorSpread = 1.35               // settled max floor ÷ min floor
 	JumpRatio      = 1.35               // settled floor ÷ earlier daily floors that counts as a jump
-	NearJump       = 0.10               // within this share under JumpRatio, the margin must hold at the earlier floor
-	MinNetUnit     = 150                // net per unit after the cut, copper
-	MinROI         = 0.10               // total net ÷ cost: below this the gold is better left free
-	MaxBreakEven   = 0.35               // deposit ÷ (deposit + net)
-	DemandShare    = 0.30               // buy at most this share of real buys over the selling horizon (HorizonH)
-	MinFills       = 3                  // partial fills on the destination over the lookback
-	MinFillHours   = 4                  // ...in at least this many hours
-	OwnMinListings = 2                  // own listings of an item at a house before own sell-through counts...
-	OwnMinResolved = 3                  // ...and units sold, expired or cancelled there
-	OwnMinUnits    = 10                 // ...and resolved units before a poor one drops a carry
-	OwnPoor        = 0.35               // own sell-through below this drops the item
-	MaxPSell       = 0.95               // market-estimated chance a unit sells in the interval
-	PostMaxAge     = 24 * time.Hour     // a post older than this has ended
+	// SoldOutMarkup: a commodity with nothing listed on a house lists at its
+	// earlier daily floor times this (the user's rule, 2026-12-07): a
+	// sold-out house is the time to ask more, and under JumpRatio the reset
+	// guard leaves the price alone.
+	SoldOutMarkup  = 1.30
+	NearJump       = 0.10           // within this share under JumpRatio, the margin must hold at the earlier floor
+	MinNetUnit     = 150            // net per unit after the cut, copper
+	MinROI         = 0.10           // total net ÷ cost: below this the gold is better left free
+	MaxBreakEven   = 0.35           // deposit ÷ (deposit + net)
+	DemandShare    = 0.30           // buy at most this share of real buys over the selling horizon (HorizonH)
+	MinFills       = 3              // partial fills on the destination over the lookback
+	MinFillHours   = 4              // ...in at least this many hours
+	OwnMinListings = 2              // own listings of an item at a house before own sell-through counts...
+	OwnMinResolved = 3              // ...and units sold, expired or cancelled there
+	OwnMinUnits    = 10             // ...and resolved units before a poor one drops a carry
+	OwnPoor        = 0.35           // own sell-through below this drops the item
+	MaxPSell       = 0.95           // market-estimated chance a unit sells in the interval
+	PostMaxAge     = 24 * time.Hour // a post older than this has ended
 )
 
 // The epsilon (the user's rule, 2026-12-06): a share of carry's plan budget

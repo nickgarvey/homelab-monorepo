@@ -338,6 +338,8 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model mod
 	case "commodity":
 		if m.Floor > 0 {
 			a.Price = m.Floor
+		} else if p := soldOutPrice(m); p > 0 {
+			a.Price = p
 		}
 	case "auction":
 		a.Target = expectedSale(m, model.at(it.Key, a.House))
