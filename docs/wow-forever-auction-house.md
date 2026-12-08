@@ -863,8 +863,10 @@ to this one.
   (Smoked Sagefish 21 expiries and Bat Hachee 17, neither sold). Two rules
   follow. A post must be worth listing: one that sells at least half the
   time (`SurePostP`) must expect a profit, and one that sells less often
-  must expect at least 50s (`MinLowPPostValue`; the user's rule, so items
-  that rarely sell aren't relisted check after check for little). A post
+  must expect at least 50s over a day of relisting it every interval
+  (`MinLowPPostValue`, `PostRuleH`; the user's rule, so items that rarely
+  sell aren't relisted check after check for little; Viridian Band of the
+  Monkey at p 0.14 and 2g on 2026-12-07: 23s a listing, 60s a day). A post
   of a commodity stack sells when any unit of it does: 1 − (1 − p)^units,
   so a stack bigger than one interval's demand still counts as selling
   (17 Crocolisk Steak at p 0.06 a unit on 2026-12-07: 0.64). A post's

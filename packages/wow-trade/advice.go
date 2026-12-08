@@ -361,22 +361,25 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model mod
 	}
 	held := it.Units - it.Listed
 	a.Posts = postsFor(m.Kind, held)
-	valued, p := false, 0.0
-	if o := outlook(it, a.House, intervalH); o.Known && o.House != 0 {
-		a.PostValue, valued, p = postValue(o, m.Kind, held), true, o.PSell
+	valued := false
+	o := outlook(it, a.House, intervalH)
+	if o.Known && o.House != 0 {
+		a.PostValue, valued = postValue(o, m.Kind, held), true
 	} else if a.Price > 0 && held > 0 {
 		// Unjudged (too few sales of the key): ranked at UnknownPostP.
 		net := int64(float64(a.Price)*(1-cut(a.House))) - it.vendorValue()
-		o := HouseOutlook{House: a.House, PSell: UnknownPostP, NetUnit: net, DepositUnit: depositFor(it.VendorSell, a.House, intervalH)}
-		a.PostValue, valued, p = postValue(o, m.Kind, held), true, UnknownPostP
+		o = HouseOutlook{House: a.House, PSell: UnknownPostP, NetUnit: net, DepositUnit: depositFor(it.VendorSell, a.House, intervalH)}
+		a.PostValue, valued = postValue(o, m.Kind, held), true
 	}
-	p = postChance(p, postUnits(m.Kind, held))
-	if short := postShortfall(p, a.PostValue); valued && a.Posts > 0 && short != "" {
+	units := postUnits(m.Kind, held)
+	p := postChance(o.PSell, units)
+	day := dayValue(o.PSell, units, o.NetUnit, o.DepositUnit, intervalH)
+	if short := postShortfall(p, day); valued && a.Posts > 0 && short != "" {
 		// The flags stop such an item on the house they judge; this catches
 		// the advice's own house (a plan's) and an item they can't judge.
 		a.Action, a.rank = "stop", 0
-		a.Why = fmt.Sprintf("stop listing: a post on %d at %s expects %s (sells with p %.2f), %s; %s (was: %s)",
-			a.House, money(a.Price), money(a.PostValue), p, short, stopAlt(it), a.Why)
+		a.Why = fmt.Sprintf("stop listing: a post on %d at %s relisted for %dh expects %s (sells with p %.2f), %s; %s (was: %s)",
+			a.House, money(a.Price), PostRuleH, money(day), p, short, stopAlt(it), a.Why)
 	}
 	return a
 }

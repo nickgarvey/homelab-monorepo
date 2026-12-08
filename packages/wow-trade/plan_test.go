@@ -391,7 +391,7 @@ func TestTrimToPosts(t *testing.T) {
 		// One copy, 0.3 × (47500 − 20000) − 0.7 × 500 = 79s 50c.
 		{Name: "Belt", Method: "gear", Qty: 1, ListUnit: 50000, Cost: 20000, Deposits: 500, PSell: 0.3, SellHouse: 110},
 	}}
-	dropped := trimToPosts([]*MethodPlan{carry, gear}, 3)
+	dropped := trimToPosts([]*MethodPlan{carry, gear}, 3, 8)
 	names := func(mp *MethodPlan) string {
 		var s []string
 		for _, it := range mp.Items {
@@ -402,7 +402,7 @@ func TestTrimToPosts(t *testing.T) {
 	if names(carry) != "Stack" || names(gear) != "Boots" {
 		t.Errorf("kept carry %q gear %q, want Stack and Boots", names(carry), names(gear))
 	}
-	if len(dropped) != 2 || !strings.Contains(strings.Join(dropped, "; "), "Cheap (carry): a post expects") ||
+	if len(dropped) != 2 || !strings.Contains(strings.Join(dropped, "; "), "Cheap (carry): a post relisted for 24h expects") ||
 		!strings.Contains(strings.Join(dropped, "; "), "Belt (gear): over the post budget") {
 		t.Errorf("dropped %q", dropped)
 	}
@@ -440,7 +440,7 @@ func TestBagSlots(t *testing.T) {
 		{ItemID: 2, Name: "Small", Method: "carry", Qty: 20, ListUnit: 10000, Cost: 40000, Deposits: 200, PSell: 0.9, SellHouse: 116},
 	}}
 	stacks := map[int]int{1: 20, 2: 20}
-	dropped := trimToRoom([]*MethodPlan{carry}, 5, func(it PlanItem) int { return it.slots(stacks) }, "bag room")
+	dropped := trimToRoom([]*MethodPlan{carry}, 5, 8, func(it PlanItem) int { return it.slots(stacks) }, "bag room")
 	if len(carry.Items) != 1 || carry.Items[0].Name != "Big" || len(dropped) != 1 || !strings.Contains(dropped[0], "Small (carry): over the bag room (takes 1") {
 		t.Errorf("kept %+v dropped %q", carry.Items, dropped)
 	}

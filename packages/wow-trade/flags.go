@@ -335,12 +335,14 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 		if hasName(f.Flags, "move") {
 			to = other
 		}
-		if v, ok := postValueAt(it, to, held); ok {
-			pp := postChance(to.PSell, postUnits(it.Market[to.House].Kind, held))
-			if short := postShortfall(pp, v); short != "" {
+		if _, ok := postValueAt(it, to, held); ok {
+			units := postUnits(it.Market[to.House].Kind, held)
+			pp := postChance(to.PSell, units)
+			day := dayValue(to.PSell, units, to.NetUnit, to.DepositUnit, intervalH)
+			if short := postShortfall(pp, day); short != "" {
 				f.Flags, f.GainIfMoved = []string{"stop"}, 0
-				actions = []string{fmt.Sprintf("stop listing: a post on %d expects %s (sells with p %.2f; net %s, deposit %s a unit), %s; %s",
-					to.House, money(v), pp, money(to.NetUnit), money(to.DepositUnit), short, stopAlt(it))}
+				actions = []string{fmt.Sprintf("stop listing: a post on %d relisted for %dh expects %s (sells with p %.2f; net %s, deposit %s a unit), %s; %s",
+					to.House, PostRuleH, money(day), pp, money(to.NetUnit), money(to.DepositUnit), short, stopAlt(it))}
 			}
 		}
 	}
@@ -428,20 +430,27 @@ func postUnits(kind string, held int64) int64 {
 	return min(held, 1)
 }
 
-// postShortfall is why a post with chance p of selling (postChance)
-// expecting v isn't worth listing (SurePostP, MinLowPPostValue), or "" when
-// it is.
-func postShortfall(p float64, v int64) string {
+// dayValue is what a post of units expects when relisted every intervalH
+// over PostRuleH hours, each unit selling with p a listing: units ×
+// expectedUnit over the listings.
+func dayValue(p float64, units, net, deposit int64, intervalH int) int64 {
+	return int64(math.Round(float64(units) * expectedUnit(p, listingsIn(PostRuleH, intervalH), net, deposit)))
+}
+
+// postShortfall is why a post with chance p of selling (postChance), whose
+// relisting over PostRuleH hours expects day (dayValue), isn't worth
+// listing (SurePostP, MinLowPPostValue), or "" when it is.
+func postShortfall(p float64, day int64) string {
 	if p >= SurePostP {
-		if v > 0 {
+		if day > 0 {
 			return ""
 		}
 		return "no profit"
 	}
-	if v >= MinLowPPostValue {
+	if day >= MinLowPPostValue {
 		return ""
 	}
-	return fmt.Sprintf("under the %s a post selling less than half the time must", money(MinLowPPostValue))
+	return fmt.Sprintf("under the %s over %dh a post selling less than half the time must", money(MinLowPPostValue), PostRuleH)
 }
 
 // postValueAt is postValue for the item on o's house; false when the

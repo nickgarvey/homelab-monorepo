@@ -164,6 +164,21 @@ func (it PlanItem) postValue() int64 {
 	return int64(math.Round(float64(units) * expectedUnit(it.PSell, 1, net, it.Deposits/q)))
 }
 
+// postRule is the line's post chance (postChance) and what relisting a post
+// every intervalH for PostRuleH hours expects (dayValue), for postShortfall.
+func (it PlanItem) postRule(intervalH int) (float64, int64) {
+	if it.Qty <= 0 {
+		return 0, 0
+	}
+	q := int64(it.Qty)
+	net := int64(float64(it.ListUnit)*(1-cut(it.SellHouse))) - it.Cost/q
+	units := int64(1)
+	if it.Method == "carry" {
+		units = q
+	}
+	return postChance(it.PSell, units), dayValue(it.PSell, units, net, it.Deposits/q, intervalH)
+}
+
 // PlanPosts is the check's work and room: the relists the advice lists, the
 // plan's buys in posts and in bag slots, and the cap they were held to (Cap
 // "bag slots": the bags less BagBuffer less what stays in them; "posts":
@@ -180,8 +195,8 @@ type PlanPosts struct {
 }
 
 // trimToPosts is trimToRoom counting posts. Pure.
-func trimToPosts(mps []*MethodPlan, room int) []string {
-	return trimToRoom(mps, room, func(it PlanItem) int { return it.posts() }, "post budget")
+func trimToPosts(mps []*MethodPlan, room, intervalH int) []string {
+	return trimToRoom(mps, room, intervalH, func(it PlanItem) int { return it.posts() }, "post budget")
 }
 
 // allocatePlan spends budget (−1: no limit) on the picks, spreading it over
@@ -585,7 +600,7 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 		r.Posts.Cap, r.Posts.Bags = "bag slots", bags.Slots
 		r.Posts.Staying = stayingSlots(hs, listed, stacks)
 		r.Posts.Room = max(0, bags.Slots-BagBuffer-r.Posts.Staying)
-		dropped = trimToRoom(r.Methods, r.Posts.Room, func(it PlanItem) int { return it.slots(stacks) }, "bag room")
+		dropped = trimToRoom(r.Methods, r.Posts.Room, intervalH, func(it PlanItem) int { return it.slots(stacks) }, "bag room")
 	default:
 		budget := PostBudget
 		if budget <= 0 {
@@ -593,7 +608,7 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 			r.Notes = append(r.Notes, fmt.Sprintf("bag slots unknown (the holdings predate the addon recording them: /reload in game): held to %d posts instead", budget))
 		}
 		r.Posts.Cap, r.Posts.Budget = "posts", budget
-		dropped = trimToPosts(r.Methods, max(0, budget-r.Posts.Relists))
+		dropped = trimToPosts(r.Methods, max(0, budget-r.Posts.Relists), intervalH)
 	}
 	if len(dropped) > 0 {
 		r.Notes = append(r.Notes, fmt.Sprintf("%d lines dropped (post not worth it, or no room), their gold left as cash: %s", len(dropped), strings.Join(dropped, "; ")))

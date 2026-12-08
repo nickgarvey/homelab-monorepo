@@ -211,15 +211,17 @@ var MaxGearPicks = 0
 // about 1%.
 //
 // A post is worth listing when it sells at least half the time
-// (SurePostP) and expects a profit, or, selling less often, when it expects
-// at least MinLowPPostValue: the user's rule (2026-12-07), so items that
-// rarely sell aren't relisted check after check for little. A post's value
-// is p × net − (1 − p) × deposit per unit, for every unit it lists (a
+// (SurePostP, postChance) and expects a profit, or, selling less often, when
+// relisting it every interval for PostRuleH hours expects at least
+// MinLowPPostValue: the user's rule (2026-12-07), so items that rarely sell
+// aren't relisted check after check for little. A post's value is p × net −
+// (1 − p) × deposit per unit for one listing, for every unit it lists (a
 // commodity's whole stack, one copy of an auction), with p the chance of a
 // sale within one listing. A held item failing it on the house it would go
 // to is flagged stop; a plan line failing it isn't bought.
 const SurePostP = 0.5
 const MinLowPPostValue int64 = 5000
+const PostRuleH = 24
 
 // PostBudget, when over 0, caps a check at that many posts (about 17s each):
 // the advice lists the held items with the best value per post up to it and

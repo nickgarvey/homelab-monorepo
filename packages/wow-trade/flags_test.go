@@ -426,7 +426,7 @@ func TestFlagLowPostValue(t *testing.T) {
 	}
 	// 3 units at p 0.13 a unit: a post sells some with 0.35.
 	f := flagItem(mk(3, 0, 6), 8)
-	if f == nil || strings.Join(f.Flags, ",") != "stop" || !strings.Contains(f.Action, "under the 50s a post selling less than half the time must") || !strings.Contains(f.Action, "vendor for") {
+	if f == nil || strings.Join(f.Flags, ",") != "stop" || !strings.Contains(f.Action, "under the 50s over 24h a post selling less than half the time must") || !strings.Contains(f.Action, "vendor for") {
 		t.Fatalf("3 held, low p: %+v", f)
 	}
 	if f := flagItem(mk(3, 3, 6), 8); f != nil && hasName(f.Flags, "stop") {
@@ -462,5 +462,20 @@ func TestFlagSoldOutHouse(t *testing.T) {
 	it.Market[116] = m
 	if o := outlook(it, 116, 8); o.Known {
 		t.Errorf("no floor at all: want unknown, got %+v", o)
+	}
+}
+
+// The low-chance bar is over a day of relisting, not one listing: Viridian
+// Band of the Monkey on 2026-12-07, one copy at 2g on 110 (p 0.14, net
+// 1g 79s 38c, deposit 2s 12c), expects 23s a listing but about 60s over
+// three 8h listings, so it is listed; at 24h listings it gets one try.
+func TestPostRuleOverADay(t *testing.T) {
+	day := dayValue(0.14, 1, 17938, 212, 8)
+	if day < MinLowPPostValue || postShortfall(postChance(0.14, 1), day) != "" {
+		t.Errorf("8h listings: a day expects %s, want listed", money(day))
+	}
+	day = dayValue(0.14, 1, 17938, 212, 24)
+	if postShortfall(0.14, day) == "" {
+		t.Errorf("one 24h listing: expects %s, want a stop", money(day))
 	}
 }

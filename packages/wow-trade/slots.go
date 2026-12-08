@@ -124,10 +124,10 @@ func (it PlanItem) slots(stacks map[int]int) int {
 }
 
 // trimToRoom drops the plan lines whose post isn't worth listing
-// (postShortfall), then keeps the best by value per post while cost fits
-// room (unit names what room counts in the reasons); what it drops stays
+// (postShortfall, relisted every intervalH), then keeps the best by value
+// per post while cost fits room (unit names what room counts in the reasons); what it drops stays
 // cash. It returns why each dropped line went. Pure.
-func trimToRoom(mps []*MethodPlan, room int, cost func(PlanItem) int, unit string) []string {
+func trimToRoom(mps []*MethodPlan, room, intervalH int, cost func(PlanItem) int, unit string) []string {
 	type ref struct {
 		mp *MethodPlan
 		it PlanItem
@@ -144,15 +144,11 @@ func trimToRoom(mps []*MethodPlan, room int, cost func(PlanItem) int, unit strin
 	used := 0
 	for _, r := range all {
 		v := r.it.postValue()
-		units := int64(1)
-		if r.it.Method == "carry" {
-			units = int64(r.it.Qty)
-		}
-		pp := postChance(r.it.PSell, units)
-		short := postShortfall(pp, v)
+		pp, day := r.it.postRule(intervalH)
+		short := postShortfall(pp, day)
 		switch {
 		case short != "":
-			dropped = append(dropped, fmt.Sprintf("%s (%s): a post expects %s (sells with p %.2f), %s", r.it.Name, r.mp.Method, money(v), pp, short))
+			dropped = append(dropped, fmt.Sprintf("%s (%s): a post relisted for %dh expects %s (sells with p %.2f), %s", r.it.Name, r.mp.Method, PostRuleH, money(day), pp, short))
 			continue
 		case used+cost(r.it) > room:
 			dropped = append(dropped, fmt.Sprintf("%s (%s): over the %s (takes %d; a post expects %s)", r.it.Name, r.mp.Method, unit, cost(r.it), money(v)))

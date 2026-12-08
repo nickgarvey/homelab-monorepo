@@ -301,7 +301,7 @@ func TestAdviseUnjudgedPostValue(t *testing.T) {
 			Market: map[int]MarketRow{116: {Kind: "auction", Sales: 1, SalePrices: []int64{676}}}}
 	}
 	a := adviseItem(mk(473), nil, nil, nil, nil, 8)
-	if a == nil || a.Action != "stop" || a.Posts != 1 || !strings.Contains(a.Why, "under the 50s a post selling less than half the time must") {
+	if a == nil || a.Action != "stop" || a.Posts != 1 || !strings.Contains(a.Why, "under the 50s over 24h a post selling less than half the time must") {
 		t.Errorf("4s 73c: %+v", a)
 	}
 	if a := adviseItem(mk(50000), nil, nil, nil, nil, 8); a == nil || a.Action != "list" || a.PostValue < MinLowPPostValue {

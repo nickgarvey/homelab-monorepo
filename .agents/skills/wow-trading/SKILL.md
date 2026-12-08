@@ -90,9 +90,9 @@ interval without asking.
 8. **Listing rules** to remind them of: post only the ringed items (the plan's buys
    fit their bags less 4 slots, read every run; with `--posts N` grey items
    wait for a later check,
-   and a post is a stop when it sells under half the time and expects under
-   50s; doc: "Allocation", Posting time; `--posts N` for a check with
-   little time); match the floor on commodities,
+   and a post is a stop when it sells under half the time and a day of
+   relisting it expects under 50s; doc: "Allocation", Posting time;
+   `--posts N` for a check with little time); match the floor on commodities,
    undercut slightly on auctions, list for the agreed interval, and never
    relist more often than it. A high first price on an auction is their
    call when asks are high or none are listed; after each expiry it relists
