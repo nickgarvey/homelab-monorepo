@@ -8,7 +8,7 @@ let
   # launches the VM. The Incus agent serves it on /dev/incus/sock.
   tunnel = pkgs.writeShellApplication {
     name = "session-tunnel";
-    runtimeInputs = with pkgs; [ curl coreutils wireguard-tools ];
+    runtimeInputs = with pkgs; [ curl coreutils wireguard-tools nftables ];
     text = ''
       for _ in $(seq 120); do
         [ -S /dev/incus/sock ] && break
@@ -49,6 +49,10 @@ in
       ExecStart = lib.getExe tunnel;
     };
   };
+
+  # browser-sessions checks a new session is ready by fetching its IP
+  # address with curl through the tunnel; wg is for looking by hand.
+  environment.systemPackages = [ pkgs.curl pkgs.wireguard-tools ];
 
   system.stateVersion = "26.11";
 }

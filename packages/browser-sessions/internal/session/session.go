@@ -1,0 +1,618 @@
+// Package session runs browser sessions. Each is two disposable machines
+// that live and die together: a Linode exit, created from the linode-exit
+// image in the region asked for, and an ephemeral Incus VM on lydia whose
+// only way out is a WireGuard tunnel to that exit. Both are named bs-<id>.
+//
+// Nothing is stored: on start and every minute, Reconcile rebuilds the
+// session list from the Linodes and the VMs, deletes either half when the
+// other is missing, and ends sessions idle for longer than the idle timeout.
+package session
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/netip"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"homelab/browser-sessions/internal/incusvm"
+	"homelab/browser-sessions/internal/linode"
+	"homelab/browser-sessions/internal/wg"
+)
+
+// Linode is the part of the Linode API sessions use (linode.Client).
+type Linode interface {
+	Regions(ctx context.Context) ([]linode.Region, error)
+	PrivateImages(ctx context.Context) ([]linode.Image, error)
+	Instances(ctx context.Context, tag string) ([]linode.Instance, error)
+	Create(ctx context.Context, o linode.CreateOpts) (linode.Instance, error)
+	Boot(ctx context.Context, id int, kernel string) error
+	Delete(ctx context.Context, id int) error
+}
+
+// VMs is the part of Incus sessions use (incusvm.Client).
+type VMs interface {
+	List(ctx context.Context) ([]incusvm.VM, error)
+	Launch(ctx context.Context, name string, config map[string]string) error
+	Delete(ctx context.Context, name string) error
+	Run(ctx context.Context, name string, command []string) (string, error)
+	Start(name string, command []string, stderr io.Writer) (*incusvm.Process, error)
+}
+
+type Config struct {
+	// Tag marks the Linodes this service owns.
+	Tag string
+	// ImagePrefix is the label prefix of the uploaded linode-exit images;
+	// the newest available one is used.
+	ImagePrefix string
+	// Type is the Linode plan, such as g6-nanode-1.
+	Type        string
+	MaxSessions int
+	// IdleTimeout ends a session this long after its last tool call.
+	IdleTimeout time.Duration
+	// ReadyTimeout bounds bringing a session up.
+	ReadyTimeout time.Duration
+	// OrphanGrace is how old a Linode or VM without its other half must be
+	// before Reconcile deletes it.
+	OrphanGrace time.Duration
+	// IPCheckURL answers with the caller's IP address in plain text. A
+	// session is ready when, fetched from inside the VM, it shows the exit.
+	IPCheckURL string
+	// Servers maps an MCP server name to its command in the VM.
+	Servers map[string][]string
+}
+
+type State string
+
+const (
+	Starting State = "starting"
+	Ready    State = "ready"
+	Failed   State = "failed"
+)
+
+const namePrefix = "bs-"
+
+// Session is one browser session.
+type Session struct {
+	ID       string
+	Region   string
+	LinodeID int
+	ExitIP   string
+	Created  time.Time
+
+	state    State
+	err      string
+	lastUsed time.Time
+	ready    chan struct{}
+
+	mu      sync.Mutex
+	clients map[string]*client
+}
+
+type client struct {
+	cs   *mcp.ClientSession
+	proc *incusvm.Process
+}
+
+func (s *Session) name() string { return namePrefix + s.ID }
+
+// Info is what the tools report about a session.
+type Info struct {
+	ID        string    `json:"id"`
+	State     State     `json:"state"`
+	Region    string    `json:"region"`
+	ExitIP    string    `json:"exit_ip,omitempty"`
+	Created   time.Time `json:"created"`
+	LastUsed  time.Time `json:"last_used"`
+	EndsAfter string    `json:"ends_if_idle_until,omitempty"`
+	Error     string    `json:"error,omitempty"`
+}
+
+// Manager owns the sessions.
+type Manager struct {
+	ln  Linode
+	vms VMs
+	cfg Config
+	log *slog.Logger
+	now func() time.Time
+
+	mu       sync.Mutex
+	sessions map[string]*Session
+}
+
+func NewManager(ln Linode, vms VMs, cfg Config, log *slog.Logger) *Manager {
+	return &Manager{ln: ln, vms: vms, cfg: cfg, log: log, now: time.Now, sessions: map[string]*Session{}}
+}
+
+func (m *Manager) info(s *Session) Info {
+	in := Info{ID: s.ID, State: s.state, Region: s.Region, ExitIP: s.ExitIP, Created: s.Created,
+		LastUsed: s.lastUsed, Error: s.err}
+	if s.state == Ready {
+		in.EndsAfter = s.lastUsed.Add(m.cfg.IdleTimeout).UTC().Format(time.RFC3339)
+	}
+	return in
+}
+
+// Region is a Linode region a session can exit in.
+type Region struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Country string `json:"country"`
+}
+
+// newestImage is the newest available linode-exit image.
+func (m *Manager) newestImage(ctx context.Context) (linode.Image, error) {
+	imgs, err := m.ln.PrivateImages(ctx)
+	if err != nil {
+		return linode.Image{}, err
+	}
+	var best linode.Image
+	for _, img := range imgs {
+		if strings.HasPrefix(img.Label, m.cfg.ImagePrefix) && img.Status == "available" &&
+			img.Created.After(best.Created.Time) {
+			best = img
+		}
+	}
+	if best.ID == "" {
+		return best, fmt.Errorf("no available Linode image labelled %s*", m.cfg.ImagePrefix)
+	}
+	return best, nil
+}
+
+// regions lists the regions a session can start in: those with the
+// Metadata service (the exit reads its keys from it) and, when the image
+// lists the regions it is stored in, one of those.
+func (m *Manager) regions(ctx context.Context) ([]Region, linode.Image, error) {
+	img, err := m.newestImage(ctx)
+	if err != nil {
+		return nil, img, err
+	}
+	all, err := m.ln.Regions(ctx)
+	if err != nil {
+		return nil, img, err
+	}
+	stored := map[string]bool{}
+	for _, r := range img.Regions {
+		if r.Status == "available" {
+			stored[r.Region] = true
+		}
+	}
+	var out []Region
+	for _, r := range all {
+		if r.Status != "ok" || !r.Has("Metadata") || !r.Has("Linodes") {
+			continue
+		}
+		if len(img.Regions) > 0 && !stored[r.ID] {
+			continue
+		}
+		out = append(out, Region{ID: r.ID, Label: r.Label, Country: r.Country})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, img, nil
+}
+
+func newID() (string, error) {
+	const alphabet = "abcdefghijkmnpqrstuvwxyz23456789"
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	for i := range b {
+		b[i] = alphabet[int(b[i])%len(alphabet)]
+	}
+	return string(b), nil
+}
+
+// Start begins a session in region and waits up to wait for it to be ready.
+// A session still starting when wait runs out keeps starting; its state
+// shows in List.
+func (m *Manager) Start(ctx context.Context, region string, wait time.Duration) (Info, error) {
+	regions, img, err := m.regions(ctx)
+	if err != nil {
+		return Info{}, err
+	}
+	ok := false
+	for _, r := range regions {
+		ok = ok || r.ID == region
+	}
+	if !ok {
+		return Info{}, fmt.Errorf("region %q is not available; list_regions has the ones that are", region)
+	}
+	id, err := newID()
+	if err != nil {
+		return Info{}, err
+	}
+	now := m.now()
+	s := &Session{ID: id, Region: region, Created: now, lastUsed: now, state: Starting,
+		ready: make(chan struct{}), clients: map[string]*client{}}
+
+	m.mu.Lock()
+	if len(m.sessions) >= m.cfg.MaxSessions {
+		m.mu.Unlock()
+		return Info{}, fmt.Errorf("already %d sessions, the most allowed: end one first", len(m.sessions))
+	}
+	m.sessions[id] = s
+	m.mu.Unlock()
+
+	go m.bringUp(s, img.ID)
+
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-s.ready:
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	in := m.info(s)
+	if s.state == Failed {
+		return in, fmt.Errorf("session %s failed to start: %s", id, s.err)
+	}
+	return in, nil
+}
+
+func (m *Manager) bringUp(s *Session, image string) {
+	ctx, cancel := context.WithTimeout(context.Background(), m.cfg.ReadyTimeout)
+	defer cancel()
+	log := m.log.With("session", s.ID, "region", s.Region)
+
+	err := m.provision(ctx, s, image, log)
+	m.mu.Lock()
+	if err == nil {
+		s.state = Ready
+		s.lastUsed = m.now()
+		m.mu.Unlock()
+		log.Info("session ready", "exit_ip", s.ExitIP)
+		close(s.ready)
+		return
+	}
+	s.state = Failed
+	s.err = err.Error()
+	delete(m.sessions, s.ID)
+	m.mu.Unlock()
+	log.Error("session failed", "err", err)
+	close(s.ready)
+	if cerr := m.teardown(s); cerr != nil {
+		log.Error("cleaning up failed session", "err", cerr)
+	}
+}
+
+func publicIPv4(addrs []string) string {
+	for _, a := range addrs {
+		ip, err := netip.ParseAddr(a)
+		if err == nil && ip.Is4() && !ip.IsPrivate() {
+			return a
+		}
+	}
+	return ""
+}
+
+func (m *Manager) provision(ctx context.Context, s *Session, image string, log *slog.Logger) error {
+	exit, err := wg.NewKeypair()
+	if err != nil {
+		return err
+	}
+	vm, err := wg.NewKeypair()
+	if err != nil {
+		return err
+	}
+	inst, err := m.ln.Create(ctx, linode.CreateOpts{
+		Region:   s.Region,
+		Type:     m.cfg.Type,
+		Image:    image,
+		Label:    s.name(),
+		Tags:     []string{m.cfg.Tag},
+		UserData: wg.ExitUserData(exit, vm.Public),
+	})
+	if err != nil {
+		return fmt.Errorf("creating Linode: %w", err)
+	}
+	ip := publicIPv4(inst.IPv4)
+	m.mu.Lock()
+	s.LinodeID = inst.ID
+	s.ExitIP = ip
+	m.mu.Unlock()
+	if ip == "" {
+		return fmt.Errorf("linode %d has no public IPv4 address", inst.ID)
+	}
+	log.Info("linode created", "linode", inst.ID, "exit_ip", ip)
+	if err := m.ln.Boot(ctx, inst.ID, "linode/grub2"); err != nil {
+		return fmt.Errorf("booting Linode: %w", err)
+	}
+	if err := m.vms.Launch(ctx, s.name(), map[string]string{
+		"user.wireguard":      wg.VMConfig(vm, exit.Public, ip),
+		"user.session-region": s.Region,
+		"user.session-linode": strconv.Itoa(inst.ID),
+	}); err != nil {
+		return fmt.Errorf("launching VM: %w", err)
+	}
+	log.Info("vm launched")
+
+	// Ready when the VM reaches the internet through the exit.
+	var last error
+	for {
+		out, err := m.vms.Run(ctx, s.name(),
+			[]string{"/run/current-system/sw/bin/curl", "-fsS", "--max-time", "5", m.cfg.IPCheckURL})
+		if err == nil && strings.TrimSpace(out) == ip {
+			return nil
+		}
+		if err == nil {
+			err = fmt.Errorf("VM reaches the internet as %q, not through the exit %s", strings.TrimSpace(out), ip)
+		}
+		last = err
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("not ready after %s: %v", m.cfg.ReadyTimeout, last)
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+// teardown deletes both halves of a session and its MCP connections.
+func (m *Manager) teardown(s *Session) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	s.mu.Lock()
+	for name, c := range s.clients {
+		c.cs.Close()
+		delete(s.clients, name)
+	}
+	s.mu.Unlock()
+	var errs []error
+	if err := m.vms.Delete(ctx, s.name()); err != nil {
+		errs = append(errs, fmt.Errorf("deleting VM %s: %w", s.name(), err))
+	}
+	if s.LinodeID != 0 {
+		if err := m.ln.Delete(ctx, s.LinodeID); err != nil {
+			errs = append(errs, fmt.Errorf("deleting Linode %d: %w", s.LinodeID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// End ends a session. Whatever fails to delete, Reconcile deletes later.
+func (m *Manager) End(id string) error {
+	m.mu.Lock()
+	s, ok := m.sessions[id]
+	if ok && s.state == Starting {
+		m.mu.Unlock()
+		return fmt.Errorf("session %s is still starting; end it once it is ready", id)
+	}
+	delete(m.sessions, id)
+	m.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("no session %s", id)
+	}
+	m.log.Info("ending session", "session", id)
+	return m.teardown(s)
+}
+
+// List returns every session, oldest first.
+func (m *Manager) List() []Info {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Info, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		out = append(out, m.info(s))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
+	return out
+}
+
+// Reconcile brings the session list in line with the Linodes and VMs that
+// exist: it adopts pairs it does not know (after a restart), deletes halves
+// without their other half, ends sessions whose half has gone, and ends idle
+// sessions.
+func (m *Manager) Reconcile(ctx context.Context) error {
+	lins, err := m.ln.Instances(ctx, m.cfg.Tag)
+	if err != nil {
+		return fmt.Errorf("listing Linodes: %w", err)
+	}
+	vms, err := m.vms.List(ctx)
+	if err != nil {
+		return fmt.Errorf("listing VMs: %w", err)
+	}
+	linByID := map[string]linode.Instance{}
+	for _, l := range lins {
+		if id, ok := strings.CutPrefix(l.Label, namePrefix); ok {
+			linByID[id] = l
+		}
+	}
+	vmByID := map[string]incusvm.VM{}
+	for _, v := range vms {
+		if id, ok := strings.CutPrefix(v.Name, namePrefix); ok {
+			vmByID[id] = v
+		}
+	}
+
+	now := m.now()
+	var end []*Session
+	var orphanLinodes []linode.Instance
+	var orphanVMs []string
+
+	m.mu.Lock()
+	for id, l := range linByID {
+		if _, known := m.sessions[id]; known {
+			continue
+		}
+		if _, ok := vmByID[id]; ok {
+			m.log.Info("adopting session", "session", id, "linode", l.ID)
+			m.sessions[id] = &Session{ID: id, Region: l.Region, LinodeID: l.ID, ExitIP: publicIPv4(l.IPv4),
+				Created: l.Created.Time, lastUsed: now, state: Ready, ready: closed(), clients: map[string]*client{}}
+		} else if now.Sub(l.Created.Time) > m.cfg.OrphanGrace {
+			orphanLinodes = append(orphanLinodes, l)
+		}
+	}
+	for id, v := range vmByID {
+		if _, known := m.sessions[id]; !known && now.Sub(v.Created) > m.cfg.OrphanGrace {
+			orphanVMs = append(orphanVMs, v.Name)
+		}
+	}
+	for id, s := range m.sessions {
+		if s.state != Ready {
+			continue
+		}
+		_, hasLinode := linByID[id]
+		_, hasVM := vmByID[id]
+		switch {
+		case !hasLinode || !hasVM:
+			m.log.Warn("session lost a half", "session", id, "linode", hasLinode, "vm", hasVM)
+		case now.Sub(s.lastUsed) > m.cfg.IdleTimeout:
+			m.log.Info("session idle", "session", id, "last_used", s.lastUsed)
+		default:
+			continue
+		}
+		delete(m.sessions, id)
+		end = append(end, s)
+	}
+	m.mu.Unlock()
+
+	var errs []error
+	for _, s := range end {
+		errs = append(errs, m.teardown(s))
+	}
+	for _, l := range orphanLinodes {
+		m.log.Warn("deleting orphan Linode", "linode", l.ID, "label", l.Label)
+		errs = append(errs, m.ln.Delete(ctx, l.ID))
+	}
+	for _, name := range orphanVMs {
+		m.log.Warn("deleting orphan VM", "vm", name)
+		errs = append(errs, m.vms.Delete(ctx, name))
+	}
+	return errors.Join(errs...)
+}
+
+func closed() chan struct{} {
+	c := make(chan struct{})
+	close(c)
+	return c
+}
+
+// Run reconciles every interval until ctx ends.
+func (m *Manager) Run(ctx context.Context, interval time.Duration) {
+	for {
+		if err := m.Reconcile(ctx); err != nil {
+			m.log.Error("reconcile", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(interval):
+		}
+	}
+}
+
+// Call calls a tool of one of the session VM's MCP servers.
+func (m *Manager) Call(ctx context.Context, id, server, tool string, args map[string]any) (*mcp.CallToolResult, error) {
+	m.mu.Lock()
+	s, ok := m.sessions[id]
+	var state State
+	if ok {
+		state = s.state
+		if state == Ready {
+			s.lastUsed = m.now()
+		}
+	}
+	m.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("no session %s; start_session makes one", id)
+	}
+	if state != Ready {
+		return nil, fmt.Errorf("session %s is %s, not ready yet", id, state)
+	}
+	if _, ok := m.cfg.Servers[server]; !ok {
+		return nil, fmt.Errorf("no MCP server %q", server)
+	}
+	for attempt := 0; ; attempt++ {
+		cs, err := m.client(ctx, s, server)
+		if err != nil {
+			return nil, fmt.Errorf("connecting to %s in session %s: %w", server, id, err)
+		}
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err == nil || attempt > 0 || !errors.Is(err, mcp.ErrConnectionClosed) {
+			return res, err
+		}
+		m.dropClient(s, server, cs)
+	}
+}
+
+func (m *Manager) dropClient(s *Session, server string, cs *mcp.ClientSession) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.clients[server]; ok && c.cs == cs {
+		delete(s.clients, server)
+		c.cs.Close()
+		c.proc.Stdin.Close()
+	}
+}
+
+// client returns the session's connection to one MCP server in its VM,
+// starting the server over Incus exec if there is none.
+func (m *Manager) client(ctx context.Context, s *Session, server string) (*mcp.ClientSession, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.clients[server]; ok {
+		select {
+		case <-c.proc.Done:
+			c.cs.Close()
+			delete(s.clients, server)
+		default:
+			return c.cs, nil
+		}
+	}
+	stderr := &logWriter{log: m.log.With("session", s.ID, "server", server)}
+	proc, err := m.vms.Start(s.name(), m.cfg.Servers[server], stderr)
+	if err != nil {
+		return nil, err
+	}
+	cl := mcp.NewClient(&mcp.Implementation{Name: "browser-sessions", Version: "1"}, nil)
+	cs, err := cl.Connect(ctx, &mcp.IOTransport{Reader: proc.Stdout, Writer: proc.Stdin}, nil)
+	if err != nil {
+		proc.Stdin.Close()
+		return nil, err
+	}
+	s.clients[server] = &client{cs: cs, proc: proc}
+	return cs, nil
+}
+
+// logWriter logs a stdio MCP server's standard error, line by line.
+type logWriter struct {
+	log *slog.Logger
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (w *logWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf = append(w.buf, p...)
+	for {
+		i := strings.IndexByte(string(w.buf), '\n')
+		if i < 0 {
+			break
+		}
+		w.log.Info("stderr", "line", string(w.buf[:i]))
+		w.buf = w.buf[i+1:]
+	}
+	if len(w.buf) > 4096 {
+		w.log.Info("stderr", "line", string(w.buf))
+		w.buf = w.buf[:0]
+	}
+	return len(p), nil
+}
+
+// Regions lists the regions a session can start in.
+func (m *Manager) Regions(ctx context.Context) ([]Region, error) {
+	r, _, err := m.regions(ctx)
+	return r, err
+}
