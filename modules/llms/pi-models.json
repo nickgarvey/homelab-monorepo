@@ -24,7 +24,7 @@
     "ninfer": {
       "baseUrl": "http://127.0.0.1:8080/v1",
       "api": "openai-completions",
-      "apiKey": "NINFER_API_KEY",
+      "apiKey": "$NINFER_API_KEY",
       "compat": {
         "supportsReasoningEffort": true
       },
