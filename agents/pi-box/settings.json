@@ -1,6 +1,5 @@
 {
   "defaultProvider": "litellm",
-  "defaultModel": "pi",
   "defaultThinkingLevel": "medium",
   "theme": "dark"
 }

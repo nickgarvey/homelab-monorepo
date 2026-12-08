@@ -1,0 +1,92 @@
+{
+  "providers": {
+    "litellm": {
+      "baseUrl": "http://litellm.litellm.svc.cluster.local:4000/v1",
+      "api": "openai-completions",
+      "apiKey": "unused",
+      "compat": {
+        "supportsReasoningEffort": true
+      },
+      "models": [
+        {
+          "id": "browser-driver",
+          "name": "DeepSeek V4.1 Flash 1214 (litellm browser-driver, Fireworks)",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 1048576,
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0.15,
+            "output": 0.6,
+            "cacheRead": 0.003,
+            "cacheWrite": 0
+          },
+          "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": "high",
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+          }
+        },
+        {
+          "id": "qwen4-35b-a3b-wabbajack",
+          "name": "Qwen4 35B-A3B (litellm, llama.cpp on wabbajack)",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 262144,
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": "low",
+            "high": "xhigh",
+            "xhigh": null,
+            "max": null
+          }
+        },
+        {
+          "id": "qwen4-35b-a3b",
+          "name": "Qwen4 35B-A3B (litellm, ninfer on talos)",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image"
+          ],
+          "contextWindow": 262144,
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "xhigh",
+            "xhigh": null,
+            "max": null
+          }
+        }
+      ]
+    }
+  }
+}

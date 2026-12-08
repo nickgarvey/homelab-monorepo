@@ -1,0 +1,21 @@
+# Sandbox policy for pi-box sandboxes, passed at creation by pi-box (not in
+# the image). Alpine's tree (/alpine, which /bin, /usr, /etc and the rest link
+# into) is writable so `apk add` can install into it. The boundary is the pod
+# and the supervisor's egress proxy, which reaches only the endpoints of the
+# attached providers (litellm and alpine-packages).
+version: 1
+
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /nix/store # pi, bash, git and tar, linked from /usr/local/bin
+    - /proc/self
+    - /dev/urandom
+  read_write:
+    - /alpine
+    - /sandbox
+    - /tmp
+    - /dev/null
+
+landlock:
+  compatibility: best_effort

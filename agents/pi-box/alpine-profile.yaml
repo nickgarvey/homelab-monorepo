@@ -1,0 +1,14 @@
+# OpenShell provider profile: lets apk in pi-box sandboxes download packages
+# from Alpine's mirror, and nothing else. No credentials: the mirror is
+# anonymous. binaries is Alpine's apk, which the image's apk wrapper execs.
+id: alpine-packages
+display_name: Alpine packages
+description: Alpine's package mirror, for apk in pi-box sandboxes
+category: data
+
+endpoints:
+  - host: cdn.alpinelinux.org
+    port: 443
+
+binaries:
+  - /alpine/sbin/apk
