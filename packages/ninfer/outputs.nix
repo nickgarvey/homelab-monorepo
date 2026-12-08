@@ -112,11 +112,13 @@ let
   # The 5090 also drives talos's display, and ninfer takes all free VRAM but
   # memory_headroom at startup and never returns it. With 1GiB the desktop
   # ran out of window buffers within a minute, so talos's ninfer.toml keeps
-  # 4GiB. What is left after the 20.2 GiB of weights and ~1.2 GiB of
+  # 3GiB. What is left after the 20.2 GiB of weights and ~1.2 GiB of
   # runtime then bounds the rest: talos runs upstream's
-  # rtx5090-qwen4-35b-a3b example with max_context = 131072 and
+  # rtx5090-qwen4-35b-a3b example with max_context = 262144 and
   # vision.memory_budget = "256MiB" (which reads a 1920x1080 image, ~2k
-  # prompt tokens). A config that does not fit fails at startup with
+  # prompt tokens). One 262k context needs ~2.9 GiB of device KV, so 3GiB
+  # is the most headroom it allows (4GiB fits only 131072, whatever the KV
+  # dtype or concurrency). A config that does not fit fails at startup with
   # "routed_swiglu CPU: unsupported profile": the planner falls back to
   # CPU expert offload, which Qwen4 lacks. Stop ninfer before gaming; WoW
   # alone peaks at ~6.3 GiB.
