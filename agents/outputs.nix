@@ -57,7 +57,7 @@ let
   piBoxPolicy = pkgs.runCommand "pi-box-policy.json" { nativeBuildInputs = [ pkgs.remarshal ]; } ''
     remarshal --if yaml --of json ${./pi-box/policy.yaml} $out
   '';
-  piBox = pkgs.writeShellApplication {
+  piBoxBin = pkgs.writeShellApplication {
     name = "pi-box";
     runtimeInputs = [ self.packages.${system}.openshell piBoxCreate pkgs.skopeo pkgs.git pkgs.gnutar ];
     text = ''
@@ -65,6 +65,15 @@ let
       PI_BOX_IMAGE_ARCHIVE=${piBoxImage}
       PI_BOX_POLICY=${piBoxPolicy}
     '' + builtins.readFile ./pi-box/pi-box.sh;
+  };
+  # The command and its bash completion.
+  piBox = pkgs.symlinkJoin {
+    name = "pi-box";
+    paths = [ piBoxBin ];
+    postBuild = ''
+      install -Dm644 ${./pi-box/completion.bash} $out/share/bash-completion/completions/pi-box
+    '';
+    meta.mainProgram = "pi-box";
   };
 
   # What a declaration can refer to.

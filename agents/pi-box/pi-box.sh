@@ -20,7 +20,7 @@ usage: pi-box <command> [args]
   shell NAME       a shell in the box
   pull NAME        fetch the box's branches into this repository, as
                    refs/remotes/pi-box/NAME/*
-  ls               list boxes
+  ls [--names]     list boxes (--names: only their names, one per line)
   stop NAME        stop a box, keeping /sandbox (apk installs are lost)
   start NAME       start a stopped box
   rm NAME          delete a box and its volume
@@ -95,7 +95,13 @@ case "$command" in
   open) [ $# -ge 1 ] || usage; cmd_open "$@" ;;
   shell) [ $# -eq 1 ] || usage; os sandbox exec --tty --workdir /sandbox/work "$1" -- bash ;;
   pull) [ $# -eq 1 ] || usage; cmd_pull "$1" ;;
-  ls) [ $# -eq 0 ] || usage; os sandbox list --selector managed-by=pi-box ;;
+  ls)
+    case "$*" in
+      "") os sandbox list --selector managed-by=pi-box ;;
+      --names) os sandbox list --selector managed-by=pi-box --names ;;
+      *) usage ;;
+    esac
+    ;;
   stop | start) [ $# -eq 1 ] || usage; os sandbox "$command" "$1" ;;
   rm) [ $# -eq 1 ] || usage; os sandbox delete "$1" ;;
   -h | --help | help) usage ;;

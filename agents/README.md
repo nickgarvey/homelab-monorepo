@@ -309,16 +309,17 @@ including the connections it blocks.
 want near a workstation's keys: the sandbox holds no credentials (the litellm
 key is added by the supervisor, as for the `pi` type) and reaches only litellm
 and Alpine's package mirror. It is installed on every workstation with pi
-(`modules/llms/pi.nix`) and needs only your `openshell` login (`openshell
-gateway login k8s`) and push access to oci.garvey.sh. Starting, using and
-removing boxes changes nothing in this repo.
+(`modules/llms/pi.nix`), with bash completion of its commands and box names,
+and needs only your `openshell` login (`openshell gateway login k8s`) and
+push access to oci.garvey.sh. Starting, using and removing boxes changes
+nothing in this repo.
 
 ```sh
 pi-box new NAME [DIR]   # make a box, copy DIR (default .) into /sandbox/work, open pi
 pi-box open NAME        # pi again, in /sandbox/work (extra args go to pi)
 pi-box shell NAME       # a shell in the box
 pi-box pull NAME        # the box's branches, as refs/remotes/pi-box/NAME/*
-pi-box ls               # your boxes
+pi-box ls [--names]     # your boxes
 pi-box stop|start NAME  # stop keeps /sandbox; apk installs are lost
 pi-box rm NAME          # delete the box and its volume
 ```
