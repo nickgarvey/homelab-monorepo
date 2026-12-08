@@ -125,6 +125,12 @@ in
       ];
     };
 
+    # Exit for a browser session's traffic: a Linode upload image that
+    # packages/browser-sessions creates one Linode from per session.
+    linode-exit = nixpkgs.lib.nixosSystem {
+      modules = [ ./linode-exit/configuration.nix ];
+    };
+
     # Live boot ISO for installation and rescue
     live-iso = nixpkgs.lib.nixosSystem {
       specialArgs = { inherit inputs; };
@@ -143,6 +149,9 @@ in
   }
   # K3s nodes
   // k3sNodes;
+
+  packages.x86_64-linux.linode-exit-image =
+    inputs.self.nixosConfigurations.linode-exit.config.system.build.image;
 
   checks.x86_64-linux.cert-manager-acme-names = import ../modules/networking/cert-manager-acme-check.nix {
     pkgs = nixpkgs.legacyPackages.x86_64-linux;
