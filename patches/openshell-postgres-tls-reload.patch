@@ -7,8 +7,9 @@ How:           An issue and a PR against main: with sslcert/sslkey in
                can no longer open Postgres connections (SQLx 0.9 caches the TLS
                connector in PgConnectOptions), and the readiness probe fails.
 Written:       2026-11-25, against OpenShell v0.1.10 (SQLx 0.9.1)
-Last checked:  2026-11-25: main builds plain pools with From<PgPool>, which
-               never replaces the connect options
+Last checked:  2026-12-07: v0.1.11 (applies unchanged) still builds plain
+               pools with From<PgPool>, which never replaces the connect
+               options
 Remove when:   a release reloads the database URL's TLS files, or SQLx stops
                caching the connector across connections
 Applied by:    packages/openshell/outputs.nix
