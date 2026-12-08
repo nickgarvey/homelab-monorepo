@@ -26,10 +26,21 @@
 //	RELOAD_INTERVAL how often the API looks for a new current.json or recipe
 //	                file (default 1m)
 //	LISTEN          the API, /healthz and /metrics, default [::]:8080
+//	ADMIN_LISTEN    the approval endpoints, default 127.0.0.1:8081: loopback, so
+//	                only a process in the pod reaches them (kubectl exec)
 //
 // Flags:
 //
 //	-once           run one check, print status.json's state, and exit (non-zero on error)
+//	-rejected       print the version the gate refuses, with every table whose
+//	                count changed, from the running service (ADMIN_LISTEN)
+//	-approve V      have the running service take the refused version V without
+//	                the gate
+//
+// The admin endpoints the last two call:
+//
+//	GET  /rejected            the refusal as JSON; 404 when none
+//	POST /approve?version=V   take V; 409 when V is not the refused version
 package main
 
 import (
@@ -38,11 +49,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -69,7 +83,16 @@ func env(k, def string) string {
 
 func main() {
 	once := flag.Bool("once", false, "run one check and exit")
+	rejected := flag.Bool("rejected", false, "print the refused version from the running service")
+	approve := flag.String("approve", "", "have the running service take this refused version")
 	flag.Parse()
+	if *rejected || *approve != "" {
+		if err := admin(env("ADMIN_LISTEN", "127.0.0.1:8081"), *approve); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	if err := run(log, *once); err != nil {
 		log.Error("exiting", "error", err)
@@ -137,13 +160,73 @@ func run(log *slog.Logger, once bool) error {
 		}
 	}()
 
+	adm := &http.Server{Addr: env("ADMIN_LISTEN", "127.0.0.1:8081"), Handler: adminMux(s), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := adm.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("admin http", "error", err)
+			stop()
+		}
+	}()
+
 	go loader.Run(ctx, reload)
 	log.Info("syncing", "repo", gh.Repo, "interval", interval, "api_interval", apiInterval, "reload_interval", reload)
 	s.Run(ctx, interval)
 
 	shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return srv.Shutdown(shut)
+	return errors.Join(srv.Shutdown(shut), adm.Shutdown(shut))
+}
+
+func adminMux(s *syncer.Syncer) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /rejected", func(w http.ResponseWriter, _ *http.Request) {
+		r := s.Rejected()
+		if r == nil {
+			http.Error(w, "no version is refused", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		b, _ := json.MarshalIndent(r, "", "  ")
+		_, _ = w.Write(append(b, '\n'))
+	})
+	mux.HandleFunc("POST /approve", func(w http.ResponseWriter, r *http.Request) {
+		v := r.URL.Query().Get("version")
+		switch err := s.Approve(r.Context(), v); {
+		case errors.Is(err, syncer.ErrNotRejected):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		default:
+			_, _ = fmt.Fprintf(w, "approved %s: now current\n", v)
+		}
+	})
+	return mux
+}
+
+// admin calls the running service's admin endpoints: GET /rejected, or
+// POST /approve when version is set.
+func admin(addr, version string) error {
+	c := &http.Client{Timeout: 5 * time.Minute} // an approval decodes and writes every table
+	var resp *http.Response
+	var err error
+	if version == "" {
+		resp, err = c.Get("http://" + addr + "/rejected")
+	} else {
+		resp, err = c.Post("http://"+addr+"/approve?version="+url.QueryEscape(version), "", nil)
+	}
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	_, err = os.Stdout.Write(body)
+	return err
 }
 
 // blobStore is dir when set, else bucket, with roleARN in place of

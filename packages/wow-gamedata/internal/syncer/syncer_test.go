@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -357,20 +358,70 @@ func TestGate(t *testing.T) {
 	}
 }
 
-// forever-db's 2026-12-07 release cut sla from 7390 to 6263 entries and
-// listed the 1127 it removed in slagone.
-func TestGateCountsListedRemovals(t *testing.T) {
-	cur := &Current{Build: "2026-12-07", Tables: map[string]fdb.Table{"sla": {Entries: 7390}}}
-	d := &fdb.Dump{Build: "2026-12-07"}
-	if err := Gate(cur, d, []*fdb.Table{{Name: "sla", Entries: 6263}, {Name: "slagone", Entries: 1127}}); err != nil {
-		t.Errorf("listed removals rejected: %v", err)
+func TestApprove(t *testing.T) {
+	h := newHarness(t)
+	h.gh.publish(v1, variant(t, "2026-11-28", "", 0))
+	h.check(t)
+	ctx := context.Background()
+	if err := h.s.Approve(ctx, Version(v1)); !errors.Is(err, ErrNotRejected) {
+		t.Errorf("approved with nothing refused: %v", err)
 	}
-	err := Gate(cur, d, []*fdb.Table{{Name: "sla", Entries: 6263}})
-	if err == nil || err.Error() != "table sla has 6263 entries, under 90% of 7390" {
-		t.Errorf("unlisted shrink: %v", err)
+
+	v2 := v1.Add(12 * time.Hour)
+	h.gh.publish(v2, variant(t, "2026-11-29", "item", 2))
+	h.now = h.now.Add(15 * time.Minute)
+	h.check(t)
+	r := h.s.Rejected()
+	if r == nil || r.Version != Version(v2) || r.Against != Version(v1) {
+		t.Fatalf("rejected: %+v", r)
 	}
-	err = Gate(cur, d, []*fdb.Table{{Name: "sla", Entries: 5000}, {Name: "slagone", Entries: 1127}})
-	if err == nil || err.Error() != "table sla has 5000 entries and slagone lists 1127 removed, under 90% of 7390" {
-		t.Errorf("shrink beyond the listed removals: %v", err)
+	var item *TableChange
+	for i := range r.Tables {
+		if r.Tables[i].Name == "item" {
+			item = &r.Tables[i]
+		}
+	}
+	if item == nil || item.Now != item.Was-2 || item.New || item.Gone {
+		t.Errorf("item change: %+v in %+v", item, r.Tables)
+	}
+
+	if err := h.s.Approve(ctx, Version(v1)); !errors.Is(err, ErrNotRejected) {
+		t.Errorf("approved a version that is not the refused one: %v", err)
+	}
+	if err := h.s.Approve(ctx, Version(v2)); err != nil {
+		t.Fatal(err)
+	}
+	st := h.s.Status()
+	if c := h.current(t); c.Version != Version(v2) || st.Rejected != nil {
+		t.Errorf("current %s, rejected %+v", c.Version, st.Rejected)
+	}
+	if st.Approved == nil || st.Approved.Version != Version(v2) || !strings.Contains(st.Approved.Reason, "table item has") {
+		t.Errorf("approved: %+v", st.Approved)
+	}
+	if ok, _ := h.mem.Exists(ctx, TableKey("item", Version(v2))); !ok {
+		t.Error("tables of the approved version not written")
+	}
+	if testutil.ToFloat64(h.s.Metrics.rejected) != 0 {
+		t.Error("rejected gauge still set")
+	}
+	var stored Status
+	if err := getJSON(ctx, h.mem, StatusKey, &stored); err != nil || stored.Rejected != nil || stored.Approved == nil {
+		t.Errorf("status.json not written: %+v, %v", stored, err)
+	}
+
+	// The next release is gated against the approved one.
+	h.gh.publish(v2.Add(time.Hour), variant(t, "2026-11-29", "item", 2))
+	h.check(t)
+	if c := h.current(t); c.Version != Version(v2.Add(time.Hour)) {
+		t.Errorf("next release not taken: current %s, rejected %+v", c.Version, h.s.Rejected())
+	}
+}
+
+func TestChanges(t *testing.T) {
+	cur := &Current{Tables: map[string]fdb.Table{"a": {Entries: 5}, "b": {Entries: 3}, "c": {Entries: 1}}}
+	got := Changes(cur, []*fdb.Table{{Name: "a", Entries: 5}, {Name: "b", Entries: 2}, {Name: "d", Entries: 7}})
+	want := []TableChange{{Name: "b", Was: 3, Now: 2}, {Name: "c", Was: 1, Gone: true}, {Name: "d", Now: 7, New: true}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %+v\nwant %+v", got, want)
 	}
 }

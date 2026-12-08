@@ -34,12 +34,55 @@ traffic is allowed on 8080) and `curl localhost:8080/status`.
 
 The service checks forever-db every 15 minutes (`CHECK_INTERVAL`), downloads a
 new release, gates it (no table below 90% of the current version's entries,
-counting those forever-db lists as removed on purpose in `<table>gone`, such
-as `slagone` for `sla`; meta.build not older), writes its Parquet tables and then flips
+meta.build not older), writes its Parquet tables and then flips
 `current.json`; the API reloads within `RELOAD_INTERVAL` (1 min). A refused
 release is in `status.json` (`rejected`) and raises
-`WowGamedataReleaseRejected`; to accept it anyway, the gate or `current.json`
-has to change.
+`WowGamedataReleaseRejected`. The gate has no exceptions: every refusal is
+looked at and either approved or left to stand (below).
+
+## Approving a refused release
+
+forever-db reshapes its tables often, and a deliberate cut trips the gate as
+surely as a broken build does. The service keeps serving the current version,
+and refuses each later release the same way, until someone approves one.
+
+1. See what was refused. The refusal names the version, the version it was
+   compared with (`against`), the gate's reason and every table whose entry
+   count changed (`new`: not in `against`; `gone`: missing):
+
+   ```sh
+   kubectl -n wow-gamedata exec deploy/wow-gamedata -c wow-gamedata -- /bin/wow-gamedata -rejected
+   ```
+
+2. Find out why each table the reason names changed, in forever-db's commits
+   since `against` (commit subjects usually say when a table was cut on
+   purpose):
+
+   ```sh
+   gh api 'repos/foreverfraddons/forever-db/commits?since=<against>&per_page=100' \
+     --jq '.[] | "\(.sha[0:8]) \(.commit.committer.date) \(.commit.message|split("\n")[0])"'
+   ```
+
+   To compare entries, the release is in `raw/<version>/forever.json.gz` (read
+   access: "The bucket", below) and on the release page.
+
+3. If the change is deliberate, approve that version. Only the refused
+   version is accepted (409 otherwise); the service decodes it, writes its
+   tables and flips `current.json`, and the alert clears within ~5 minutes:
+
+   ```sh
+   kubectl -n wow-gamedata exec deploy/wow-gamedata -c wow-gamedata -- /bin/wow-gamedata -approve <version>
+   ```
+
+   `status.json` keeps the last approval (`approved`: version, the overridden
+   reason, when). Later releases are gated against the approved one.
+
+If the change looks broken, leave it: the alert stays until forever-db
+publishes a release that passes or is approved.
+
+The two commands call an admin listener on `127.0.0.1:8081` in the pod
+(`ADMIN_LISTEN`). It is loopback only, so being allowed to `kubectl exec`
+into the pod is what authorizes an approval.
 
 ## The bucket
 

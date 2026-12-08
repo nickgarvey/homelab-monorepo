@@ -9,6 +9,10 @@
 //     forever.json.gz and report.json, decodes them, runs the gate, writes
 //     the tables and then flips current.json.
 //
+// A version the gate refuses stays refused, and the current one stays
+// served, until someone approves it by name (Approve); the refusal lists
+// every table whose entry count changed, for that decision.
+//
 // The bucket:
 //
 //	raw/<published_at>/forever.json.gz       the release asset, never overwritten
@@ -28,6 +32,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"homelab/wow-gamedata/internal/blob"
@@ -44,10 +49,6 @@ const (
 	// MinShare is the gate's floor: every table keeps at least 90% of the
 	// current version's entries.
 	MinShare = 0.9
-
-	// GoneSuffix names the table in which forever-db lists the entries it
-	// removed from another on purpose: slagone for sla.
-	GoneSuffix = "gone"
 )
 
 func RawKey(version, asset string) string { return "raw/" + version + "/" + asset }
@@ -73,9 +74,29 @@ type Current struct {
 
 // Rejection is a version the gate refused.
 type Rejection struct {
+	Version string        `json:"version"`
+	Build   string        `json:"build,omitempty"`
+	Reason  string        `json:"reason"`
+	At      time.Time     `json:"at"`
+	Against string        `json:"against,omitempty"` // the current version it was compared with
+	Tables  []TableChange `json:"tables,omitempty"`  // every table whose entry count differs from Against's
+}
+
+// TableChange is one table's entry count in the current version (Was) and in
+// a refused one (Now). A table only in the refused version has New set, one
+// missing from it Gone.
+type TableChange struct {
+	Name string `json:"name"`
+	Was  int    `json:"was"`
+	Now  int    `json:"now"`
+	New  bool   `json:"new,omitempty"`
+	Gone bool   `json:"gone,omitempty"`
+}
+
+// Approval is the last refused version someone approved.
+type Approval struct {
 	Version string    `json:"version"`
-	Build   string    `json:"build,omitempty"`
-	Reason  string    `json:"reason"`
+	Reason  string    `json:"reason"` // the gate's, overridden
 	At      time.Time `json:"at"`
 }
 
@@ -107,6 +128,7 @@ type Status struct {
 	LastError      string               `json:"last_error,omitempty"`
 	LastErrorAt    time.Time            `json:"last_error_at,omitzero"`
 	Rejected       *Rejection           `json:"rejected,omitempty"` // the newest release, while the gate refuses it
+	Approved       *Approval            `json:"approved,omitempty"`
 	GateFailures   int                  `json:"gate_failures"`
 
 	AssetPath    string       `json:"asset_path,omitempty"` // where forever.json.gz last redirected to
@@ -130,6 +152,7 @@ type Syncer struct {
 	APIInterval time.Duration // the API fallback; 6h if zero
 	Now         func() time.Time
 
+	mu  sync.Mutex // Check and Approve, one at a time
 	st  Status
 	cur *Current
 }
@@ -158,11 +181,19 @@ func (s *Syncer) Load(ctx context.Context) error {
 	return nil
 }
 
-// Status returns a copy of the state (tests, the API).
-func (s *Syncer) Status() Status { return s.st }
+// Status returns a copy of the state (tests, -once).
+func (s *Syncer) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.st
+}
 
 // Current returns the version being served, or nil.
-func (s *Syncer) Current() *Current { return s.cur }
+func (s *Syncer) Current() *Current {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cur
+}
 
 // Run checks every interval until ctx ends.
 func (s *Syncer) Run(ctx context.Context, interval time.Duration) {
@@ -181,6 +212,8 @@ func (s *Syncer) Run(ctx context.Context, interval time.Duration) {
 // Check runs one check and writes status.json. A version the gate refuses
 // is not an error of the check: it is recorded in Status.Rejected.
 func (s *Syncer) Check(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	now := s.now()
 	err := s.check(ctx, now)
 	s.st.LastCheck = now
@@ -195,6 +228,47 @@ func (s *Syncer) Check(ctx context.Context) error {
 	s.Metrics.checked(err)
 	s.Metrics.observe(s)
 	return err
+}
+
+// ErrNotRejected is Approve's answer for a version that is not the one
+// refused.
+var ErrNotRejected = errors.New("not the refused version")
+
+// Approve takes the refused version without the gate: writes its tables and
+// flips current.json. version must name Status.Rejected, so an approval
+// cannot land on a release nobody looked at. A dump that does not decode
+// cannot be approved.
+func (s *Syncer) Approve(ctx context.Context, version string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.st.Rejected
+	if r == nil {
+		return fmt.Errorf("%w: no version is refused", ErrNotRejected)
+	}
+	if r.Version != version || s.st.Release == nil || s.st.Release.Version != version {
+		return fmt.Errorf("%w: %s is", ErrNotRejected, r.Version)
+	}
+	now := s.now()
+	reason := r.Reason
+	err := s.sync(ctx, s.st.Release, now, true)
+	if err == nil && s.cur != nil && s.cur.Version == version {
+		s.st.Approved = &Approval{Version: version, Reason: reason, At: now}
+		s.Log.Warn("version approved", "version", version, "overridden", reason)
+	} else if err == nil {
+		err = errors.New(s.st.Rejected.Reason) // it does not decode
+	}
+	if perr := putJSON(ctx, s.Blob, StatusKey, s.st); perr != nil {
+		err = errors.Join(err, perr)
+	}
+	s.Metrics.observe(s)
+	return err
+}
+
+// Rejected returns the refused version, or nil.
+func (s *Syncer) Rejected() *Rejection {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.st.Rejected
 }
 
 func (s *Syncer) check(ctx context.Context, now time.Time) error {
@@ -242,7 +316,7 @@ func (s *Syncer) check(ctx context.Context, now time.Time) error {
 	if s.st.Rejected != nil && s.st.Rejected.Version == rel.Version {
 		return nil
 	}
-	return s.sync(ctx, rel, now)
+	return s.sync(ctx, rel, now, false)
 }
 
 // fetch returns the stored raw asset, or downloads and stores it.
@@ -275,7 +349,8 @@ func (s *Syncer) fetch(ctx context.Context, rel *ReleaseInfo, name string, now t
 	return body, nil
 }
 
-func (s *Syncer) sync(ctx context.Context, rel *ReleaseInfo, now time.Time) error {
+// sync takes rel: past the gate, or without it when approved.
+func (s *Syncer) sync(ctx context.Context, rel *ReleaseInfo, now time.Time, approved bool) error {
 	gz, err := s.fetch(ctx, rel, DumpAsset, now)
 	if err != nil {
 		return err
@@ -289,16 +364,16 @@ func (s *Syncer) sync(ctx context.Context, rel *ReleaseInfo, now time.Time) erro
 	}
 	d, err := fdb.Open(gz)
 	if err != nil {
-		s.reject(rel, "", err.Error(), now)
+		s.reject(rel, "", err.Error(), nil, now)
 		return nil
 	}
 	tables, err := d.Encode()
 	if err != nil {
-		s.reject(rel, d.Build, err.Error(), now)
+		s.reject(rel, d.Build, err.Error(), nil, now)
 		return nil
 	}
-	if err := Gate(s.cur, d, tables); err != nil {
-		s.reject(rel, d.Build, err.Error(), now)
+	if err := Gate(s.cur, d, tables); err != nil && !approved {
+		s.reject(rel, d.Build, err.Error(), tables, now)
 		return nil
 	}
 	counts := make(map[string]fdb.Table, len(tables))
@@ -332,8 +407,11 @@ func (s *Syncer) sync(ctx context.Context, rel *ReleaseInfo, now time.Time) erro
 	return nil
 }
 
-func (s *Syncer) reject(rel *ReleaseInfo, build, reason string, now time.Time) {
+func (s *Syncer) reject(rel *ReleaseInfo, build, reason string, tables []*fdb.Table, now time.Time) {
 	s.st.Rejected = &Rejection{Version: rel.Version, Build: build, Reason: reason, At: now}
+	if s.cur != nil && tables != nil {
+		s.st.Rejected.Against, s.st.Rejected.Tables = s.cur.Version, Changes(s.cur, tables)
+	}
 	s.st.GateFailures++
 	s.st.LastError, s.st.LastErrorAt = "version "+rel.Version+" rejected: "+reason, now
 	s.Metrics.gateFailed()
@@ -342,11 +420,8 @@ func (s *Syncer) reject(rel *ReleaseInfo, build, reason string, now time.Time) {
 
 // Gate says whether d may replace cur: meta.build must not be older than
 // cur's, and every table of cur with entries must keep at least MinShare of
-// them. Any version passes when there is none yet.
-//
-// forever-db lists the entries it removed from a table t on purpose in a
-// table named t+GoneSuffix (slagone for sla), so those count toward t's
-// share: a deliberate prune passes, an unexplained shrink does not.
+// them. Any version passes when there is none yet. A refused version is
+// taken only when someone approves it (Approve).
 //
 // meta.build is a date and forever-db releases up to several times a day,
 // so a release with the same build date as the current one passes.
@@ -373,22 +448,40 @@ func Gate(cur *Current, d *fdb.Dump, tables []*fdb.Table) error {
 			continue
 		}
 		now, ok := got[n]
-		gone := got[n+GoneSuffix]
 		switch {
 		case !ok:
 			reasons = append(reasons, fmt.Sprintf("table %s is gone (had %d)", n, was))
-		case float64(now+gone) < MinShare*float64(was):
-			msg := fmt.Sprintf("table %s has %d entries, under %.0f%% of %d", n, now, MinShare*100, was)
-			if gone > 0 {
-				msg = fmt.Sprintf("table %s has %d entries and %s%s lists %d removed, under %.0f%% of %d", n, now, n, GoneSuffix, gone, MinShare*100, was)
-			}
-			reasons = append(reasons, msg)
+		case float64(now) < MinShare*float64(was):
+			reasons = append(reasons, fmt.Sprintf("table %s has %d entries, under %.0f%% of %d", n, now, MinShare*100, was))
 		}
 	}
 	if reasons != nil {
 		return errors.New(strings.Join(reasons, "; "))
 	}
 	return nil
+}
+
+// Changes lists every table whose entry count differs between cur and
+// tables, by name.
+func Changes(cur *Current, tables []*fdb.Table) []TableChange {
+	var out []TableChange
+	seen := make(map[string]bool, len(tables))
+	for _, t := range tables {
+		seen[t.Name] = true
+		was, ok := cur.Tables[t.Name]
+		if !ok {
+			out = append(out, TableChange{Name: t.Name, Now: t.Entries, New: true})
+		} else if was.Entries != t.Entries {
+			out = append(out, TableChange{Name: t.Name, Was: was.Entries, Now: t.Entries})
+		}
+	}
+	for n, t := range cur.Tables {
+		if !seen[n] {
+			out = append(out, TableChange{Name: n, Was: t.Entries, Gone: true})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 func getJSON(ctx context.Context, b blob.Store, key string, v any) error {

@@ -24,7 +24,7 @@ spec:
 
         # The gate refuses a release whose meta.build is older, that does
         # not decode, or loses more than 10% of any table's entries. The
-        # previous version keeps being served.
+        # previous version keeps being served until someone approves one.
         - alert: WowGamedataReleaseRejected
           expr: max(wowgd_gate_rejected) > 0
           for: 5m
@@ -32,7 +32,7 @@ spec:
             severity: warning
           annotations:
             summary: "wow-gamedata refused forever-db's newest release and is serving an older one"
-            description: "status.json in the wow-gamedata bucket has rejected.reason and the version; the release is kept under raw/<version>/ for a look. A table that forever-db shrank on purpose will be refused by every later release too, until the gate or the current version changes. wowgd_gate_failures_total counts every refusal."
+            description: "Every later release is refused too until one is approved. Runbook: k8s/manifests/wow-gamedata/README.md, \"Approving a refused release\". In short: `kubectl -n wow-gamedata exec deploy/wow-gamedata -c wow-gamedata -- /bin/wow-gamedata -rejected` shows the version, the reason and every table whose count changed; check forever-db's commits since the current version for why; if deliberate, run the same with `-approve <version>`."
 
         # forever-db publishes only when its data changed, usually once or
         # several times a day.
