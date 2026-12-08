@@ -26,7 +26,8 @@
 //	RELOAD_INTERVAL how often the API looks for a new current.json or recipe
 //	                file (default 1m)
 //	LISTEN          the API, /healthz and /metrics, default [::]:8080
-//	ADMIN_LISTEN    the approval endpoints, default 127.0.0.1:8081: loopback, so
+//	ADMIN_LISTEN    the approval endpoints, default 127.0.0.1:8082 (8081 is the
+//	                spiffe-helper sidecar's health port): loopback, so
 //	                only a process in the pod reaches them (kubectl exec)
 //
 // Flags:
@@ -87,7 +88,7 @@ func main() {
 	approve := flag.String("approve", "", "have the running service take this refused version")
 	flag.Parse()
 	if *rejected || *approve != "" {
-		if err := admin(env("ADMIN_LISTEN", "127.0.0.1:8081"), *approve); err != nil {
+		if err := admin(env("ADMIN_LISTEN", "127.0.0.1:8082"), *approve); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -160,7 +161,7 @@ func run(log *slog.Logger, once bool) error {
 		}
 	}()
 
-	adm := &http.Server{Addr: env("ADMIN_LISTEN", "127.0.0.1:8081"), Handler: adminMux(s), ReadHeaderTimeout: 10 * time.Second}
+	adm := &http.Server{Addr: env("ADMIN_LISTEN", "127.0.0.1:8082"), Handler: adminMux(s), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := adm.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("admin http", "error", err)

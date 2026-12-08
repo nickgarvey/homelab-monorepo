@@ -80,7 +80,7 @@ and refuses each later release the same way, until someone approves one.
 If the change looks broken, leave it: the alert stays until forever-db
 publishes a release that passes or is approved.
 
-The two commands call an admin listener on `127.0.0.1:8081` in the pod
+The two commands call an admin listener on `127.0.0.1:8082` in the pod
 (`ADMIN_LISTEN`). It is loopback only, so being allowed to `kubectl exec`
 into the pod is what authorizes an approval.
 
