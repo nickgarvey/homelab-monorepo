@@ -126,6 +126,7 @@ local ADVICE = {
     {id = 274971, name = "Briny Seafood Stew", action = "list", house = 116, price = 1600, expiries = 0, target = 0, vendor = 0},
     {id = 254140, name = "Pattern: Bottomless Reagent Bag", action = "stop", house = 116, price = 0, expiries = 0, target = 0, vendor = 0},
     {id = 2592, name = "Wool Cloth", action = "hold", house = 110, price = 500, expiries = 0, target = 0, vendor = 33},
+    {id = 18255, name = "Runn Tum Tuber", action = "list", house = 116, price = 1500, expiries = 0, target = 0, vendor = 5, probe = true},
   },
 }
 
@@ -144,6 +145,8 @@ check(lines[2] == "Relist on: |cffff9a2eBooty Bay|r at ≤ 7g 33s 66c (step 1 of
   "after an expiry: relist at the step-down price: " .. tostring(lines[2]))
 lines = Tooltip(2592)
 check(lines[2] == "|cff9d9d9dHold|r: over this check's posts; list it at a later check", "hold: grey line: " .. tostring(lines[2]))
+lines = Tooltip(18255)
+check(lines[2] == "List on: |cffff9a2eBooty Bay|r at 15s 0c|cffb48cff (probe)|r", "probe: marked in purple: " .. tostring(lines[2]))
 check(#Tooltip(2589) == 1, "no line for an item with no advice")
 
 -- 2. The buy list stands in for items the advice doesn't cover; a house-less

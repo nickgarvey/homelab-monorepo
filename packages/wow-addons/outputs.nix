@@ -116,7 +116,7 @@ in
 
     # advice: a stop, two list lines (one with its key's bonus ids) and a hold at a 2h interval; a bad action or house
     # leaves the old advice in place; an empty file is valid advice.
-    printf '# id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor\n12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\n250980\tSpellblasting\tlist\t116\t73366\t1\t40100\t0\n10147\tMighty Armsplints of the Prophet\tlist\t110\t24061\t1\t26734\t2063\t12749\n2589\tLinen Cloth\thold\t116\t10\t0\t0\t3\n' > $TMPDIR/advice.tsv
+    printf '# id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor\n12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\n250980\tSpellblasting\tlist\t116\t73366\t1\t40100\t0\n10147\tMighty Armsplints of the Prophet\tlist\t110\t24061\t1\t26734\t2063\t12749\t1\n2589\tLinen Cloth\thold\t116\t10\t0\t0\t3\n' > $TMPDIR/advice.tsv
     adv() { WOW_DIR=$TMPDIR/wow ${lib.getExe package} advice "$@"; }
     adv $TMPDIR/advice.tsv --interval 2 --out $TMPDIR/adv
     lua -e "
@@ -129,6 +129,7 @@ in
       assert(s.id == 12810 and s.action == 'stop' and s.house == 116 and s.vendor == 1000, 'stop fields')
       assert(l.action == 'list' and l.price == 73366 and l.expiries == 1 and l.target == 40100, 'list fields')
       assert(#l.bonus == 0 and a.items[3].bonus == '12749', 'bonus ids')
+      assert(a.items[3].probe == true and l.probe == false, 'probe flag')
     "
     test -f $TMPDIR/adv/AuctionatorNeutralHouse_Advice.toc
     adv status $TMPDIR/adv | grep -q '^advice: 4 items (1 stop, 1 hold)'
@@ -136,6 +137,8 @@ in
     if adv $TMPDIR/bad.tsv --out $TMPDIR/adv; then echo "bad action accepted"; exit 1; fi
     printf '1\tX\tlist\t113\t0\t0\t0\t0\n' > $TMPDIR/bad.tsv
     if adv $TMPDIR/bad.tsv --out $TMPDIR/adv; then echo "bad house accepted"; exit 1; fi
+    printf '1\tX\tlist\t116\t0\t0\t0\t0\t\t2\n' > $TMPDIR/bad.tsv
+    if adv $TMPDIR/bad.tsv --out $TMPDIR/adv; then echo "bad probe accepted"; exit 1; fi
     if adv $TMPDIR/advice.tsv --interval 12 --out $TMPDIR/adv; then echo "bad interval accepted"; exit 1; fi
     grep -q 'Spellblasting' $TMPDIR/adv/Advice.lua
     printf '# nothing\n' > $TMPDIR/empty.tsv

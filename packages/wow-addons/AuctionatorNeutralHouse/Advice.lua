@@ -2,6 +2,8 @@
 -- AuctionatorNeutralHouse_Advice (written by `wow-trade advice --write`
 -- through `nix run .#wow-addons -- advice`, hourly and after every plan),
 -- with the current buy list (BuyList.lua) for items it doesn't cover yet.
+-- A list line may be a probe (bought to learn whether the item sells), and
+-- its tooltip and Selling-tab line say "(probe)" in purple.
 -- Each item is "list" on a house at a price, "hold" (not this check: over
 -- its post budget, so it waits in the bags or bank for a later one), or
 -- "stop" (vendor where a merchant buys it, else hold).
@@ -43,6 +45,7 @@ local HOUSES = {
 }
 local STOP = {hex = "ff3333", rgb = {1.0, 0.15, 0.15}}
 local HOLD = {hex = "9d9d9d", rgb = {0.55, 0.55, 0.55}}
+local PROBE = {hex = "b48cff"}
 -- Forever's post durations 1, 2, 3 in hours (as in Deposits.lua).
 local DURATION_HOURS = {2, 8, 24}
 -- The step-down's steps (wow-trade's StepDownSteps), and the slack over its
@@ -181,18 +184,21 @@ local function TipLines(entry)
   end
   local name = Colour(house.hex, house.name)
   local price = entry.price or 0
+  -- A probe (bought to learn whether it sells) says so: the stop rules
+  -- don't apply to it yet.
+  local probe = entry.probe and Colour(PROBE.hex, " (probe)") or ""
   if (entry.expiries or 0) > 0 and price > 0 then
     local step = math.min(entry.expiries, STEPS)
     local detail = "step " .. step .. " of " .. STEPS
     if (entry.target or 0) > 0 then
       detail = detail .. ", sells at " .. Money(entry.target)
     end
-    return {{"Relist on", name .. White(" at ≤ " .. Money(price) .. " (" .. detail .. ")")}}
+    return {{"Relist on", name .. White(" at ≤ " .. Money(price) .. " (" .. detail .. ")") .. probe}}
   end
   if price > 0 then
-    return {{"List on", name .. White(" at " .. Money(price))}}
+    return {{"List on", name .. White(" at " .. Money(price)) .. probe}}
   end
-  return {{"List on", name}}
+  return {{"List on", name .. probe}}
 end
 
 local function HookTooltip()

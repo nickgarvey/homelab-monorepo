@@ -61,6 +61,9 @@ type Advice struct {
 	// Bonus is the key's bonus ids, comma-separated ("" for none): the
 	// addon tells two suffixes of one item apart by them.
 	Bonus string `json:"bonus"`
+	// Probe: a probe still learning its sell-through (adviseItem); the addon
+	// marks it.
+	Probe bool `json:"probe,omitempty"`
 	// Posts is how many posts list what is held (0: nothing held, all
 	// listed); PostValue what one of them expects (postValue).
 	Posts     int    `json:"posts"`
@@ -92,6 +95,7 @@ type planRecord struct {
 		Name      string `json:"name"`
 		SellHouse int    `json:"sell_house"`
 		ListUnit  int64  `json:"list_unit"`
+		Probe     bool   `json:"probe"`
 	} `json:"items"`
 }
 
@@ -131,6 +135,7 @@ func adviceInterval(recs []planRecord) int {
 // planEntry is a plan's sell house and list price for an item.
 type planEntry struct {
 	plan      string
+	probe     bool  // bought as a probe (Pick.Probe)
 	created   int64 // unix
 	sellHouse int
 	listUnit  int64
@@ -160,7 +165,7 @@ func planEntries(recs []planRecord, now time.Time) map[string]planEntry {
 				k = strconv.Itoa(it.ItemID)
 			}
 			if _, ok := out[k]; !ok {
-				out[k] = planEntry{plan: r.Name, created: r.Created, sellHouse: it.SellHouse, listUnit: it.ListUnit}
+				out[k] = planEntry{plan: r.Name, created: r.Created, sellHouse: it.SellHouse, listUnit: it.ListUnit, probe: it.Probe}
 			}
 		}
 	}
@@ -297,7 +302,16 @@ func hasFlag(f *Flag, name string) bool {
 // expects a gain). Pure, for the tests.
 func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model modelValues, intervalH int) *Advice {
 	a := &Advice{ItemID: it.ItemID, Key: it.Key, Name: it.Name, Vendor: it.vendorValue(), House: it.Here}
+	// A probe (Pick.Probe) is bought to learn whether it sells: until its
+	// own record on the plan's house counts, it lists there at the plan's
+	// price whatever the stop and move rules say, since its low market p is
+	// why it was probed (the user's rule, 2026-12-07).
+	probing := plan != nil && plan.probe && (plan.sellHouse == HouseAlliance || plan.sellHouse == HouseBlackwater) &&
+		!plan.movedAway(it.Here, post) && !it.OwnST[plan.sellHouse].Enough()
 	switch {
+	case probing:
+		a.Action, a.rank, a.House, a.Price, a.Probe = "list", 2, plan.sellHouse, plan.listUnit, true
+		a.Why = fmt.Sprintf("probe of %s: listed to learn its sell-through on %d", plan.plan, plan.sellHouse)
 	case hasFlag(f, "stop"):
 		a.Action, a.rank, a.Why = "stop", 0, f.Action
 		return a
@@ -374,7 +388,7 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model mod
 	units := postUnits(m.Kind, held)
 	p := postChance(o.PSell, units)
 	day := dayValue(o.PSell, units, o.NetUnit, o.DepositUnit, intervalH)
-	if short := postShortfall(p, day); valued && a.Posts > 0 && short != "" {
+	if short := postShortfall(p, day); valued && a.Posts > 0 && short != "" && !a.Probe {
 		// The flags stop such an item on the house they judge; this catches
 		// the advice's own house (a plan's) and an item they can't judge.
 		a.Action, a.rank = "stop", 0
@@ -497,9 +511,13 @@ func tsvName(s string, id int) string {
 // adviceTSV is the file `wow-addons advice` reads.
 func adviceTSV(items []Advice) string {
 	var b strings.Builder
-	b.WriteString("# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\tbonus ids\n")
+	b.WriteString("# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\tbonus ids\tprobe\n")
 	for _, a := range items {
-		fmt.Fprintf(&b, "%d\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", a.ItemID, tsvName(a.Name, a.ItemID), a.Action, a.House, a.Price, a.Expiries, a.Target, a.Vendor, a.Bonus)
+		probe := 0
+		if a.Probe {
+			probe = 1
+		}
+		fmt.Fprintf(&b, "%d\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\t%d\n", a.ItemID, tsvName(a.Name, a.ItemID), a.Action, a.House, a.Price, a.Expiries, a.Target, a.Vendor, a.Bonus, probe)
 	}
 	return b.String()
 }

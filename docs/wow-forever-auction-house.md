@@ -1079,6 +1079,11 @@ the game reads it at login or `/reload`.
   has no record of most gear, and with a vendor price of 0 the advice
   never said to vendor Tunnel Pick (49s 63c at a merchant, 49s 50c on
   110) on 2026-12-05.
+- **Probes:** a probe (bought from the epsilon to learn whether an item
+  sells) lists on its plan's house at the plan's price until its own
+  sell-through there counts, whatever the stop and move rules say: its low
+  market p is why it was probed. The tooltip and Selling tab mark it
+  "(probe)" in purple (the user's rule, 2026-12-07).
 - **Post budget:** items with something held (in bags, bank or mail) need
   a post: one per commodity stack, one per copy of an auction. Those with a
   list action are ranked by what a post expects (as the flags judge it; an

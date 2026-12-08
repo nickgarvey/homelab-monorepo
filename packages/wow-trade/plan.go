@@ -674,6 +674,7 @@ func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
 		Qty       int    `json:"qty"`
 		MaxUnit   int64  `json:"max_unit"`
 		ListUnit  int64  `json:"list_unit"`
+		Probe     bool   `json:"probe,omitempty"`
 	}
 	rec := struct {
 		Name      string    `json:"name"`
@@ -683,7 +684,7 @@ func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
 		Items     []recItem `json:"items"`
 	}{Name: r.Name, Created: now.Unix(), IntervalH: r.IntervalH, HorizonH: r.HorizonH}
 	for _, it := range items {
-		rec.Items = append(rec.Items, recItem{it.ItemID, it.Key, it.Name, it.Method, it.BuyHouse, it.SellHouse, it.Qty, it.MaxUnit, it.ListUnit})
+		rec.Items = append(rec.Items, recItem{it.ItemID, it.Key, it.Name, it.Method, it.BuyHouse, it.SellHouse, it.Qty, it.MaxUnit, it.ListUnit, it.Probe})
 	}
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {

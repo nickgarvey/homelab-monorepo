@@ -388,7 +388,8 @@ buy_list() {
 # advice`'s TSV, one item per line: item id, name, action (list, hold or stop),
 # house (110, 116, or 0), price per unit, expiries in the current price run,
 # the price that sells, vendor sell per unit (copper), and optionally the item
-# key's bonus ids (comma-separated; empty for none), which tell suffixes apart. Lines starting with #
+# key's bonus ids (comma-separated; empty for none), which tell suffixes apart,
+# and optionally probe (1: a probe still learning its sell-through). Lines starting with #
 # are skipped. --interval is the agreed check interval in hours.
 advice_addon="AuctionatorNeutralHouse_Advice"
 
@@ -428,13 +429,14 @@ advice() {
     }
     /^#/ || /^[[:space:]]*$/ { next }
     {
-      if (NF != 8 && NF != 9) fail("want 8 or 9 tab-separated fields, got " NF)
-      if (NF == 9 && $9 !~ /^[0-9,]*$/) fail("the bonus ids must be comma-separated whole numbers")
+      if (NF < 8 || NF > 10) fail("want 8 to 10 tab-separated fields, got " NF)
+      if (NF >= 9 && $9 !~ /^[0-9,]*$/) fail("the bonus ids must be comma-separated whole numbers")
+      if (NF == 10 && $10 !~ /^[01]$/) fail("probe must be 0 or 1")
       if ($3 != "list" && $3 != "hold" && $3 != "stop") fail("the action must be list, hold or stop")
       if ($4 !~ /^(0|110|116)$/) fail("the house must be 110, 116 or 0 (unknown)")
       if ($1 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/ || $7 !~ /^[0-9]+$/ || $8 !~ /^[0-9]+$/) fail("id, price, expiries, target and vendor must be whole numbers")
       if ($2 == "" || $2 ~ /["\\^]/) fail("the name must be set and can'"'"'t hold \" \\ or ^")
-      printf "    {id = %d, name = \"%s\", action = \"%s\", house = %d, price = %d, expiries = %d, target = %d, vendor = %d, bonus = \"%s\"},\n", $1, $2, $3, $4, $5, $6, $7, $8, (NF == 9 ? $9 : "")
+      printf "    {id = %d, name = \"%s\", action = \"%s\", house = %d, price = %d, expiries = %d, target = %d, vendor = %d, bonus = \"%s\", probe = %s},\n", $1, $2, $3, $4, $5, $6, $7, $8, (NF >= 9 ? $9 : ""), (NF == 10 && $10 == "1" ? "true" : "false")
       n++
     }
     END {

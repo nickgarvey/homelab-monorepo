@@ -158,7 +158,10 @@ The commands apply the rules; you look for what the rules can't see.
   Don't drop one for a thin market or a low p, which are why it is a probe.
   Do question one whose price is a single seller's wall or a reset (the price
   rules still apply, but an ask nobody has paid in a week is not a sale
-  price). At the next check, say which probes sold. A probed item whose own
+  price). The advice lists a probe on its plan's house at the plan's
+  price, marked "(probe)" in purple in game, until its own record there
+  counts; the stop rules don't apply to it before then. At the next check,
+  say which probes sold. A probed item whose own
   record now counts either becomes a normal pick (sold 35%+) or stops being
   probed.
 - **Flags.** Before relaying a move, look at both houses' price and p in

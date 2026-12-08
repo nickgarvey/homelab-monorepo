@@ -183,13 +183,13 @@ func TestAdviceTSV(t *testing.T) {
 		{ItemID: 5750, Name: `Warchief's "Girdle"`, Action: "list", House: 110, Price: 6070},
 		{ItemID: 12810, Name: "Enchanted Leather", Action: "stop", House: 116, Vendor: 1000},
 		{ItemID: 5784, Name: "", Action: "stop"},
-		{ItemID: 10147, Name: "Mighty Armsplints of the Prophet", Action: "list", House: 110, Price: 24061, Bonus: "12749"},
+		{ItemID: 10147, Name: "Mighty Armsplints of the Prophet", Action: "list", House: 110, Price: 24061, Bonus: "12749", Probe: true},
 	})
-	want := "# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\tbonus ids\n" +
-		"5750\tWarchief's Girdle\tlist\t110\t6070\t0\t0\t0\t\n" +
-		"12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\t\n" +
-		"5784\titem 5784\tstop\t0\t0\t0\t0\t0\t\n" +
-		"10147\tMighty Armsplints of the Prophet\tlist\t110\t24061\t0\t0\t0\t12749\n"
+	want := "# item id\tname\taction\thouse\tprice\texpiries\ttarget\tvendor (copper)\tbonus ids\tprobe\n" +
+		"5750\tWarchief's Girdle\tlist\t110\t6070\t0\t0\t0\t\t0\n" +
+		"12810\tEnchanted Leather\tstop\t116\t0\t0\t0\t1000\t\t0\n" +
+		"5784\titem 5784\tstop\t0\t0\t0\t0\t0\t\t0\n" +
+		"10147\tMighty Armsplints of the Prophet\tlist\t110\t24061\t0\t0\t0\t12749\t1\n"
 	if got != want {
 		t.Errorf("got %q", got)
 	}
@@ -306,5 +306,23 @@ func TestAdviseUnjudgedPostValue(t *testing.T) {
 	}
 	if a := adviseItem(mk(50000), nil, nil, nil, nil, 8); a == nil || a.Action != "list" || a.PostValue < MinLowPPostValue {
 		t.Errorf("5g: %+v", a)
+	}
+}
+
+// A probe lists on its plan's house at the plan's price though the flags
+// stop it, until its own record there counts.
+func TestAdviseProbe(t *testing.T) {
+	it := FlagItem{Key: "18255", ItemID: 18255, Name: "Runn Tum Tuber", Units: 6, VendorSell: 5,
+		Market: map[int]MarketRow{116: {Kind: "commodity", Floor: 1500}}, OwnST: map[int]OwnSellThrough{}}
+	stop := &Flag{Key: "18255", Flags: []string{"stop"}, Action: "stop listing"}
+	plan := &planEntry{plan: "Plan: Dec 7, 19:05", sellHouse: 116, listUnit: 1500, probe: true}
+	a := adviseItem(it, stop, plan, nil, nil, 8)
+	if a == nil || a.Action != "list" || a.House != 116 || !a.Probe || !strings.Contains(a.Why, "probe of Plan: Dec 7, 19:05") {
+		t.Errorf("probe: %+v", a)
+	}
+	// Once its own record on 116 counts, the rules judge it again.
+	it.OwnST[116] = OwnSellThrough{Listings: 3, Sold: 0, Expired: 6}
+	if a := adviseItem(it, stop, plan, nil, nil, 8); a == nil || a.Action != "stop" || a.Probe {
+		t.Errorf("probe with a record: %+v", a)
 	}
 }
