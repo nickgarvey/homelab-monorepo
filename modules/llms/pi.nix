@@ -9,7 +9,7 @@
 # module this depends on arrives from modules/home/ngarvey.nix, imported
 # alongside this one there.
 #
-# Three things about pi.nix (the upstream flake) that shape what this module can
+# Four things about pi.nix (the upstream flake) that shape what this module can
 # do, all from its coding-agent/options.nix:
 #   - It installs pi by wrapping the binary in a shell script that carries the
 #     settings, models and environment. Config and package therefore cannot be
@@ -18,6 +18,9 @@
 #   - `settings` is jq-merged into the existing settings.json on every launch
 #     rather than symlinked, so pi's own writes to that file (lastChangelogVersion,
 #     an in-app theme switch) survive. The keys set below are put back each launch.
+#   - `mcp` is jq-merged into ~/.pi/agent/mcp.json the same way: the MCP
+#     servers pi reaches (the browser-sessions gateway module, signed in with
+#     pi's own OAuth).
 #   - `models` is installed only when ~/.pi/agent/models.json does not exist; it
 #     never overwrites one. After editing pi-models.json, delete that file
 #     to pick the change up.
@@ -113,6 +116,24 @@ in
         defaultThinkingLevel = "medium";
         defaultProvider = "deepseek";
         defaultModel = "deepseek-v4-flash";
+      };
+
+      # Merged into ~/.pi/agent/mcp.json on each launch, like settings.
+      # browser: the browser-sessions module of the MCP gateway
+      # (k8s/manifests/mcp-browser). Deferred, so its 46 tools enter the
+      # context only when tool_search loads them. Sign in once with
+      # `pi mcp login browser` (Authelia client pi-browser); pi keeps and
+      # refreshes the token in ~/.pi/agent/mcp-auth.json.
+      mcp.mcpServers.browser = {
+        url = "https://mcp.home.garvey.sh/browser/mcp";
+        description = "Disposable Chromium browsers whose traffic exits the internet from a Linode in a region you pick: start_session, Playwright and computer-use tools, end_session.";
+        exposure = "deferred";
+        # start_session waits up to 50 s for a session to be ready.
+        timeout = 120;
+        oauth = {
+          clientId = "pi-browser";
+          scope = "openid offline_access";
+        };
       };
     };
   };

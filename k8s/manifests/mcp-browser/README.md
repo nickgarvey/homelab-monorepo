@@ -2,8 +2,10 @@
 
 The browser-sessions MCP server (`packages/browser-sessions`) at
 `https://mcp.home.garvey.sh/browser/mcp`, behind the gateway in `manifests/mcp`
-(Authelia client `claude-browser`). It gives Claude browsers whose traffic
-leaves the internet from a Linode in a region Claude picks. Design: ait epic
+(Authelia clients `claude-browser` for claude.ai and `pi-browser` for pi on the
+workstations, `modules/llms/pi.nix`). It gives agents browsers whose traffic
+leaves the internet from a Linode in a region they pick. How agents use it:
+`.agents/skills/browser-session/SKILL.md`. Design: ait epic
 nix-8nhR0.
 
 A session is two disposable machines, both named `bs-<id>`:
