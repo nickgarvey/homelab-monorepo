@@ -17,6 +17,14 @@ data:
           model: openai/qwen3.8-flash-next
           api_base: http://wabbajack.home.garvey.sh:8080/v1
           api_key: sk-unused
+      # Qwen4-35B-A3B on the ninfer container on talos's RTX 5090
+      # (packages/ninfer/outputs.nix). Down whenever talos is off or the
+      # container is stopped. ninfer checks NINFER_API_KEY (README.md, "ninfer").
+      - model_name: qwen4-35b-a3b
+        litellm_params:
+          model: openai/qwen4-35b-a3b
+          api_base: http://talos.home.garvey.sh:8080/v1
+          api_key: os.environ/NINFER_API_KEY
       # DeepSeek V4 Flash, for the pi agent, under its own name so it can move
       # back to qwen3.8-flash-next (or elsewhere) on its own.
       - model_name: pi

@@ -1,4 +1,4 @@
-# NInfer inference engine (Qwen3.8-27B, RTX 5090 / sm_120a). Imported by packages/outputs.nix.
+# NInfer inference engine (Qwen4-35B-A3B and other Qwen checkpoints, RTX 5090 / sm_120a). Imported by packages/outputs.nix.
 { nixpkgs, system }:
 let
   # Upstream compiles for sm_120a and nothing else, so there is no point
@@ -16,20 +16,20 @@ let
   ninferFor = system:
     let
       pkgs = pkgsFor system;
-      # 13.1 is the minimum upstream accepts and stays at or under the
-      # driver's advertised CUDA version. The default cudaPackages (12.9)
-      # is too old.
-      cuda = pkgs.cudaPackages_13_1;
+      # 13.4 is upstream's development toolkit and stays at or under the
+      # driver's advertised CUDA version (13.5 on talos). The default
+      # cudaPackages (12.9) is too old.
+      cuda = pkgs.cudaPackages_13_4;
     in
     cuda.backendStdenv.mkDerivation {
       pname = "ninfer";
-      version = "0-unstable-2026-11-24";
+      version = "0-unstable-2026-12-07";
 
       src = pkgs.fetchFromGitHub {
         owner = "Neroued";
         repo = "ninfer";
-        rev = "9ebb72ed756ecbec5dbc18ee22d58fc08575e129";
-        hash = "sha256-pJYoDZX/X/yUwuHpRLsfk25SJw79a4Pk+PI8K2qU3uY=";
+        rev = "dc60e8e94c3562386389b3ded024223e7000ffd1";
+        hash = "sha256-mVhOHklZs6gLrV1dQ9NEjXoZQZax8KRLqK8VJM3kg1s=";
       };
 
       nativeBuildInputs = [
@@ -75,6 +75,7 @@ let
         runHook preInstall
         install -Dm755 apps/ninfer       $out/bin/ninfer
         install -Dm755 apps/ninfer-serve $out/bin/ninfer-serve
+        install -Dm755 apps/ninfer-perplexity $out/bin/ninfer-perplexity
         mkdir -p $out/lib
         cp -P lib/*.so* $out/lib/
         runHook postInstall
@@ -88,21 +89,19 @@ let
       };
     };
 
-  # The model artifact is 17 GiB and host-specific, so it stays out of the
-  # image and is bind-mounted at /models. The CUDA driver is likewise a
-  # host concern: the nvidia-container-toolkit CDI device injects the
+  # The model artifact (34 GiB for Qwen4-35B-A3B) is host-specific, so it
+  # stays out of the image. /models is bind-mounted and holds the artifact
+  # and ninfer.toml, the serve config that picks the model and its settings
+  # (upstream's examples/configs/ are the starting point). The config must
+  # set server.host = "0.0.0.0" and port 8080. The CUDA driver is likewise
+  # a host concern: the nvidia-container-toolkit CDI device injects the
   # driver libraries at the /run/opengl-driver/lib path the binaries
   # already carry on their runpath.
   #
-  #   docker run -d --name ninfer --device nvidia.com/gpu=all \
-  #     -v /path/to/qwen3_8_27b.ninfer:/models/model.ninfer:ro \
-  #     -p 8080:8080 oci.garvey.sh/ninfer:<tag>
+  #   docker run -d --name ninfer --restart unless-stopped \
+  #     --device nvidia.com/gpu=all -v /srv/models:/models:ro \
+  #     -p 127.0.0.1:8080:8080 oci.garvey.sh/ninfer:<tag>
   #
-  # --max-context is 8192 by default, which is too small to hold pi's tool
-  # schemas — the agent gets a 400 context_length_exceeded before it says
-  # anything. 128k costs 8.46 GiB of KV cache and leaves ~5 GiB of the
-  # 5090's VRAM free; ~192k is the wall for bf16 KV. Cold prefill runs at
-  # ~2650 tok/s, so a full 128k prompt is ~50 s to first token.
   # The engine reads only v3 artifacts; upstream's
   # tools/upgrade_ninfer_v2_to_v3.py converts an older download.
   dockerImageFor = system:
@@ -137,13 +136,8 @@ let
       config = {
         Cmd = [
           "/bin/ninfer-serve"
-          "/models/model.ninfer"
-          "--host"
-          "0.0.0.0"
-          "--port"
-          "8080"
-          "--max-context"
-          "131072"
+          "--config"
+          "/models/ninfer.toml"
         ];
         ExposedPorts = { "8080/tcp" = { }; };
         Volumes = { "/models" = { }; };

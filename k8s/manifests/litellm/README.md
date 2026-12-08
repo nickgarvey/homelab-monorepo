@@ -10,6 +10,7 @@ An OpenAI-compatible proxy in front of the models the cluster uses
 | `habit-helper` | GPT-6.1 Sol through the Responses API (`openai/responses/gpt-6.1-sol`), with the key in `OPENAI_API_KEY` |
 | `habit-admin` | DeepSeek V4 Flash (`deepseek/deepseek-v4-flash`), with the key in `DEEPSEEK_API_KEY` |
 | `flake-fixer` | Claude Sonnet 5.5 (`anthropic/claude-sonnet-5-5`), with the key in `ANTHROPIC_API_KEY`; prices set in `configmap.yaml` for its budget |
+| `qwen4-35b-a3b` | Qwen4-35B-A3B on the ninfer container on talos (RTX 5090), with its key in `NINFER_API_KEY` ("ninfer" below); down when talos is off or the container is stopped |
 
 Secrets come from OpenBao, mounted by `secret-provider-class.yaml`
 (docs/openbao.md, "Pod secrets"), one file per ServiceAccount:
@@ -40,7 +41,7 @@ answers 401. There are three kinds:
 
   | Alias | Models | agent-token grants |
   |---|---|---|
-  | `pi` | `pi`, `qwen3.8-flash-next` | `/agent/pi/` |
+  | `pi` | `pi`, `qwen3.8-flash-next`, `qwen4-35b-a3b` | `/agent/pi/` |
   | `habit-helper` | `habit-helper` | `/agent/habit-helper/` |
   | `habit-admin` | `habit-admin` | `/agent/habit-admin/` |
 
@@ -141,6 +142,28 @@ printf '"%s"' "$(tr -d '\n' < key-file)" | sops set --value-stdin \
 (cd k8s && homelab-secrets push secrets/openbao/litellm/litellm.yaml)
 kubectl -n litellm rollout restart deploy/litellm
 ```
+
+## ninfer
+
+`qwen4-35b-a3b` is the ninfer container on talos (`packages/ninfer/outputs.nix`),
+reached at `talos.home.garvey.sh:8080` (opened in talos's firewall). ninfer
+answers only calls with its key, `server.api_key` in `/srv/models/ninfer.toml` on
+talos. The same key is `NINFER_API_KEY` (`secrets.ninfer` in
+`secrets/openbao/litellm/litellm.yaml`) and `ninfer-api-key` in
+`secrets/llm-api-keys.yaml` (local pi on talos). To replace it, generate one and
+put it in all three, from the repo root:
+
+```sh
+key=$(openssl rand -hex 32)
+printf '"%s"' "$key" | sops set --value-stdin \
+  k8s/secrets/openbao/litellm/litellm.yaml '["secrets"]["ninfer"]["NINFER_API_KEY"]'
+printf '"%s"' "$key" | sops set --value-stdin secrets/llm-api-keys.yaml '["ninfer-api-key"]'
+ssh talos "sed -i 's/^api_key = .*/api_key = \"$key\"/' /srv/models/ninfer.toml && docker restart ninfer"
+(cd k8s && homelab-secrets push secrets/openbao/litellm/litellm.yaml)
+kubectl -n litellm rollout restart deploy/litellm
+```
+
+and deploy talos for local pi.
 
 ## Apply (from `k8s/`)
 

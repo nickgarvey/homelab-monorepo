@@ -24,19 +24,19 @@
     "ninfer": {
       "baseUrl": "http://127.0.0.1:8080/v1",
       "api": "openai-completions",
-      "apiKey": "ninfer",
+      "apiKey": "NINFER_API_KEY",
       "compat": {
         "supportsReasoningEffort": true
       },
       "models": [
         {
-          "id": "qwen3.8-27b",
-          "name": "Qwen3.8 27B (NInfer local)",
+          "id": "qwen4-35b-a3b",
+          "name": "Qwen4 35B-A3B (NInfer local)",
           "reasoning": true,
           "input": [
             "text"
           ],
-          "contextWindow": 131072,
+          "contextWindow": 262144,
           "maxTokens": 32768,
           "cost": {
             "input": 0,

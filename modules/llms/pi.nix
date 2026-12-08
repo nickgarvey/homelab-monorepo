@@ -85,6 +85,13 @@ in
       owner = "ngarvey";
     };
 
+    # The key the local ninfer server checks (k8s/manifests/litellm/README.md,
+    # "ninfer"), read by the ninfer provider in pi-models.json.
+    sops.secrets.ninfer-api-key = lib.mkIf cfg.ninfer.enable {
+      sopsFile = ../../secrets/llm-api-keys.yaml;
+      owner = "ngarvey";
+    };
+
     home-manager.sharedModules = [ inputs.pi-nix.homeModules.default ];
 
     home-manager.users.ngarvey.programs.pi.coding-agent = {
@@ -95,6 +102,9 @@ in
       environment.OPENAI_API_KEY.file = config.sops.secrets.openai-api-key.path;
       environment.AWS_BEARER_TOKEN_BEDROCK.file = config.sops.secrets.bedrock-api-key.path;
       environment.AWS_REGION.value = "us-east-1";
+      environment.NINFER_API_KEY = lib.mkIf cfg.ninfer.enable {
+        file = config.sops.secrets.ninfer-api-key.path;
+      };
 
       models = pkgs.writeText "pi-models.json" (builtins.toJSON hostModels);
 
