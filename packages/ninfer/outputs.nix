@@ -109,10 +109,17 @@ let
   # (modules/desktop/common-workstation.nix), hence both -p. The image
   # tag (oci.garvey.sh/ninfer:<tag>) is applied by hand after `docker load`.
   #
-  # Startup places experts by the VRAM free at that moment. With desktop
-  # apps holding some, it can try CPU expert offload, which Qwen4 lacks
-  # ("routed_swiglu CPU: unsupported profile"); the restart policy retries
-  # until a start fits.
+  # The 5090 also drives talos's display, and ninfer takes all free VRAM but
+  # memory_headroom at startup and never returns it. With 1GiB the desktop
+  # ran out of window buffers within a minute, so talos's ninfer.toml keeps
+  # 4GiB. What is left after the 20.2 GiB of weights and ~1.2 GiB of
+  # runtime then bounds the rest: talos runs upstream's
+  # rtx5090-qwen4-35b-a3b example with max_context = 131072 and
+  # vision.memory_budget = "256MiB" (which reads a 1920x1080 image, ~2k
+  # prompt tokens). A config that does not fit fails at startup with
+  # "routed_swiglu CPU: unsupported profile": the planner falls back to
+  # CPU expert offload, which Qwen4 lacks. Stop ninfer before gaming; WoW
+  # alone peaks at ~6.3 GiB.
   #
   # The engine reads only v3 artifacts; upstream's
   # tools/upgrade_ninfer_v2_to_v3.py converts an older download.

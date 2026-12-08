@@ -54,9 +54,10 @@
           "name": "Qwen4 35B-A3B (litellm, ninfer on talos)",
           "reasoning": true,
           "input": [
-            "text"
+            "text",
+            "image"
           ],
-          "contextWindow": 262144,
+          "contextWindow": 131072,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
