@@ -1,0 +1,74 @@
+# The API has no authentication of its own, so only the WoW Forever MCP front
+# end (namespace mcp-wow-forever) may call it; Prometheus scrapes /metrics on
+# the same port. Egress: DNS, GitHub (forever-db's releases: the HEAD on
+# github.com, the API, and the asset download it redirects to; IPv4-only,
+# reached as DNS64 addresses through the router's NAT64, which toFQDNs
+# follows), and RGW. The namespace is excluded from
+# manifests/cilium/pod-ingress-default-deny.yaml, whose allow-from-cluster
+# would otherwise widen this.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: wow-gamedata
+  namespace: wow-gamedata
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "Game data API: ingress from mcp-wow-forever and Prometheus; egress to DNS, GitHub and RGW only"
+  endpointSelector:
+    matchLabels:
+      app: wow-gamedata
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-wow-forever
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: prometheus
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # kubelet probes, from this pod's own node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+            - port: "8081"
+              protocol: TCP
+  egress:
+    # DNS through Cilium's DNS proxy, which is what lets toFQDNs below learn
+    # the addresses those names resolve to.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: github.com
+        - matchName: api.github.com
+        - matchName: release-assets.githubusercontent.com
+        - matchName: objects.githubusercontent.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # https://rgw.home.garvey.sh (S3 and STS): RGW runs on joor, zah and frul,
+    # which are k3s nodes, so Cilium sees them as host / remote-node.
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

@@ -1,0 +1,23 @@
+# spiffe-helper keeps the pod's JWT-SVID (audience rgw.home.garvey.sh) in
+# /run/rgw-token/jwt_svid.token, renewing it before it expires (TTL 1h). The
+# AWS SDK trades it with RGW's STS (AssumeRoleWithWebIdentity) for temporary
+# credentials of each of the pod's two roles, re-reading the file each time.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wow-gamedata-spiffe-helper
+  namespace: wow-gamedata
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+data:
+  helper.conf: |
+    agent_address = "/spiffe-workload-api/spire-agent.sock"
+    cert_dir = "/run/rgw-token"
+    daemon_mode = true
+    jwt_svids = [{ jwt_audience = "rgw.home.garvey.sh", jwt_svid_file_name = "jwt_svid.token" }]
+    health_checks {
+      listener_enabled = true
+      bind_port = 8081
+      liveness_path = "/live"
+      readiness_path = "/ready"
+    }
