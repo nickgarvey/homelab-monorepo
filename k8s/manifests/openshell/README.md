@@ -16,9 +16,14 @@ also trusts the root (pki/root.crt), for token endpoints with cluster-ca
 certificates, so the supervisor stays our build after the patch is gone.
 
 Sandboxes resolve names through the supervisor's policy DNS, which answers
-AAAA queries only when the supervisor pod is IPv6-only, as here; the
-supervisor logs "Policy DNS IPv6 egress enabled (requested auto, route state
-ipv6_only)" at start. Give policy endpoints as hostnames; IPv6 literals are
+AAAA queries only when the supervisor pod is IPv6-only, as here. On such a pod
+our patch (`patches/openshell-policy-dns-ipv6-only-a-records.patch`) answers A
+queries with no records, except for `policy.local` and the host-gateway
+aliases: an IPv4 mapping cannot connect from an IPv6-only pod, and musl
+clients (Alpine images) would try it first and fail. Hosts with only IPv4
+addresses are still reached, through the cluster resolver's DNS64 answers and
+the router's NAT64. The supervisor logs "Policy DNS IPv6 egress enabled
+(requested auto, route state ipv6_only, IPv4 answers off)" at start. Give policy endpoints as hostnames; IPv6 literals are
 untested here.
 
 ## Apply order (from `k8s/`)
@@ -192,8 +197,10 @@ socket when its supervisor pod is next created (a stop and start).
 
 Bump `VERSION` in `vendor/openshell/chart.env` and the version and hashes in
 the repo root's `packages/openshell/outputs.nix` to match (rebasing
-`patches/openshell-supervisor-template-labels.patch` and
-`patches/openshell-postgres-tls-reload.patch` while they are carried),
+`patches/openshell-supervisor-template-labels.patch`,
+`patches/openshell-postgres-tls-reload.patch` and
+`patches/openshell-policy-dns-ipv6-only-a-records.patch` while they are
+carried),
 and re-render.
 Then build and push the three images and pin their digests in
 `vendor/openshell/values.yaml`, and the gateway's in `jwt-keys-job.yaml`

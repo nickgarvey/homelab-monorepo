@@ -106,7 +106,7 @@ data:
     sandbox_runtime_image = "oci.garvey.sh/openshell/sandbox@sha256:438017b5ec8759750dc23e323bf53cf44915f740e08fc2b43b51f54ce653964b"
     sandbox_runtime_image_pull_policy = "if_not_present"
     service_account_name = "openshell-sandbox"
-    supervisor_image = "oci.garvey.sh/openshell/supervisor@sha256:c9927a7c1029f8198547b5519f44654c9bdd5130dff50e131f8fb4dd4e22f25e"
+    supervisor_image = "oci.garvey.sh/openshell/supervisor@sha256:a8bdb9b5acade7ab672352d89a9a5321a73780bb1c7845de112e14fb12b66d16"
     supervisor_image_pull_policy = "if_not_present"
     workspace_mode = "shared"
     [openshell.drivers.kubernetes.managed_ssh_ingress]
@@ -448,7 +448,7 @@ spec:
         # this annotation a `helm upgrade` that only mutates the ConfigMap would
         # leave pods running with stale config. The operator-owned additional-CA
         # ConfigMap is not checksummed; restart the gateway after changing its data.
-        checksum/gateway-config: a24a2e2e288bed85d696078b0fedde621d7f2601b77495be996b1a024362508c
+        checksum/gateway-config: 4295615a5616c9ad0e561af248e2c2592dd070359ecd60634c5b3847ed8b526f
       labels:
         helm.sh/chart: openshell-0.1.11
         app.kubernetes.io/name: openshell
@@ -472,7 +472,7 @@ spec:
             runAsUser: 1000
             seccompProfile:
               type: RuntimeDefault
-          image: "oci.garvey.sh/openshell/gateway@sha256:157e9c343d6277fd38b41ea6e0c3cbc4ff69bdc843dd051b246e013c2b4b0f75"
+          image: "oci.garvey.sh/openshell/gateway@sha256:18501aedcb87561242cd62ade94a45271c3cf879e074a6654f84bceb5ad88118"
           imagePullPolicy: IfNotPresent
           args:
             - --config

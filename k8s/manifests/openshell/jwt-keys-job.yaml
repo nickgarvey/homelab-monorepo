@@ -58,7 +58,7 @@ spec:
       containers:
         - name: generate
           # The gateway image in vendor/openshell/values.yaml; keep them in step.
-          image: oci.garvey.sh/openshell/gateway@sha256:157e9c343d6277fd38b41ea6e0c3cbc4ff69bdc843dd051b246e013c2b4b0f75
+          image: oci.garvey.sh/openshell/gateway@sha256:18501aedcb87561242cd62ade94a45271c3cf879e074a6654f84bceb5ad88118
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
