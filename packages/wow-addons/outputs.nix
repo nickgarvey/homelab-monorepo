@@ -195,24 +195,25 @@ in
     cat > $TMPDIR/sv2.lua <<'EOF'
     AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA = {build = "1.60.1.1",
       items = {[7411] = {name = 'Infiltrator "Cloak"', sell = 129, ilvl = 31, req = 26, quality = 2, class = 4,
-        subclass = 1, equip = "INVTYPE_CLOAK", bind = 2, seen = 1796307870}},
+        subclass = 1, equip = "INVTYPE_CLOAK", bind = 2, stack = 1, seen = 1796307870}},
       variants = {["7411:"] = {name = "Infiltrator Cloak", stats = {RESISTANCE0_NAME = 22}, lines = {"a\tb"}, seen = 1},
         ["7411:12731"] = {name = "Infiltrator Cloak of Stamina", stats = {ITEM_MOD_STAMINA_SHORT = 6, RESISTANCE0_NAME = 22},
           lines = {}, seen = 1}}}
     EOF
     WOW_DIR=$TMPDIR/wow ${lib.getExe package} item-data export $TMPDIR/ix $TMPDIR/sv2.lua
     duckdb -csv -noheader -c "
-      SELECT name, sell, req, bind FROM '$TMPDIR/ix/items.parquet';
+      SELECT name, sell, req, bind, stack FROM '$TMPDIR/ix/items.parquet';
       SELECT bonus, stats['ITEM_MOD_STAMINA_SHORT'], len(lines) FROM '$TMPDIR/ix/variants.parquet' ORDER BY bonus;
     " > $TMPDIR/ix.csv
-    printf '%s\n' '"Infiltrator ""Cloak""",129,26,2' '0,NULL,1' '12731,6.0,0' | diff - $TMPDIR/ix.csv
+    printf '%s\n' '"Infiltrator ""Cloak""",129,26,2,1' '0,NULL,1' '12731,6.0,0' | diff - $TMPDIR/ix.csv
 
     # holdings: one character with gold, a bag, mail and an auction on each
     # house; the gold line first, then holdings by location.
     cat > $TMPDIR/sv3.lua <<'EOF2'
     AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS = {["Fug-Gur"] = {faction = "Alliance",
       gold = {copper = 123456, updated = 1800000000},
-      bags = {updated = 1800000001, items = {{itemID = 2589, key = "2589:", name = 'Linen "Cloth"', count = 27, bound = false},
+      bags = {updated = 1800000001, slots = 22, free = 20,
+        items = {{itemID = 2589, key = "2589:", name = 'Linen "Cloth"', count = 27, bound = false, slots = 2, stack = 20},
         {itemID = 2488, key = "2488:", name = "Gladius", count = 1, bound = true}}},
       mail = {updated = 1800000002, money = 5000, cod = 10000, letters = 2,
         items = {{itemID = 9756, key = "9756:12719", name = "Nomad Trousers of the Whale", count = 1, bound = false, daysLeft = 1.5, cod = 10000}}},
@@ -235,6 +236,11 @@ in
       'mail,NULL,9756:12719,Nomad Trousers of the Whale,1,false,NULL,NULL,NULL,NULL,NULL,1.5,10000,NULL,NULL,1800000002' \
       'auction,110,2589:,Linen Cloth,20,false,150,active,25200,240,28800,NULL,NULL,NULL,NULL,1800000003' \
       'auction,116,2488:,NULL,1,false,999,sold,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1800000004' | diff - $TMPDIR/h.csv
+    duckdb -csv -noheader -c "
+      SELECT location, key, slots, stack_size, bag_slots, bag_free FROM read_json('$TMPDIR/h.jsonl', format = 'newline_delimited')
+      WHERE location IN ('gold', 'bags')
+    " > $TMPDIR/hs.csv
+    printf '%s\n' 'gold,NULL,NULL,NULL,22,20' 'bags,2488:,NULL,NULL,NULL,NULL' 'bags,2589:,2,20,NULL,NULL' | diff - $TMPDIR/hs.csv
     touch $out
   '';
 }

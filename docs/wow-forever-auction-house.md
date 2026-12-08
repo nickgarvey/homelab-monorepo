@@ -872,11 +872,17 @@ to this one.
   units it lists (a commodity's stack, one copy of an auction). A held item
   failing it on the house it would go to is flagged stop; a plan line
   failing it isn't bought.
-  And a check takes at most 40 posts (`PostBudget`, about 12 minutes;
-  `plan --posts N` and `advice --posts N` for one run): the advice lists
-  the held items with the best value per post up to it and holds the rest
-  for a later check, and the plan's buys get the posts the relists leave,
-  best value per post first. What the budget drops stays cash.
+  And the plan's buys must fit the bank alt's bags (the user's rule,
+  2026-12-07): its bag slots, read from the holdings snapshot every run (so
+  bigger bags buy more), less 4 free (`BagBuffer`), less what stays in them
+  after the check (items in bags and mail the advice doesn't list). A line
+  takes its units in whole stacks (the stack size from the holdings or the
+  game client's item data, which a full scan records; 20 for a stacking
+  item not known yet), and the best by value per post are bought while they
+  fit. What doesn't fit stays cash. With `--posts N` (on `plan` and
+  `advice`) a check is held to N posts instead (about 17s each): the advice
+  lists the held items with the best value per post up to N and holds the
+  rest for a later check, and the buys get the posts the relists leave.
 - **Epsilon** (the user's rule, 2026-12-06): 4% of carry's plan budget
   (`EpsilonShare`) buys probes, items whose market demand is too thin for
   the rules, to learn their sell-through ([Arbitrage
@@ -1075,7 +1081,7 @@ the game reads it at login or `/reload`.
   a post: one per commodity stack, one per copy of an auction. Those with a
   list action are ranked by what a post expects (as the flags judge it; an
   item neither house can judge is ranked at p 0.25 at its advice price),
-  and those past the check's post budget get hold: a grey ring, "Hold" in
+  and, with `--posts N`, those past N posts get hold: a grey ring, "Hold" in
   the tooltip and the Selling tab, and a warning if posted. They come back
   at the next check ([Allocation](#allocation), Posting time).
 - **Expected sale price (auctions):** the median of the key's recent sales

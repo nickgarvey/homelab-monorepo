@@ -400,7 +400,7 @@ func budgetPosts(out []Advice, budget int) int {
 	used := 0
 	for _, i := range idx {
 		a := &out[i]
-		if used+a.Posts > budget {
+		if budget > 0 && used+a.Posts > budget {
 			a.Action = "hold"
 			a.Why = fmt.Sprintf("hold for a later check: over this check's %d posts (a post expects %s); %s", budget, money(a.PostValue), a.Why)
 			continue
@@ -540,7 +540,11 @@ func writeAdviceMarkdown(w io.Writer, r *AdviceReport) {
 	if r.TSV != "" {
 		fmt.Fprintf(w, "- Written to %s and the AuctionatorNeutralHouse_Advice addon (/reload to load it).\n", r.TSV)
 	}
-	fmt.Fprintf(w, "- Posts this check: %d of %d (held items listed by value per post; the rest hold).\n", r.Posts, r.PostBudget)
+	if r.PostBudget > 0 {
+		fmt.Fprintf(w, "- Posts this check: %d of %d (held items listed by value per post; the rest hold).\n", r.Posts, r.PostBudget)
+	} else {
+		fmt.Fprintf(w, "- Posts this check: %d (no post cap: the bags cap the plan's buys).\n", r.Posts)
+	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "| Item | Action | House | Price | Expiries | First price | Sells at | Why |")
 	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|")

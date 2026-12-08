@@ -598,7 +598,7 @@ LUA
 # item-data export DIR [FILE]: the recorded items and gear variants as
 # Parquet, for packages/wow-ah/gear-model.
 #   items.parquet     item_id, name, sell (copper), ilvl, req, quality, class,
-#                     subclass, equip, bind, seen, build
+#                     subclass, equip, bind, stack, seen, build
 #   variants.parquet  item_id, bonus (0 for none), name, stats
 #                     (MAP(VARCHAR, DOUBLE), the client's ITEM_MOD_*_SHORT and
 #                     RESISTANCE<n>_NAME keys), lines, seen, build
@@ -628,9 +628,9 @@ item_data_export() {
     local f = assert(io.open(arg[2] .. "/items.jsonl", "w"))
     for id, it in pairs(d.items) do
       f:write(string.format('{"item_id":%d,"name":%s,"sell":%s,"ilvl":%s,"req":%s,"quality":%s,"class":%s,'
-        .. '"subclass":%s,"equip":%s,"bind":%s,"seen":%s,"build":%s}\n', id, str(it.name), num(it.sell),
+        .. '"subclass":%s,"equip":%s,"bind":%s,"stack":%s,"seen":%s,"build":%s}\n', id, str(it.name), num(it.sell),
         num(it.ilvl), num(it.req), num(it.quality), num(it.class), num(it.subclass), str(it.equip),
-        num(it.bind), num(it.seen), build))
+        num(it.bind), num(it.stack), num(it.seen), build))
     end
     f:close()
     f = assert(io.open(arg[2] .. "/variants.jsonl", "w"))
@@ -652,11 +652,11 @@ LUA
   duckdb -c "
     COPY (SELECT item_id::INTEGER AS item_id, name, sell::BIGINT AS sell, ilvl::INTEGER AS ilvl, req::INTEGER AS req,
                  quality::INTEGER AS quality, class::INTEGER AS class, subclass::INTEGER AS subclass, equip,
-                 bind::INTEGER AS bind, to_timestamp(seen) AS seen, build
+                 bind::INTEGER AS bind, stack::INTEGER AS stack, to_timestamp(seen) AS seen, build
           FROM read_json('$tmp/items.jsonl', format = 'newline_delimited',
                columns = {item_id: 'INTEGER', name: 'VARCHAR', sell: 'BIGINT', ilvl: 'INTEGER', req: 'INTEGER',
                           quality: 'INTEGER', class: 'INTEGER', subclass: 'INTEGER', equip: 'VARCHAR',
-                          bind: 'INTEGER', seen: 'DOUBLE', build: 'VARCHAR'})
+                          bind: 'INTEGER', stack: 'INTEGER', seen: 'DOUBLE', build: 'VARCHAR'})
           ORDER BY item_id) TO '$out/items.parquet' (FORMAT parquet);
     COPY (SELECT item_id, bonus, name, stats, lines, to_timestamp(seen) AS seen, build
           FROM read_json('$tmp/variants.jsonl', format = 'newline_delimited',
@@ -685,7 +685,8 @@ holdings() {
     if type(h) ~= "table" then error("no holdings in " .. arg[1] .. " (log in with AuctionatorNeutralHouse 1.9.0 or later, then /reload)") end
     local FIELDS = {"character", "faction", "location", "house", "item_id", "key", "name", "count", "bound",
       "unit_buyout", "unit_bid", "status", "time_left_s", "auction_id", "deposit", "posted_quantity", "duration_s",
-      "posted", "days_left", "cod", "gold", "mail_money", "mail_cod", "updated"}
+      "posted", "days_left", "cod", "gold", "mail_money", "mail_cod", "slots", "stack_size", "bag_slots", "bag_free",
+      "updated"}
     local function str(s)
       return '"' .. tostring(s):gsub('[%c"\\]', function(c)
         if c == '"' then return '\\"' elseif c == "\\" then return "\\\\" end
@@ -721,14 +722,16 @@ holdings() {
       local base = {character = name, faction = c.faction}
       local function row(location, it, extra, updated)
         local r = {location = location, item_id = it.itemID, key = it.key, name = it.name, count = it.count,
-          bound = it.bound, updated = updated}
+          bound = it.bound, updated = updated, slots = it.slots, stack_size = it.stack}
         for k, v in pairs(base) do r[k] = v end
         for k, v in pairs(extra or {}) do r[k] = v end
         emit(r)
       end
       local gold, mail = c.gold or {}, c.mail or {}
       emit({character = name, faction = c.faction, location = "gold", gold = gold.copper,
-        mail_money = mail.money, mail_cod = mail.cod, updated = gold.updated})
+        mail_money = mail.money, mail_cod = mail.cod,
+        bag_slots = type(c.bags) == "table" and c.bags.slots or nil, bag_free = type(c.bags) == "table" and c.bags.free or nil,
+        updated = gold.updated})
       for _, location in ipairs({"bags", "bank"}) do
         local l = c[location]
         if type(l) == "table" then

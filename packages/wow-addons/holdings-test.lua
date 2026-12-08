@@ -49,6 +49,7 @@ local containers = {
 }
 local SLOTS = {[0] = 16, [1] = 6, [-1] = 24, [6] = 4}
 local bankOpen = false
+C_Item = {GetItemMaxStackSize = function(id) if id == 2589 then return 20 end return 1 end}
 C_Container = {
   GetContainerNumSlots = function(bag)
     if (bag == -1 or bag > 4) and not bankOpen then return 0 end
@@ -152,6 +153,8 @@ check(linen and linen.count == 27 and linen.itemID == 2589 and linen.name == "Li
 check(find(c.bags.items, "2488:", true) ~= nil, "bound sword")
 local whale = find(c.bags.items, "9756:12719", false)
 check(whale and whale.count == 1 and whale.name == "Nomad Trousers of the Whale", "suffix key and name")
+check(linen.slots == 2 and linen.stack == 20 and whale.slots == 1 and whale.stack == 1, "slots taken and stack sizes")
+check(c.bags.slots == 22 and c.bags.free == 18, "bag slots in all and free: " .. tostring(c.bags.slots) .. "/" .. tostring(c.bags.free))
 check(c.bank == nil, "no bank before a visit")
 
 -- Bag changes are debounced: two events, one rescan.

@@ -221,11 +221,17 @@ var MaxGearPicks = 0
 const SurePostP = 0.5
 const MinLowPPostValue int64 = 5000
 
-// PostBudget is how many posts one check may take (about 12 minutes). The
-// advice lists the held items with the best value per post up to it and
-// holds the rest for a later check; the plan buys only what fits the posts
-// the relists leave. A var so `plan --posts` and `advice --posts` can set it.
-var PostBudget = 40
+// PostBudget, when over 0, caps a check at that many posts (about 17s each):
+// the advice lists the held items with the best value per post up to it and
+// holds the rest for a later check, and the plan buys only what fits the
+// posts the relists leave. 0 (the default): no post cap, and the plan's buys
+// are capped by the bags instead (slots.go). A var so `plan --posts` and
+// `advice --posts` can set it.
+var PostBudget = 0
+
+// DefaultPostBudget is the post cap when the bags are unknown (a holdings
+// snapshot from before the addon recorded them).
+const DefaultPostBudget = 40
 
 // UnknownPostP is the p a post's value is ranked with when neither own
 // sell-through nor the market can judge the item (an auction with too few

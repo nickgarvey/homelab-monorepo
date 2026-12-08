@@ -410,3 +410,38 @@ func TestTrimToPosts(t *testing.T) {
 		t.Errorf("spent carry %d gear %d", carry.Spent, gear.Spent)
 	}
 }
+
+// Bag slots: whole stacks, DefaultStack for a stacking item of unknown
+// stack, one a unit otherwise; what stays is bags and mail less what the
+// advice lists; the buys are held to the room.
+func TestBagSlots(t *testing.T) {
+	if slotsFor(105, 20, true) != 6 || slotsFor(105, 0, true) != 6 || slotsFor(3, 0, false) != 3 || slotsFor(7, 5, true) != 2 || slotsFor(0, 20, true) != 0 {
+		t.Error("slotsFor")
+	}
+	i := func(n int) *int { return &n }
+	s := func(v string) *string { return &v }
+	hs := []Holding{
+		{Character: BankAlt, Location: "gold", BagSlots: i(64), BagFree: i(20)},
+		{Character: BankAlt, Location: "bags", ItemID: i(6948), Key: s("6948:"), Count: i(1), Slots: i(1)},    // hearthstone: stays
+		{Character: BankAlt, Location: "bags", ItemID: i(2589), Key: s("2589:"), Count: i(45), Slots: i(3)},   // listed: leaves
+		{Character: BankAlt, Location: "mail", ItemID: i(929), Key: s("929:"), Count: i(12)},                  // stays: 12 at 5 = 3
+		{Character: BankAlt, Location: "bank", ItemID: i(4306), Key: s("4306:"), Count: i(200)},               // bank: not bags
+		{Character: "Fug Gur", Location: "bags", ItemID: i(2589), Key: s("2589:"), Count: i(20), Slots: i(1)}, // another character
+	}
+	b, ok := bankBags(hs)
+	if !ok || b.Slots != 64 || b.Free != 20 {
+		t.Errorf("bags %+v %v", b, ok)
+	}
+	if n := stayingSlots(hs, map[string]bool{"2589": true}, map[int]int{929: 5}); n != 4 {
+		t.Errorf("staying %d, want 4 (hearthstone 1 + potions 3)", n)
+	}
+	carry := &MethodPlan{Method: "carry", Items: []PlanItem{
+		{ItemID: 1, Name: "Big", Method: "carry", Qty: 100, ListUnit: 10000, Cost: 200000, Deposits: 1000, PSell: 0.9, SellHouse: 116},
+		{ItemID: 2, Name: "Small", Method: "carry", Qty: 20, ListUnit: 10000, Cost: 40000, Deposits: 200, PSell: 0.9, SellHouse: 116},
+	}}
+	stacks := map[int]int{1: 20, 2: 20}
+	dropped := trimToRoom([]*MethodPlan{carry}, 5, func(it PlanItem) int { return it.slots(stacks) }, "bag room")
+	if len(carry.Items) != 1 || carry.Items[0].Name != "Big" || len(dropped) != 1 || !strings.Contains(dropped[0], "Small (carry): over the bag room (takes 1") {
+		t.Errorf("kept %+v dropped %q", carry.Items, dropped)
+	}
+}

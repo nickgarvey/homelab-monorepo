@@ -87,11 +87,12 @@ interval without asking.
    table behind it.
 7. **If over 30 minutes pass before they buy**, have them scan and `/reload`
    again and rerun the `plan` from step 6; the new list replaces the old.
-8. **Listing rules** to remind them of: post only the ringed items (a check is
-   held to 40 posts, about 12 minutes: grey items wait for a later check,
+8. **Listing rules** to remind them of: post only the ringed items (the plan's buys
+   fit their bags less 4 slots, read every run; with `--posts N` grey items
+   wait for a later check,
    and a post is a stop when it sells under half the time and expects under
-   50s; doc: "Allocation", Posting time; `--posts N` for a check with more
-   or less time); match the floor on commodities,
+   50s; doc: "Allocation", Posting time; `--posts N` for a check with
+   little time); match the floor on commodities,
    undercut slightly on auctions, list for the agreed interval, and never
    relist more often than it. A high first price on an auction is their
    call when asks are high or none are listed; after each expiry it relists
@@ -233,8 +234,8 @@ item are usually other suffixes, so check the exact one.
 1. **Flags** first: what to move, stop or stop relisting, and the gold per
    day each costs.
 2. **Portfolio**: gold by method, states, deployable, and what changed.
-3. **Plan**: the "Posts this check" line (relists + buys of the post
-   budget) and the lines dropped for posting time; per method, the picks with buy limit, quantity, cost,
+3. **Plan**: the "Bags" line (slots, buffer, staying, room, what the
+   buys take; relists and buys in posts) and the lines dropped for posting time; per method, the picks with buy limit, quantity, cost,
    deposits at the interval, list price, total net, p and its source,
    expected profit; cash left. Every plan table shows investment, total
    profit, ROI % and a totals row; gear lines also show the deposit at the

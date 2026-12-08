@@ -3,9 +3,10 @@
 -- AUCTIONATOR_NEUTRAL_HOUSE_ITEMDATA (account-wide):
 --
 --   items[itemID]   = {name, sell, ilvl, req, quality, class, subclass, equip,
---                      bind, seen}: C_Item.GetItemInfo of the plain item; sell
---                      is the vendor sell price that auction deposits are a
---                      share of.
+--                      bind, stack, seen}: C_Item.GetItemInfo of the plain
+--                      item; sell is the vendor sell price that auction
+--                      deposits are a share of, stack how many fit in one bag
+--                      slot (filled in for items recorded before it was).
 --   variants[key]   = {link, name, stats, lines, seen} for gear (weapons and
 --                      armor), key "<itemID>:<bonus ids, comma-separated>"
 --                      ("<itemID>:" with none): the suffixed name,
@@ -155,7 +156,7 @@ local frame = CreateFrame("Frame")
 -- Known: the plain item is recorded, and for gear its variant too.
 local function Known(store, id, key)
   local item = store.items[id]
-  if item == nil then
+  if item == nil or item.stack == nil then
     return false
   end
   if GEAR_CLASS[item.class] then
@@ -287,7 +288,7 @@ local function Resolve(entry, now)
   if query:match("^item:%d+$") then
     query = entry.id
   end
-  local name, link, quality, ilvl, req, _, _, _, equip, _, sell, class, subclass, bind =
+  local name, link, quality, ilvl, req, _, _, stack, equip, _, sell, class, subclass, bind =
     C_Item.GetItemInfo(query)
   if not name then
     return false
@@ -296,11 +297,13 @@ local function Resolve(entry, now)
     local plainName = C_Item.GetItemInfo(entry.id)
     store.items[entry.id] = {
       name = plainName or name, sell = sell, ilvl = ilvl, req = req, quality = quality,
-      class = class, subclass = subclass, equip = equip, bind = bind, seen = now,
+      class = class, subclass = subclass, equip = equip, bind = bind, stack = stack, seen = now,
     }
     if sell then
       store.sells[entry.id] = sell
     end
+  elseif store.items[entry.id].stack == nil then
+    store.items[entry.id].stack = stack
   end
   if GEAR_CLASS[class] and store.variants[entry.key] == nil then
     local stats = C_Item.GetItemStats and C_Item.GetItemStats(link or entry.link) or nil

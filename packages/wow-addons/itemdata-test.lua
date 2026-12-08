@@ -17,7 +17,7 @@ local loaded, requested, neverLoads, replicate, answers, maxOut, out, rejects
 local ITEMS = {
   [9756] = {name = "Nomad Trousers", quality = 2, ilvl = 14, req = 9, equip = "INVTYPE_LEGS", sell = 54, class = 4, subclass = 1, bind = 2},
   [10331] = {name = "Scarlet Gauntlets", quality = 3, ilvl = 38, req = 33, equip = "INVTYPE_HAND", sell = 3403, class = 4, subclass = 3, bind = 2},
-  [2589] = {name = "Linen Cloth", quality = 1, ilvl = 5, req = 0, equip = "", sell = 13, class = 7, subclass = 5, bind = 0},
+  [2589] = {name = "Linen Cloth", quality = 1, ilvl = 5, req = 0, equip = "", sell = 13, class = 7, subclass = 5, bind = 0, stack = 20},
   [99999] = {name = "Never Loads", quality = 1, ilvl = 1, req = 0, equip = "", sell = 1, class = 4, subclass = 1, bind = 0},
 }
 local SUFFIX = {[12719] = {name = "of the Whale", stats = {ITEM_MOD_STAMINA_SHORT = 3, ITEM_MOD_SPIRIT_SHORT = 3}}}
@@ -60,7 +60,7 @@ local function Reset()
       if not it or not loaded[id] then return nil end
       local name = it.name .. (bonus and SUFFIX[bonus] and (" " .. SUFFIX[bonus].name) or "")
       local link = type(x) == "string" and x or ("item:" .. id)
-      return name, link, it.quality, it.ilvl, it.req, "", "", 1, it.equip, 0, it.sell, it.class, it.subclass, it.bind
+      return name, link, it.quality, it.ilvl, it.req, "", "", it.stack or 1, it.equip, 0, it.sell, it.class, it.subclass, it.bind
     end,
     GetItemStats = function(link)
       local _, bonus = LinkParts(link)
@@ -180,6 +180,7 @@ check(whale and whale.lines[1] == "Nomad Trousers of the Whale" and whale.lines[
   "tooltip lines, left\\tright, blanks dropped")
 check(store.items[9756] and store.items[9756].name == "Nomad Trousers", "plain item keeps the unsuffixed name")
 check(store.items[2589] and store.items[2589].sell == 13 and store.variants["2589:"] == nil, "non-gear: item only, no variant")
+check(store.items[2589].stack == 20 and store.items[10331].stack == 1, "stack sizes recorded")
 check(store.failed["99999:"] == 30 and store.items[99999] == nil, "unanswered item given up after 30 s: " .. tostring(store.failed["99999:"]))
 check(requested[99999] >= 60 and requested[99999] <= 80, "re-asked every 0.4 s meanwhile: " .. tostring(requested[99999]))
 check(Last("scanned 5 auctions; 3 new items, 2 new gear variants, 1 failed") ~= nil, "scan summary: " .. tostring(messages[#messages]))

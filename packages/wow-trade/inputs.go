@@ -34,7 +34,13 @@ type Holding struct {
 	Deposit    *int64   `json:"deposit"`
 	Gold       *int64   `json:"gold"`
 	MailMoney  *int64   `json:"mail_money"`
-	Updated    *int64   `json:"updated"`
+	// Slots: the bag slots a bags item takes; StackSize how many fit in one.
+	Slots     *int `json:"slots"`
+	StackSize *int `json:"stack_size"`
+	// BagSlots and BagFree, on the gold line: the bags in all, and free.
+	BagSlots *int   `json:"bag_slots"`
+	BagFree  *int   `json:"bag_free"`
+	Updated  *int64 `json:"updated"`
 }
 
 // readHoldings runs `wow-addons holdings`. A missing snapshot (the addon

@@ -58,8 +58,8 @@ and deployable gold. JSON unless --md.`,
 or has listed, with the deposits each loses per day. JSON unless --md.`,
 	"advice": `What to do with each item the bank alt holds or has listed, one line per
 item key (each suffix its own): stop listing it (a stop flag, or a post that
-expects under 30s), hold it for a later check (past the check's post budget,
---posts, the held items with the best value per post going first), or list
+expects under 30s), hold it for a later check (only with --posts N: past N
+posts, the held items with the best value per post going first), or list
 it on a house at a price (a
 move flag, else the newest plan record within 7 days that bought it unless
 the item was since moved from the plan's house, else where it is listed).
@@ -96,10 +96,11 @@ list's caps, with no scan needed). A stale one stops a written plan (unless --no
 only says so. carry and recipes take 110's buy prices from the scan when it
 is newer than the collector. Carries are sized to a selling horizon
 (--horizon, default 24h) and relisted every interval within it, so a short
-interval means more listings, not smaller buys. The buys share the check's
-post budget (--posts) with the relists the advice lists: lines whose post
-expects under 30s are dropped, then the best by value per post are kept
-while they fit. JSON unless --md.`,
+interval means more listings, not smaller buys. Lines whose post isn't worth
+listing are dropped, then the best by value per post are kept while their
+bag slots fit the bank alt's bags, read from the holdings every run, less 4
+slots and less what stays in them (unlisted items in bags and mail). With
+--posts N they must instead fit the posts the relists leave of N. JSON unless --md.`,
 }
 
 func main() {
@@ -231,7 +232,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		return 0, encodeJSON(w, r)
 	case "advice":
 		write := fs.Bool("write", false, "load the advice into the game (the AuctionatorNeutralHouse_Advice addon; /reload to see it)")
-		posts := fs.Int("posts", PostBudget, "`N` posts this check may take (about 17s each): held items are listed by value per post up to it and the rest held for a later check")
+		posts := fs.Int("posts", PostBudget, "cap this check at `N` posts (about 17s each): held items are listed by value per post up to it and the rest held for a later check, and the plan's buys get what the relists leave; 0 (the default): no post cap, the plan's buys fit the bags less 4 slots")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {
 			return exitFor(err), err
@@ -301,7 +302,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		minNet := fs.Float64("min-net", 0.35, "`GOLD` each line must net if it all sells: per unit for gear and recipes, per stack for carries (the user's click-worth rule); 0 to measure what the rule costs")
 		maxGear := fs.Int("max-gear", 0, "buy at most `N` gear lines, the best by expected profit per gold (0: no cap); for when many gear copies are already listed")
 		horizon := fs.String("horizon", "24h", "carry selling horizon (`HOURS`h, at least the interval): carries are sized to 30% of 116's real buys over it and scored over every listing in it, since unsold units are relisted each interval")
-		posts := fs.Int("posts", PostBudget, "`N` posts this check may take (about 17s each): held items are listed by value per post up to it and the rest held for a later check")
+		posts := fs.Int("posts", PostBudget, "cap this check at `N` posts (about 17s each): held items are listed by value per post up to it and the rest held for a later check, and the plan's buys get what the relists leave; 0 (the default): no post cap, the plan's buys fit the bags less 4 slots")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {
 			return exitFor(err), err

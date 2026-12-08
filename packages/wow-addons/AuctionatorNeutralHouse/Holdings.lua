@@ -6,7 +6,8 @@
 --   [character "Name-Realm"] = {
 --     faction  = "Alliance",
 --     gold     = {copper, updated},
---     bags     = {updated, items},  backpack and equipped bags; refreshed at
+--     bags     = {updated, items, slots, free}: backpack and equipped bags
+--                                   (slots in all, and free); refreshed at
 --                                   login, after bag changes (debounced) and
 --                                   at logout
 --     bank     = {updated, items},  bank and bank bags, refreshed while the bank
@@ -30,7 +31,9 @@
 --                unit.
 --   }
 --
--- An item is {itemID, key, name, link, count, bound}: key is
+-- An item is {itemID, key, name, link, count, bound}, and in bags and bank
+-- also slots (how many it takes) and stack (how many fit in one, nil when the
+-- client can't say): key is
 -- "<itemID>:<bonus ids, comma-separated>" as in ItemData.lua, and bound says
 -- it is soulbound (nil when the client can't tell). Identical keys are summed
 -- per location, bound and unbound apart. Every time is epoch seconds.
@@ -220,17 +223,47 @@ local function SlotBound(info, bag, slot)
   return nil
 end
 
+-- How many of an item fit in one slot; nil when the client can't say yet.
+local function MaxStack(itemID)
+  if not itemID then
+    return nil
+  end
+  if C_Item and C_Item.GetItemMaxStackSize then
+    local ok, n = pcall(C_Item.GetItemMaxStackSize, itemID)
+    if ok and type(n) == "number" and n > 0 then
+      return n
+    end
+  end
+  local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  if info then
+    local n = select(8, info(itemID))
+    if type(n) == "number" and n > 0 then
+      return n
+    end
+  end
+  return nil
+end
+
+-- The items in the containers, each with the slots it takes and its stack
+-- size, and the containers' slots in all and free.
 local function ReadContainers(bags)
   local list, add = Aggregator()
+  local slots, used = 0, 0
   for _, bag in ipairs(bags) do
-    for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+    local n = C_Container.GetContainerNumSlots(bag) or 0
+    slots = slots + n
+    for slot = 1, n do
       local info = C_Container.GetContainerItemInfo(bag, slot)
       if info and (info.hyperlink or info.itemID) then
-        add(info.hyperlink, info.itemID, info.stackCount, SlotBound(info, bag, slot))
+        used = used + 1
+        add(info.hyperlink, info.itemID, info.stackCount, SlotBound(info, bag, slot), function(entry)
+          entry.slots = (entry.slots or 0) + 1
+          entry.stack = entry.stack or MaxStack(entry.itemID)
+        end)
       end
     end
   end
-  return {updated = time(), items = list}
+  return {updated = time(), items = list, slots = slots, free = slots - used}
 end
 
 local function LastBag()

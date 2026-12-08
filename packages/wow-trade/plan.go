@@ -164,58 +164,24 @@ func (it PlanItem) postValue() int64 {
 	return int64(math.Round(float64(units) * expectedUnit(it.PSell, 1, net, it.Deposits/q)))
 }
 
-// PlanPosts is the check's posting work: the relists the advice lists and
-// the plan's buys, against PostBudget.
+// PlanPosts is the check's work and room: the relists the advice lists, the
+// plan's buys in posts and in bag slots, and the cap they were held to (Cap
+// "bag slots": the bags less BagBuffer less what stays in them; "posts":
+// --posts, or the bags unknown).
 type PlanPosts struct {
-	Relists int `json:"relists"`
-	Buys    int `json:"buys"`
-	Budget  int `json:"budget"`
+	Relists  int    `json:"relists"`
+	Buys     int    `json:"buys"`
+	Budget   int    `json:"budget"` // posts, when Cap is "posts"
+	Cap      string `json:"cap"`
+	Bags     int    `json:"bag_slots,omitempty"`
+	Staying  int    `json:"staying_slots,omitempty"`
+	Room     int    `json:"room_slots,omitempty"`
+	BuySlots int    `json:"buy_slots"`
 }
 
-// trimToPosts drops the plan lines whose post isn't worth listing (postShortfall),
-// then keeps the best by value per post while their posts fit room; what
-// it drops stays cash. It returns why each dropped line went. Pure.
+// trimToPosts is trimToRoom counting posts. Pure.
 func trimToPosts(mps []*MethodPlan, room int) []string {
-	type ref struct {
-		mp *MethodPlan
-		it PlanItem
-	}
-	var all []ref
-	for _, mp := range mps {
-		for _, it := range mp.Items {
-			all = append(all, ref{mp, it})
-		}
-		mp.Items, mp.Spent, mp.Expected, mp.Probes = []PlanItem{}, 0, 0, 0
-	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].it.postValue() > all[j].it.postValue() })
-	var dropped []string
-	used := 0
-	for _, r := range all {
-		v := r.it.postValue()
-		units := int64(1)
-		if r.it.Method == "carry" {
-			units = int64(r.it.Qty)
-		}
-		pp := postChance(r.it.PSell, units)
-		short := postShortfall(pp, v)
-		switch {
-		case short != "":
-			dropped = append(dropped, fmt.Sprintf("%s (%s): a post expects %s (sells with p %.2f), %s", r.it.Name, r.mp.Method, money(v), pp, short))
-			continue
-		case used+r.it.posts() > room:
-			dropped = append(dropped, fmt.Sprintf("%s (%s): over the post budget (a post expects %s)", r.it.Name, r.mp.Method, money(v)))
-			continue
-		}
-		used += r.it.posts()
-		mp := r.mp
-		mp.Items = append(mp.Items, r.it)
-		mp.Spent += r.it.spend()
-		mp.Expected += r.it.Expected
-		if r.it.Probe {
-			mp.Probes += r.it.spend()
-		}
-	}
-	return dropped
+	return trimToRoom(mps, room, func(it PlanItem) int { return it.posts() }, "post budget")
 }
 
 // allocatePlan spends budget (−1: no limit) on the picks, spreading it over
@@ -520,7 +486,7 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 	if capGold > 0 {
 		assume = &capGold
 	}
-	port, _, _, _, err := gatherPortfolio(now, intervalH, assume)
+	port, _, hs, _, err := gatherPortfolio(now, intervalH, assume)
 	if err != nil {
 		return nil, 2, err
 	}
@@ -584,15 +550,64 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 			mp.Gap, mp.Budget = 0, -1
 		}
 	}
-	// The posts the relists take come first; the buys get what is left.
-	r.Posts.Budget = PostBudget
+	// The buys must fit the bags (less BagBuffer and what stays in them), or
+	// with --posts (or the bags unknown) the posts the relists leave.
+	listed := map[string]bool{}
 	if ar, err := runAdvice(now, intervalH); err != nil {
-		r.Notes = append(r.Notes, fmt.Sprintf("relists unknown (%v): the buys get the whole post budget", err))
+		r.Notes = append(r.Notes, fmt.Sprintf("advice unknown (%v): relists and what stays in the bags not counted", err))
 	} else {
 		r.Posts.Relists = ar.Posts
+		for _, a := range ar.Items {
+			if a.Action == "list" {
+				listed[normKey(a.Key)] = true
+			}
+		}
 	}
-	if dropped := trimToPosts(r.Methods, max(0, PostBudget-r.Posts.Relists)); len(dropped) > 0 {
-		r.Notes = append(r.Notes, fmt.Sprintf("%d lines dropped for posting time, their gold left as cash: %s", len(dropped), strings.Join(dropped, "; ")))
+	var ids []int
+	for _, mp := range r.Methods {
+		for _, it := range mp.Items {
+			ids = append(ids, it.ItemID)
+		}
+	}
+	for _, h := range hs {
+		if h.ItemID != nil && sameCharacter(h.Character, BankAlt) && h.Location == "mail" {
+			ids = append(ids, *h.ItemID)
+		}
+	}
+	stacks, note := stackSizes(hs, ids)
+	if note != "" {
+		r.Notes = append(r.Notes, note)
+	}
+	bags, bagsKnown := bankBags(hs)
+	var dropped []string
+	switch {
+	case PostBudget <= 0 && bagsKnown:
+		r.Posts.Cap, r.Posts.Bags = "bag slots", bags.Slots
+		r.Posts.Staying = stayingSlots(hs, listed, stacks)
+		r.Posts.Room = max(0, bags.Slots-BagBuffer-r.Posts.Staying)
+		dropped = trimToRoom(r.Methods, r.Posts.Room, func(it PlanItem) int { return it.slots(stacks) }, "bag room")
+	default:
+		budget := PostBudget
+		if budget <= 0 {
+			budget = DefaultPostBudget
+			r.Notes = append(r.Notes, fmt.Sprintf("bag slots unknown (the holdings predate the addon recording them: /reload in game): held to %d posts instead", budget))
+		}
+		r.Posts.Cap, r.Posts.Budget = "posts", budget
+		dropped = trimToPosts(r.Methods, max(0, budget-r.Posts.Relists))
+	}
+	if len(dropped) > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("%d lines dropped (post not worth it, or no room), their gold left as cash: %s", len(dropped), strings.Join(dropped, "; ")))
+	}
+	unknown := 0
+	for _, mp := range r.Methods {
+		for _, it := range mp.Items {
+			if it.Method == "carry" && stacks[it.ItemID] == 0 {
+				unknown++
+			}
+		}
+	}
+	if unknown > 0 && r.Posts.Cap == "bag slots" {
+		r.Notes = append(r.Notes, fmt.Sprintf("%d carry lines have no known stack size yet (a full scan records them): counted at %d a slot", unknown, DefaultStack))
 	}
 	var items []PlanItem
 	for _, mp := range r.Methods {
@@ -604,6 +619,7 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 			r.Expected += it.Expected
 			r.TotalNet += it.TotalNet
 			r.Posts.Buys += it.posts()
+			r.Posts.BuySlots += it.slots(stacks)
 		}
 	}
 	if r.Budget >= 0 {
@@ -755,7 +771,13 @@ func writePlanMarkdown(w io.Writer, r *PlanReport) {
 	} else {
 		fmt.Fprintf(w, "- No budget limit; total %s (buys %s + deposits %s).\n", money(r.Spent), money(r.Cost), money(r.Deposits))
 	}
-	fmt.Fprintf(w, "- Posts this check: %d relists + %d buys of %d.\n", r.Posts.Relists, r.Posts.Buys, r.Posts.Budget)
+	switch r.Posts.Cap {
+	case "bag slots":
+		fmt.Fprintf(w, "- Bags: %d slots − %d buffer − %d staying (unlisted items in bags and mail) = %d for buys; the buys take %d. Posts this check: %d relists + %d buys.\n",
+			r.Posts.Bags, BagBuffer, r.Posts.Staying, r.Posts.Room, r.Posts.BuySlots, r.Posts.Relists, r.Posts.Buys)
+	case "posts":
+		fmt.Fprintf(w, "- Posts this check: %d relists + %d buys of %d.\n", r.Posts.Relists, r.Posts.Buys, r.Posts.Budget)
+	}
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "- %s\n", n)
 	}
