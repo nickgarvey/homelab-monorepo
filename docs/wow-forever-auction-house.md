@@ -864,7 +864,10 @@ to this one.
   follow. A post must be worth listing: one that sells at least half the
   time (`SurePostP`) must expect a profit, and one that sells less often
   must expect at least 50s (`MinLowPPostValue`; the user's rule, so items
-  that rarely sell aren't relisted check after check for little). A post's
+  that rarely sell aren't relisted check after check for little). A post
+  of a commodity stack sells when any unit of it does: 1 − (1 − p)^units,
+  so a stack bigger than one interval's demand still counts as selling
+  (17 Crocolisk Steak at p 0.06 a unit on 2026-12-07: 0.64). A post's
   value is p × net − (1 − p) × deposit per unit for one listing, for the
   units it lists (a commodity's stack, one copy of an auction). A held item
   failing it on the house it would go to is flagged stop; a plan line

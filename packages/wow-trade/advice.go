@@ -370,11 +370,12 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model mod
 		o := HouseOutlook{House: a.House, PSell: UnknownPostP, NetUnit: net, DepositUnit: depositFor(it.VendorSell, a.House, intervalH)}
 		a.PostValue, valued, p = postValue(o, m.Kind, held), true, UnknownPostP
 	}
+	p = postChance(p, postUnits(m.Kind, held))
 	if short := postShortfall(p, a.PostValue); valued && a.Posts > 0 && short != "" {
 		// The flags stop such an item on the house they judge; this catches
 		// the advice's own house (a plan's) and an item they can't judge.
 		a.Action, a.rank = "stop", 0
-		a.Why = fmt.Sprintf("stop listing: a post on %d at %s expects %s (p %.2f), %s; %s (was: %s)",
+		a.Why = fmt.Sprintf("stop listing: a post on %d at %s expects %s (sells with p %.2f), %s; %s (was: %s)",
 			a.House, money(a.Price), money(a.PostValue), p, short, stopAlt(it), a.Why)
 	}
 	return a

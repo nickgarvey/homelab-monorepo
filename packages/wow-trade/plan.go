@@ -192,10 +192,15 @@ func trimToPosts(mps []*MethodPlan, room int) []string {
 	used := 0
 	for _, r := range all {
 		v := r.it.postValue()
-		short := postShortfall(r.it.PSell, v)
+		units := int64(1)
+		if r.it.Method == "carry" {
+			units = int64(r.it.Qty)
+		}
+		pp := postChance(r.it.PSell, units)
+		short := postShortfall(pp, v)
 		switch {
 		case short != "":
-			dropped = append(dropped, fmt.Sprintf("%s (%s): a post expects %s (p %.2f), %s", r.it.Name, r.mp.Method, money(v), r.it.PSell, short))
+			dropped = append(dropped, fmt.Sprintf("%s (%s): a post expects %s (sells with p %.2f), %s", r.it.Name, r.mp.Method, money(v), pp, short))
 			continue
 		case used+r.it.posts() > room:
 			dropped = append(dropped, fmt.Sprintf("%s (%s): over the post budget (a post expects %s)", r.it.Name, r.mp.Method, money(v)))

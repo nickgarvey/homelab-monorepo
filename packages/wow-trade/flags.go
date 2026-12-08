@@ -336,10 +336,11 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 			to = other
 		}
 		if v, ok := postValueAt(it, to, held); ok {
-			if short := postShortfall(to.PSell, v); short != "" {
+			pp := postChance(to.PSell, postUnits(it.Market[to.House].Kind, held))
+			if short := postShortfall(pp, v); short != "" {
 				f.Flags, f.GainIfMoved = []string{"stop"}, 0
-				actions = []string{fmt.Sprintf("stop listing: a post on %d expects %s (p %.2f, net %s, deposit %s a unit), %s; %s",
-					to.House, money(v), to.PSell, money(to.NetUnit), money(to.DepositUnit), short, stopAlt(it))}
+				actions = []string{fmt.Sprintf("stop listing: a post on %d expects %s (sells with p %.2f; net %s, deposit %s a unit), %s; %s",
+					to.House, money(v), pp, money(to.NetUnit), money(to.DepositUnit), short, stopAlt(it))}
 			}
 		}
 	}
@@ -403,15 +404,33 @@ func postsFor(kind string, held int64) int {
 // p × net − (1 − p) × deposit per unit (one listing), for the units one
 // post lists (a commodity's whole stack, one copy of anything else).
 func postValue(o HouseOutlook, kind string, held int64) int64 {
-	units := min(held, 1)
-	if kind == "commodity" {
-		units = held
-	}
-	return int64(math.Round(float64(units) * expectedUnit(o.PSell, 1, o.NetUnit, o.DepositUnit)))
+	return int64(math.Round(float64(postUnits(kind, held)) * expectedUnit(o.PSell, 1, o.NetUnit, o.DepositUnit)))
 }
 
-// postShortfall is why a post with sale chance p expecting v isn't worth
-// listing (SurePostP, MinLowPPostValue), or "" when it is.
+// postChance is the chance a post of units sells at least one of them in
+// one listing, each unit selling with chance p: a commodity stack bigger
+// than one interval's demand still sells some each check (2026-12-07: 17
+// Crocolisk Steak at p 0.06 a unit, about one bought per 8h on 116). A
+// post of one copy sells with p.
+func postChance(p float64, units int64) float64 {
+	if units <= 1 {
+		return p
+	}
+	return 1 - math.Pow(1-p, float64(units))
+}
+
+// postUnits is how many units one post lists: a commodity's whole stack,
+// one copy of anything else.
+func postUnits(kind string, held int64) int64 {
+	if kind == "commodity" {
+		return held
+	}
+	return min(held, 1)
+}
+
+// postShortfall is why a post with chance p of selling (postChance)
+// expecting v isn't worth listing (SurePostP, MinLowPPostValue), or "" when
+// it is.
 func postShortfall(p float64, v int64) string {
 	if p >= SurePostP {
 		if v > 0 {

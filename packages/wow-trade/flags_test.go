@@ -418,6 +418,13 @@ func TestFlagLowPostValue(t *testing.T) {
 	if f := flagItem(mk(3, 0, 600), 8); f != nil {
 		t.Errorf("3 held, p 0.95: want no flag: %+v", f)
 	}
+	// 17 units, about one bought per 8h: p 0.06 a unit, but a post sells
+	// some with 1 − 0.94^17 ≈ 0.64, so it is listed (Crocolisk Steak,
+	// 2026-12-07).
+	if f := flagItem(mk(17, 0, 15), 8); f != nil && hasName(f.Flags, "stop") {
+		t.Errorf("17 held, p 0.06 a unit: want no stop: %+v", f)
+	}
+	// 3 units at p 0.13 a unit: a post sells some with 0.35.
 	f := flagItem(mk(3, 0, 6), 8)
 	if f == nil || strings.Join(f.Flags, ",") != "stop" || !strings.Contains(f.Action, "under the 50s a post selling less than half the time must") || !strings.Contains(f.Action, "vendor for") {
 		t.Fatalf("3 held, low p: %+v", f)
