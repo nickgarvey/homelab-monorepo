@@ -306,14 +306,8 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 		if !other.Known {
 			what = fmt.Sprintf("%d expects a loss against not listing and %d can't be judged%s", here.House, other.House, unknownOther)
 		}
-		alt := "hold"
-		if v := it.vendorValue(); v > 0 {
-			alt = fmt.Sprintf("vendor for %s or hold", money(v*it.Units))
-		} else if it.Unvendorable {
-			alt = "hold (merchants won't buy it)"
-		}
 		actions = append(actions, fmt.Sprintf("stop listing: %s (%s here over %dh, relisted every %dh); %s",
-			what, money(here.Expected), max(HorizonH, intervalH), intervalH, alt))
+			what, money(here.Expected), max(HorizonH, intervalH), intervalH, stopAlt(it)))
 	case it.Here != 0 && other.Known && other.Expected > 0 && other.Expected > here.Expected:
 		f.Flags = append(f.Flags, "move")
 		f.GainIfMoved = other.Expected - here.Expected
@@ -326,6 +320,20 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 			move += "; " + other.Note
 		}
 		actions = append(actions, move)
+	}
+	// A post worth less than the user's time: stop, on whichever house it
+	// would go to (a move to a house where a post is still not worth it is
+	// no move).
+	if held := it.Units - it.Listed; held > 0 && !hasName(f.Flags, "stop") {
+		to := here
+		if hasName(f.Flags, "move") {
+			to = other
+		}
+		if v, ok := postValueAt(it, to, held); ok && v < MinPostValue {
+			f.Flags, f.GainIfMoved = []string{"stop"}, 0
+			actions = []string{fmt.Sprintf("stop listing: a post on %d expects %s (p %.2f, net %s, deposit %s a unit), under the %s a post must; %s",
+				to.House, money(v), to.PSell, money(to.NetUnit), money(to.DepositUnit), money(MinPostValue), stopAlt(it))}
+		}
 	}
 	if f.DepLost >= DrainMin && f.DepLost > f.NetSoFar {
 		f.Flags = append(f.Flags, "draining")
@@ -349,6 +357,49 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 	}
 	f.Action = strings.Join(actions, "; ")
 	return f
+}
+
+// stopAlt is what to do with a stopped item instead of listing it.
+func stopAlt(it FlagItem) string {
+	if v := it.vendorValue(); v > 0 {
+		return fmt.Sprintf("vendor for %s or hold", money(v*it.Units))
+	}
+	if it.Unvendorable {
+		return "hold (merchants won't buy it)"
+	}
+	return "hold"
+}
+
+// postsFor is how many posts list held units: one for a commodity's stack,
+// one per copy of anything else.
+func postsFor(kind string, held int64) int {
+	switch {
+	case held <= 0:
+		return 0
+	case kind == "commodity":
+		return 1
+	}
+	return int(held)
+}
+
+// postValue is the expected value of one post on the outlook's house:
+// p × net − (1 − p) × deposit per unit (one listing), for the units one
+// post lists (a commodity's whole stack, one copy of anything else).
+func postValue(o HouseOutlook, kind string, held int64) int64 {
+	units := min(held, 1)
+	if kind == "commodity" {
+		units = held
+	}
+	return int64(math.Round(float64(units) * expectedUnit(o.PSell, 1, o.NetUnit, o.DepositUnit)))
+}
+
+// postValueAt is postValue for the item on o's house; false when the
+// outlook can't judge it.
+func postValueAt(it FlagItem, o HouseOutlook, held int64) (int64, bool) {
+	if !o.Known || o.House == 0 {
+		return 0, false
+	}
+	return postValue(o, it.Market[o.House].Kind, held), true
 }
 
 // postInfo is what Journalator's posts and failures say about an item: the

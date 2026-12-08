@@ -87,15 +87,18 @@ interval without asking.
    table behind it.
 7. **If over 30 minutes pass before they buy**, have them scan and `/reload`
    again and rerun the `plan` from step 6; the new list replaces the old.
-8. **Listing rules** to remind them of: match the floor on commodities,
+8. **Listing rules** to remind them of: post only the ringed items (a check is
+   held to 40 posts, about 12 minutes: grey items wait for a later check,
+   and a post expecting under 30s is a stop; doc: "Allocation", Posting
+   time; `--posts N` for a check with more or less time); match the floor on commodities,
    undercut slightly on auctions, list for the agreed interval, and never
    relist more often than it. A high first price on an auction is their
    call when asks are high or none are listed; after each expiry it relists
    at 10% per expiry (at most 30%) under the key's expected sale price,
    whatever it was listed at before (doc: "In-game advice"). Judge an
    auction's relist against that, not against the other asks. In game, the bag
-   rings (blue Stormwind, orange Booty Bay, red stop), the tooltip's
-   "List on"/"Relist on"/"Stop listing" line, the Selling tab (the same
+   rings (blue Stormwind, orange Booty Bay, grey hold, red stop), the tooltip's
+   "List on"/"Relist on"/"Hold"/"Stop listing" line, the Selling tab (the same
    line, the advice price prefilled for auctions, and for suffixed gear
    the live count of other sellers' copies of that exact suffix) and the
    post check carry this. When the user says a suffixed price looks far
@@ -229,7 +232,8 @@ item are usually other suffixes, so check the exact one.
 1. **Flags** first: what to move, stop or stop relisting, and the gold per
    day each costs.
 2. **Portfolio**: gold by method, states, deployable, and what changed.
-3. **Plan**: per method, the picks with buy limit, quantity, cost,
+3. **Plan**: the "Posts this check" line (relists + buys of the post
+   budget) and the lines dropped for posting time; per method, the picks with buy limit, quantity, cost,
    deposits at the interval, list price, total net, p and its source,
    expected profit; cash left. Every plan table shows investment, total
    profit, ROI % and a totals row; gear lines also show the deposit at the

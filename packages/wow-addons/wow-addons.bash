@@ -385,7 +385,7 @@ buy_list() {
 
 # The advice as a data addon: Advice.lua in our addon rings each item's bag
 # slot, adds a tooltip line and checks posts. The input is `wow-trade
-# advice`'s TSV, one item per line: item id, name, action (list or stop),
+# advice`'s TSV, one item per line: item id, name, action (list, hold or stop),
 # house (110, 116, or 0), price per unit, expiries in the current price run,
 # the price that sells, vendor sell per unit (copper), and optionally the item
 # key's bonus ids (comma-separated; empty for none), which tell suffixes apart. Lines starting with #
@@ -399,7 +399,7 @@ advice() {
     local f="${2:-$out}/Advice.lua" gen
     [[ -f "$f" ]] || { echo "no advice at $f"; return; }
     gen=$(sed -n 's/^  generated = \([0-9]*\),$/\1/p' "$f")
-    echo "advice: $(grep -c '^    {id = ' "$f") items ($(grep -c 'action = "stop"' "$f") stop), made $(( ($(date +%s) - gen) / 60 )) min ago"
+    echo "advice: $(grep -c '^    {id = ' "$f") items ($(grep -c 'action = "stop"' "$f") stop, $(grep -c 'action = "hold"' "$f") hold), made $(( ($(date +%s) - gen) / 60 )) min ago"
     return ;;
   clear)
     rm -rf "${2:-$out}"
@@ -430,7 +430,7 @@ advice() {
     {
       if (NF != 8 && NF != 9) fail("want 8 or 9 tab-separated fields, got " NF)
       if (NF == 9 && $9 !~ /^[0-9,]*$/) fail("the bonus ids must be comma-separated whole numbers")
-      if ($3 != "list" && $3 != "stop") fail("the action must be list or stop")
+      if ($3 != "list" && $3 != "hold" && $3 != "stop") fail("the action must be list, hold or stop")
       if ($4 !~ /^(0|110|116)$/) fail("the house must be 110, 116 or 0 (unknown)")
       if ($1 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/ || $7 !~ /^[0-9]+$/ || $8 !~ /^[0-9]+$/) fail("id, price, expiries, target and vendor must be whole numbers")
       if ($2 == "" || $2 ~ /["\\^]/) fail("the name must be set and can'"'"'t hold \" \\ or ^")

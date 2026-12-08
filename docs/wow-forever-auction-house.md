@@ -854,6 +854,22 @@ to this one.
   listed, the user may hold a plan to a few gear lines (`plan --max-gear N`,
   the best by expected profit per gold); the gold freed goes to the other
   methods or stays cash.
+- **Posting time** (the user's rule, 2026-12-07): a post takes about 17s
+  (72 posts in 21 minutes on 2026-12-05), and on the morning of 2026-12-07
+  103 listings expired at once: the bags filled and the plan's buys went
+  unbought, as relisting and buying would have taken about 45 minutes. Of
+  the bank alt's 1,307 listings from 2026-12-03 to 12-07 (Journalator
+  ledger), the best half earned 92% of the net and the worst 30% about 1%
+  (Smoked Sagefish 21 expiries and Bat Hachee 17, neither sold). Two rules
+  follow. A post must expect at least 30s (`MinPostValue`): p × net −
+  (1 − p) × deposit per unit for one listing, for the units it lists (a
+  commodity's stack, one copy of an auction). A held item below that on the
+  house it would go to is flagged stop; a plan line below it isn't bought.
+  And a check takes at most 40 posts (`PostBudget`, about 12 minutes;
+  `plan --posts N` and `advice --posts N` for one run): the advice lists
+  the held items with the best value per post up to it and holds the rest
+  for a later check, and the plan's buys get the posts the relists leave,
+  best value per post first. What the budget drops stays cash.
 - **Epsilon** (the user's rule, 2026-12-06): 4% of carry's plan budget
   (`EpsilonShare`) buys probes, items whose market demand is too thin for
   the rules, to learn their sell-through ([Arbitrage
@@ -1022,7 +1038,8 @@ AuctionatorNeutralHouse_Advice addon. `plan` and `flags` write it too, and a
 user timer on talos (modules/desktop/wow/advice.nix) refreshes it hourly;
 the game reads it at login or `/reload`.
 
-- **Action:** stop (a stop flag: vendor, or hold when no merchant buys it), else list on the other
+- **Action:** stop (a stop flag, including a post that expects under 30s:
+  vendor, or hold when no merchant buys it), else list on the other
   house (a move flag), else list on the sell house at the list price of the
   newest plan record within 7 days that bought it, else list where it is
   listed. A plan's house stops holding once the item, posted there after
@@ -1039,6 +1056,13 @@ the game reads it at login or `/reload`.
   has no record of most gear, and with a vendor price of 0 the advice
   never said to vendor Tunnel Pick (49s 63c at a merchant, 49s 50c on
   110) on 2026-12-05.
+- **Post budget:** items with something held (in bags, bank or mail) need
+  a post: one per commodity stack, one per copy of an auction. Those with a
+  list action are ranked by what a post expects (as the flags judge it; an
+  item neither house can judge is ranked at p 0.25 at its advice price),
+  and those past the check's post budget get hold: a grey ring, "Hold" in
+  the tooltip and the Selling tab, and a warning if posted. They come back
+  at the next check ([Allocation](#allocation), Posting time).
 - **Expected sale price (auctions):** the median of the key's recent sales
   at the house (the last 48h, at least the latest 3; the week needs at
   least 3), at most the gear model's value there (values.csv's list price,

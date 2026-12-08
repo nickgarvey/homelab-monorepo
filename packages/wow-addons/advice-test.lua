@@ -125,6 +125,7 @@ local ADVICE = {
     {id = 250980, name = "Spellblasting", action = "list", house = 116, price = 73366, expiries = 1, target = 40100, vendor = 0},
     {id = 274971, name = "Briny Seafood Stew", action = "list", house = 116, price = 1600, expiries = 0, target = 0, vendor = 0},
     {id = 254140, name = "Pattern: Bottomless Reagent Bag", action = "stop", house = 116, price = 0, expiries = 0, target = 0, vendor = 0},
+    {id = 2592, name = "Wool Cloth", action = "hold", house = 110, price = 500, expiries = 0, target = 0, vendor = 33},
   },
 }
 
@@ -141,6 +142,8 @@ check(lines[2] == "List on: |cff3fa9ffStormwind|r at 60s 70c", "list on Stormwin
 lines = Tooltip(250980)
 check(lines[2] == "Relist on: |cffff9a2eBooty Bay|r at ≤ 7g 33s 66c (step 1 of 3, sells at 4g 1s 0c)",
   "after an expiry: relist at the step-down price: " .. tostring(lines[2]))
+lines = Tooltip(2592)
+check(lines[2] == "|cff9d9d9dHold|r: over this check's posts; list it at a later check", "hold: grey line: " .. tostring(lines[2]))
 check(#Tooltip(2589) == 1, "no line for an item with no advice")
 
 -- 2. The buy list stands in for items the advice doesn't cover; a house-less
@@ -168,6 +171,10 @@ local r1, r2, r3 = Ring("ContainerFrame1", 1), Ring("ContainerFrame1", 2), Ring(
 check(r1 and r1.shown and r1.rgb[3] == 1.0 and r1.blend == "ADD", "Stormwind item: blue ring")
 check(r2 and r2.shown and r2.rgb[1] == 1.0 and r2.rgb[2] == 0.6 and r2.w > 37, "Booty Bay item: orange ring, larger than the slot")
 check(r3 and r3.shown and r3.rgb[1] == 1.0 and r3.rgb[2] == 0.15, "stop item: red ring")
+bagSlots["0:3"] = 2592
+ContainerFrame_Update(ContainerFrame1)
+local r4 = Ring("ContainerFrame1", 3)
+check(r4 and r4.shown and r4.rgb[1] == 0.55 and r4.rgb[3] == 0.55, "held-over item: grey ring")
 bagSlots["0:3"] = 2589
 ContainerFrame_Update(ContainerFrame1)
 check(not Ring("ContainerFrame1", 3).shown, "ring hidden when the slot holds an item without advice (ContainerFrame_Update)")
@@ -247,6 +254,8 @@ e = Post(nil, 1, 5750, 2, 6070)
 check(#e == 1 and e[1]:find("list it on Stormwind, not Booty Bay", 1, true), "wrong house: " .. tostring(e[1]))
 e = Post(nil, 1, 12810, 2, 29996, true)
 check(#e == 1 and e[1]:find("Enchanted Leather: stop listing", 1, true), "stop item: " .. tostring(e[1]))
+e = Post("Alliance", 1, 2592, 2, 500, true)
+check(#e == 1 and e[1]:find("Wool Cloth: hold it for a later check", 1, true), "held-over item: " .. tostring(e[1]))
 e = Post(nil, 1, 250980, 2, 89999)
 check(#e == 1 and e[1]:find("relist at ≤ 7g 33s 66c, not 8g 99s 99c", 1, true), "relisted after an expiry without stepping down: " .. tostring(e[1]))
 e = Post(nil, 1, 250980, 2, 73000)
@@ -301,6 +310,9 @@ check(f.prices[#f.prices] == 1400 and f.neutralHouseAdvice.text == "List on |cff
 f = Select(nil, 12810, true)
 check(f.prices[#f.prices] == 1400 and f.neutralHouseAdvice.text:find("Stop listing", 1, true) and f.Duration.value == nil,
   "stop item: the line only: " .. tostring(f.neutralHouseAdvice.text))
+f = Select("Alliance", 2592, true)
+check(f.neutralHouseAdvice.text:find("Hold", 1, true) and f.Duration.value == nil,
+  "held-over item: the line only: " .. tostring(f.neutralHouseAdvice.text))
 f = Select("Horde", 5750)
 check(f.prices[#f.prices] == 1400 and f.neutralHouseAdvice.text:find("List on", 1, true),
   "a Horde auctioneer: the line, no price")

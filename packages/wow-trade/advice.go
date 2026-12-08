@@ -1,8 +1,8 @@
 // `wow-trade advice`: what to do with each item the bank alt holds or has
 // listed, for the AuctionatorNeutralHouse addon's bag rings, tooltips and
 // post check (docs/wow-forever-auction-house.md, "In-game advice"). One
-// line per item key (suffixes apart): list it on a house at a price, or stop
-// listing it.
+// line per item key (suffixes apart): list it on a house at a price, hold it
+// for a later check (over the check's post budget), or stop listing it.
 //
 // The action comes from the flags (stop, move), else the newest plan record
 // that bought the item (its sell house and list price) unless the item was
@@ -45,7 +45,7 @@ type Advice struct {
 	ItemID int    `json:"item_id"`
 	Key    string `json:"key"`
 	Name   string `json:"name"`
-	Action string `json:"action"` // list or stop
+	Action string `json:"action"` // list, hold (over the check's post budget) or stop
 	// House is where to list it; for stop, where it is listed (0: nowhere).
 	House int `json:"house"`
 	// Price is the unit price to list at: the floor for commodities; for
@@ -61,8 +61,12 @@ type Advice struct {
 	// Bonus is the key's bonus ids, comma-separated ("" for none): the
 	// addon tells two suffixes of one item apart by them.
 	Bonus string `json:"bonus"`
-	Why   string `json:"why"`
-	rank  int    // precedence: lower is stronger; orders the lines of one item id
+	// Posts is how many posts list what is held (0: nothing held, all
+	// listed); PostValue what one of them expects (postValue).
+	Posts     int    `json:"posts"`
+	PostValue int64  `json:"post_value"`
+	Why       string `json:"why"`
+	rank      int    // precedence: lower is stronger; orders the lines of one item id
 }
 
 // AdviceReport is the output of `wow-trade advice`.
@@ -70,8 +74,11 @@ type AdviceReport struct {
 	Generated time.Time `json:"generated"`
 	IntervalH int       `json:"interval_h"`
 	Items     []Advice  `json:"items"`
-	Notes     []string  `json:"notes"`
-	TSV       string    `json:"tsv,omitempty"` // the file written for the addon
+	// Posts is the posts the listed lines take, of PostBudget.
+	Posts      int      `json:"posts"`
+	PostBudget int      `json:"post_budget"`
+	Notes      []string `json:"notes"`
+	TSV        string   `json:"tsv,omitempty"` // the file written for the addon
 }
 
 // planRecord is a plan record as writePlan writes it.
@@ -350,7 +357,54 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model mod
 			}
 		}
 	}
+	held := it.Units - it.Listed
+	a.Posts = postsFor(m.Kind, held)
+	valued := false
+	if v, ok := postValueAt(it, outlook(it, a.House, intervalH), held); ok {
+		a.PostValue, valued = v, true
+	} else if a.Price > 0 && held > 0 {
+		// Unjudged (too few sales of the key): ranked at UnknownPostP.
+		net := int64(float64(a.Price)*(1-cut(a.House))) - it.vendorValue()
+		o := HouseOutlook{House: a.House, PSell: UnknownPostP, NetUnit: net, DepositUnit: depositFor(it.VendorSell, a.House, intervalH)}
+		a.PostValue, valued = postValue(o, m.Kind, held), true
+	}
+	if valued && a.Posts > 0 && a.PostValue < MinPostValue {
+		// The flags stop such an item on the house they judge; this catches
+		// the advice's own house (a plan's) and an item they can't judge.
+		a.Action, a.rank = "stop", 0
+		a.Why = fmt.Sprintf("stop listing: a post on %d at %s expects %s, under the %s a post must; %s (was: %s)",
+			a.House, money(a.Price), money(a.PostValue), money(MinPostValue), stopAlt(it), a.Why)
+	}
 	return a
+}
+
+// budgetPosts holds the listed lines past budget posts, the lines with the
+// best value per post first, and returns the posts the rest take.
+func budgetPosts(out []Advice, budget int) int {
+	var idx []int
+	for i, a := range out {
+		if a.Action == "list" && a.Posts > 0 {
+			idx = append(idx, i)
+		}
+	}
+	sort.SliceStable(idx, func(i, j int) bool {
+		a, b := out[idx[i]], out[idx[j]]
+		if a.PostValue != b.PostValue {
+			return a.PostValue > b.PostValue
+		}
+		return a.Key < b.Key
+	})
+	used := 0
+	for _, i := range idx {
+		a := &out[i]
+		if used+a.Posts > budget {
+			a.Action = "hold"
+			a.Why = fmt.Sprintf("hold for a later check: over this check's %d posts (a post expects %s); %s", budget, money(a.PostValue), a.Why)
+			continue
+		}
+		used += a.Posts
+	}
+	return used
 }
 
 // keyBonus is a key's bonus ids, comma-separated: "" for a plain key.
@@ -365,8 +419,9 @@ func keyBonus(key string) string {
 // advise builds the advice for every item, one line per item key (two
 // suffixes of one item sell at very different prices). Lines of one item id
 // go strongest first (stop, move, plan, listed, held), which the addon takes
-// when it can't tell an item's suffix. Pure.
-func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans map[string]planEntry, model modelValues, intervalH int) []Advice {
+// when it can't tell an item's suffix. Held lines past budget posts are
+// held (budgetPosts); the second value is the posts the rest take. Pure.
+func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans map[string]planEntry, model modelValues, intervalH, budget int) ([]Advice, int) {
 	byKey := map[string]*Flag{}
 	for i := range flags {
 		byKey[flags[i].Key] = &flags[i]
@@ -395,7 +450,8 @@ func advise(items []FlagItem, flags []Flag, posts map[string]*postInfo, plans ma
 		}
 		return out[i].Key < out[j].Key
 	})
-	return out
+	used := budgetPosts(out, budget)
+	return out, used
 }
 
 // runAdvice is `wow-trade advice`. intervalH 0: the newest plan record's.
@@ -417,7 +473,8 @@ func runAdvice(now time.Time, intervalH int) (*AdviceReport, error) {
 	if note != "" {
 		r.Notes = append(r.Notes, note)
 	}
-	r.Items = advise(items, fr.Flags, posts, planEntries(recs, now), model, intervalH)
+	r.PostBudget = PostBudget
+	r.Items, r.Posts = advise(items, fr.Flags, posts, planEntries(recs, now), model, intervalH, PostBudget)
 	return r, nil
 }
 
@@ -480,6 +537,7 @@ func writeAdviceMarkdown(w io.Writer, r *AdviceReport) {
 	if r.TSV != "" {
 		fmt.Fprintf(w, "- Written to %s and the AuctionatorNeutralHouse_Advice addon (/reload to load it).\n", r.TSV)
 	}
+	fmt.Fprintf(w, "- Posts this check: %d of %d (held items listed by value per post; the rest hold).\n", r.Posts, r.PostBudget)
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "| Item | Action | House | Price | Expiries | First price | Sells at | Why |")
 	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|")

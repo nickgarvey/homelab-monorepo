@@ -374,3 +374,38 @@ func TestAllocatePlanProbes(t *testing.T) {
 		}
 	}
 }
+
+// The buys get the posts the relists leave: a line whose post expects under
+// MinPostValue goes first, then the worst by value per post past the room.
+func TestTrimToPosts(t *testing.T) {
+	carry := &MethodPlan{Method: "carry", Items: []PlanItem{
+		// 20 units listed at 1g, bought at 20s: one post, 20 × (0.5 × (9500 − 2000) − 0.5 × 10).
+		{Name: "Stack", Method: "carry", Qty: 20, ListUnit: 10000, Cost: 40000, Deposits: 200, PSell: 0.5, SellHouse: 116},
+		// A cheap stack listed at 10s, bought at 5s: 2 × (0.5 × 350 − 0.5 × 5) ≈ 3s 45c a post.
+		{Name: "Cheap", Method: "carry", Qty: 2, ListUnit: 1000, Cost: 1000, Deposits: 10, PSell: 0.5, SellHouse: 116},
+	}}
+	gear := &MethodPlan{Method: "gear", Items: []PlanItem{
+		// Two copies, two posts: 0.4 × (95000 − 20000) − 0.6 × 500 = 2g 97s each.
+		{Name: "Boots", Method: "gear", Qty: 2, ListUnit: 100000, Cost: 40000, Deposits: 1000, PSell: 0.4, SellHouse: 110},
+		// One copy, 0.3 × (47500 − 20000) − 0.7 × 500 = 79s 50c.
+		{Name: "Belt", Method: "gear", Qty: 1, ListUnit: 50000, Cost: 20000, Deposits: 500, PSell: 0.3, SellHouse: 110},
+	}}
+	dropped := trimToPosts([]*MethodPlan{carry, gear}, 3)
+	names := func(mp *MethodPlan) string {
+		var s []string
+		for _, it := range mp.Items {
+			s = append(s, it.Name)
+		}
+		return strings.Join(s, ",")
+	}
+	if names(carry) != "Stack" || names(gear) != "Boots" {
+		t.Errorf("kept carry %q gear %q, want Stack and Boots", names(carry), names(gear))
+	}
+	if len(dropped) != 2 || !strings.Contains(strings.Join(dropped, "; "), "Cheap (carry): a post expects") ||
+		!strings.Contains(strings.Join(dropped, "; "), "Belt (gear): over the post budget") {
+		t.Errorf("dropped %q", dropped)
+	}
+	if carry.Spent != 40200 || gear.Spent != 41000 {
+		t.Errorf("spent carry %d gear %d", carry.Spent, gear.Spent)
+	}
+}

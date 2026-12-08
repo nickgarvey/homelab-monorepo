@@ -2,16 +2,17 @@
 -- AuctionatorNeutralHouse_Advice (written by `wow-trade advice --write`
 -- through `nix run .#wow-addons -- advice`, hourly and after every plan),
 -- with the current buy list (BuyList.lua) for items it doesn't cover yet.
--- Each item is "list" on a house at a price, or "stop" (vendor where a
--- merchant buys it, else hold).
+-- Each item is "list" on a house at a price, "hold" (not this check: over
+-- its post budget, so it waits in the bags or bank for a later one), or
+-- "stop" (vendor where a merchant buys it, else hold).
 --
 -- It shows the advice four ways:
 -- - a ring around the item's bag slot: blue to list on Stormwind, orange
---   for Booty Bay, red to stop listing it; only on trading characters:
+--   for Booty Bay, grey to hold it for a later check, red to stop listing it; only on trading characters:
 --   Bankalt Gur unless turned off, any other character once `/trading on`
 --   (AUCTIONATOR_NEUTRAL_HOUSE_TRADING, per character);
 -- - a tooltip line: "List on <house> at <price>", after an expiry "Relist on
---   <house> at ≤ <price> (step n of 3, sells at <target>)", or "Stop
+--   <house> at ≤ <price> (step n of 3, sells at <target>)", "Hold", or "Stop
 --   listing";
 -- - in Auctionator's Selling tab: a line beside the item's name, the
 --   advice's price in the price box for an auction at the right house (a
@@ -41,6 +42,7 @@ local HOUSES = {
   [116] = {name = "Booty Bay", hex = "ff9a2e", rgb = {1.0, 0.6, 0.18}},
 }
 local STOP = {hex = "ff3333", rgb = {1.0, 0.15, 0.15}}
+local HOLD = {hex = "9d9d9d", rgb = {0.55, 0.55, 0.55}}
 -- Forever's post durations 1, 2, 3 in hours (as in Deposits.lua).
 local DURATION_HOURS = {2, 8, 24}
 -- The step-down's steps (wow-trade's StepDownSteps), and the slack over its
@@ -153,6 +155,9 @@ local function RingColour(entry)
   if entry.action == "stop" then
     return STOP.rgb
   end
+  if entry.action == "hold" then
+    return HOLD.rgb
+  end
   local house = HOUSES[entry.house or 0]
   return house and house.rgb
 end
@@ -166,6 +171,9 @@ local function TipLines(entry)
   if entry.action == "stop" then
     local text = (entry.vendor or 0) > 0 and ("vendor " .. Money(entry.vendor) .. " each, or hold") or "hold"
     return {{Colour(STOP.hex, "Stop listing"), White(text)}}
+  end
+  if entry.action == "hold" then
+    return {{Colour(HOLD.hex, "Hold"), White("over this check's posts; list it at a later check")}}
   end
   local house = HOUSES[entry.house or 0]
   if house == nil then
@@ -432,6 +440,10 @@ local function PostProblems(itemID, unitPrice, duration, house, suffix)
     table.insert(problems, name .. ": stop listing it")
     return problems
   end
+  if entry.action == "hold" then
+    table.insert(problems, name .. ": hold it for a later check (over this check's posts)")
+    return problems
+  end
   local want = HOUSES[entry.house or 0]
   if want and house and house ~= entry.house then
     table.insert(problems, name .. ": list it on " .. want.name .. ", not " .. HOUSES[house].name)
@@ -532,7 +544,7 @@ local function SellAdvice(itemID, isCommodity, house, suffix)
   if lines == nil then
     return nil
   end
-  if entry.action == "stop" then
+  if entry.action == "stop" or entry.action == "hold" then
     return lines[1][1] .. ": " .. lines[1][2]
   end
   local want = HOUSES[entry.house]
@@ -589,7 +601,7 @@ local function ApplySellAdvice(frame, newItem, itemKey)
     frame:UpdateSalesPrice(price)
   end
   local duration = DURATION_VALUES[intervalH or 0]
-  if newItem and text and duration and Entry(info.itemID, SuffixOf(info.itemLink)).action ~= "stop"
+  if newItem and text and duration and Entry(info.itemID, SuffixOf(info.itemLink)).action == "list"
       and frame.Duration and frame.Duration.SetSelectedValue then
     frame.Duration:SetSelectedValue(duration)
   end

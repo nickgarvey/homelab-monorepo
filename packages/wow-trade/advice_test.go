@@ -98,7 +98,7 @@ func TestAdvise(t *testing.T) {
 	}
 	posts := map[string]*postInfo{"250980": {runs: map[int]*priceRun{116: {start: 89999, fails: 1}}}}
 	plans := map[string]planEntry{"5750": {plan: "Plan: Dec 4, 1:25pm", sellHouse: 110, listUnit: 6070}}
-	lines := advise(items, flags, posts, plans, nil, 8)
+	lines, _ := advise(items, flags, posts, plans, nil, 8, PostBudget)
 	got := map[int]Advice{}
 	for _, a := range lines {
 		if _, ok := got[a.ItemID]; !ok {
@@ -263,5 +263,48 @@ func TestAdviseMovedAwayFromPlan(t *testing.T) {
 	newer.created = 4000
 	if a := adviseItem(it, nil, &newer, moved, nil, 8); a == nil || a.House != 116 {
 		t.Errorf("newer plan: %+v", a)
+	}
+}
+
+// The held lines with the best value per post are listed up to the budget;
+// the rest hold. Lines with nothing held take no post.
+func TestBudgetPosts(t *testing.T) {
+	out := []Advice{
+		{Key: "a", Action: "list", Posts: 1, PostValue: 5000},
+		{Key: "b", Action: "list", Posts: 3, PostValue: 9000},
+		{Key: "c", Action: "list", Posts: 1, PostValue: 4000},
+		{Key: "d", Action: "list", Posts: 0, PostValue: 100},
+		{Key: "e", Action: "stop", Posts: 2},
+		{Key: "f", Action: "list", Posts: 1, PostValue: 3000},
+	}
+	used := budgetPosts(out, 5)
+	want := map[string]string{"a": "list", "b": "list", "c": "list", "d": "list", "e": "stop", "f": "hold"}
+	for _, a := range out {
+		if a.Action != want[a.Key] {
+			t.Errorf("%s: %s, want %s (%s)", a.Key, a.Action, want[a.Key], a.Why)
+		}
+	}
+	if used != 5 {
+		t.Errorf("used %d posts, want 5", used)
+	}
+	if !strings.Contains(out[5].Why, "over this check's 5 posts") {
+		t.Errorf("hold why: %q", out[5].Why)
+	}
+}
+
+// A held auction the flags can't judge (one sale of its key) is valued at
+// UnknownPostP at its price: one at a few silver is a stop, one at gold a
+// list.
+func TestAdviseUnjudgedPostValue(t *testing.T) {
+	mk := func(list int64) FlagItem {
+		return FlagItem{Key: "9756:12719", ItemID: 9756, Name: "Nomad Trousers of the Whale", Units: 1, Here: 116, ListPrice: list, VendorSell: 294,
+			Market: map[int]MarketRow{116: {Kind: "auction", Sales: 1, SalePrices: []int64{676}}}}
+	}
+	a := adviseItem(mk(473), nil, nil, nil, nil, 8)
+	if a == nil || a.Action != "stop" || a.Posts != 1 || !strings.Contains(a.Why, "under the 30s a post must") {
+		t.Errorf("4s 73c: %+v", a)
+	}
+	if a := adviseItem(mk(50000), nil, nil, nil, nil, 8); a == nil || a.Action != "list" || a.PostValue < MinPostValue {
+		t.Errorf("5g: %+v", a)
 	}
 }

@@ -198,3 +198,27 @@ var (
 // no cap), for a check when the user already has a lot of gear to list:
 // each copy is its own listing. The best by expected profit per gold stay.
 var MaxGearPicks = 0
+
+// The user's posting time is a cost (2026-12-07: 103 expiries filled the
+// bags and the plan's buys went unbought, as posting them all would have
+// taken about 45 minutes at 17s a post). From the bank alt's first 1,307
+// listings (Dec 3-7), the best half earned 92% of the net and the worst 30%
+// about 1%.
+//
+// MinPostValue is the least one post must expect for its listing:
+// p × net − (1 − p) × deposit per unit, for every unit the post lists (a
+// commodity's whole stack, one copy of an auction), with p the chance of a
+// sale within one listing. A held item below it on the house it would go to
+// is flagged stop; a plan line below it isn't bought.
+const MinPostValue int64 = 3000
+
+// PostBudget is how many posts one check may take (about 12 minutes). The
+// advice lists the held items with the best value per post up to it and
+// holds the rest for a later check; the plan buys only what fits the posts
+// the relists leave. A var so `plan --posts` and `advice --posts` can set it.
+var PostBudget = 40
+
+// UnknownPostP is the p a post's value is ranked with when neither own
+// sell-through nor the market can judge the item (an auction with too few
+// sales of its key): about what the gear model expects of a pick.
+const UnknownPostP = 0.25

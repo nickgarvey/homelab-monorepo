@@ -225,7 +225,7 @@ func TestFlagUnvendorable(t *testing.T) {
 		Here: 116, VendorSell: 7500, Unvendorable: true,
 		Market: map[int]MarketRow{
 			116: {Kind: "auction", Floor: 86000, Ladder: []Level{{86000, 1}}, Sales: 3, Buys: 3, Hours: 120, SaleMedian: 86000, SalePrices: []int64{86000, 86000, 86000}},
-			110: {Kind: "auction", Floor: 8648, Ladder: []Level{{8648, 1}}, Sales: 10, Buys: 10, Hours: 120, SaleMedian: 8648, SalePrices: prices(10, 8648, 0, 0)},
+			110: {Kind: "auction", Floor: 18648, Ladder: []Level{{18648, 1}}, Sales: 10, Buys: 10, Hours: 120, SaleMedian: 18648, SalePrices: prices(10, 18648, 0, 0)},
 		},
 		Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{116: {Listings: 3, Expired: 3}}}
 	f := flagItem(it, 8)
@@ -401,5 +401,27 @@ func TestFlagOtherHouseReset(t *testing.T) {
 				t.Errorf("settled floor repriced: %+v", o)
 			}
 		}
+	}
+}
+
+// A held stack whose post expects under MinPostValue is stopped; a bigger
+// stack of the same item, or one already listed, is not.
+func TestFlagLowPostValue(t *testing.T) {
+	oneListing(t)
+	mk := func(units, listed int64) FlagItem {
+		return FlagItem{Key: "4", ItemID: 4, Name: "Cheap Stew", Units: units, Listed: listed, Here: 116, VendorSell: 10,
+			Market: map[int]MarketRow{116: {Kind: "commodity", Floor: 500, Ladder: []Level{{500, 1}}, Buys: 600, Hours: 120}},
+			Own:    map[int]ItemHouse{}}
+	}
+	// 3 units at 5s: 3 × (0.95 × 415 − 0.05 × 1) ≈ 11s 83c a post.
+	f := flagItem(mk(3, 0), 8)
+	if f == nil || strings.Join(f.Flags, ",") != "stop" || !strings.Contains(f.Action, "under the 30s a post must") || !strings.Contains(f.Action, "vendor for") {
+		t.Fatalf("3 held: %+v", f)
+	}
+	if f := flagItem(mk(30, 0), 8); f != nil {
+		t.Errorf("30 held: a post expects about 1g 18s, want no flag: %+v", f)
+	}
+	if f := flagItem(mk(3, 3), 8); f != nil {
+		t.Errorf("all listed: no post to judge, want no flag: %+v", f)
 	}
 }

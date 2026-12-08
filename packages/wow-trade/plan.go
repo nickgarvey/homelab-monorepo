@@ -96,6 +96,7 @@ type PlanReport struct {
 	Expected       int64         `json:"expected_profit"`
 	TotalNet       int64         `json:"total_net"`
 	Unspent        int64         `json:"unspent"` // left as cash; -1 with no limit
+	Posts          PlanPosts     `json:"posts"`
 	Notes          []string      `json:"notes"`
 	// CarryTiers are carry's three tables, each sized to the plan's budget:
 	// alternatives for the carry part.
@@ -136,6 +137,79 @@ func planItemFromPick(p *Pick, qty int) PlanItem {
 		}
 	}
 	return it
+}
+
+// posts is how many posts a plan line takes: one for a carry (a commodity
+// stack), one per unit of anything else.
+func (it PlanItem) posts() int {
+	if it.Method == "carry" {
+		return 1
+	}
+	return it.Qty
+}
+
+// postValue is what one of the line's posts expects for its first listing:
+// p × net − (1 − p) × deposit per unit, net after what was paid, for the
+// units one post lists.
+func (it PlanItem) postValue() int64 {
+	if it.Qty <= 0 {
+		return 0
+	}
+	q := int64(it.Qty)
+	net := int64(float64(it.ListUnit)*(1-cut(it.SellHouse))) - it.Cost/q
+	units := int64(1)
+	if it.Method == "carry" {
+		units = q
+	}
+	return int64(math.Round(float64(units) * expectedUnit(it.PSell, 1, net, it.Deposits/q)))
+}
+
+// PlanPosts is the check's posting work: the relists the advice lists and
+// the plan's buys, against PostBudget.
+type PlanPosts struct {
+	Relists int `json:"relists"`
+	Buys    int `json:"buys"`
+	Budget  int `json:"budget"`
+}
+
+// trimToPosts drops the plan lines whose post expects under MinPostValue,
+// then keeps the best by value per post while their posts fit room; what
+// it drops stays cash. It returns why each dropped line went. Pure.
+func trimToPosts(mps []*MethodPlan, room int) []string {
+	type ref struct {
+		mp *MethodPlan
+		it PlanItem
+	}
+	var all []ref
+	for _, mp := range mps {
+		for _, it := range mp.Items {
+			all = append(all, ref{mp, it})
+		}
+		mp.Items, mp.Spent, mp.Expected, mp.Probes = []PlanItem{}, 0, 0, 0
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].it.postValue() > all[j].it.postValue() })
+	var dropped []string
+	used := 0
+	for _, r := range all {
+		v := r.it.postValue()
+		switch {
+		case v < MinPostValue:
+			dropped = append(dropped, fmt.Sprintf("%s (%s): a post expects %s, under %s", r.it.Name, r.mp.Method, money(v), money(MinPostValue)))
+			continue
+		case used+r.it.posts() > room:
+			dropped = append(dropped, fmt.Sprintf("%s (%s): over the post budget (a post expects %s)", r.it.Name, r.mp.Method, money(v)))
+			continue
+		}
+		used += r.it.posts()
+		mp := r.mp
+		mp.Items = append(mp.Items, r.it)
+		mp.Spent += r.it.spend()
+		mp.Expected += r.it.Expected
+		if r.it.Probe {
+			mp.Probes += r.it.spend()
+		}
+	}
+	return dropped
 }
 
 // allocatePlan spends budget (−1: no limit) on the picks, spreading it over
@@ -504,6 +578,16 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 			mp.Gap, mp.Budget = 0, -1
 		}
 	}
+	// The posts the relists take come first; the buys get what is left.
+	r.Posts.Budget = PostBudget
+	if ar, err := runAdvice(now, intervalH); err != nil {
+		r.Notes = append(r.Notes, fmt.Sprintf("relists unknown (%v): the buys get the whole post budget", err))
+	} else {
+		r.Posts.Relists = ar.Posts
+	}
+	if dropped := trimToPosts(r.Methods, max(0, PostBudget-r.Posts.Relists)); len(dropped) > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("%d lines dropped for posting time, their gold left as cash: %s", len(dropped), strings.Join(dropped, "; ")))
+	}
 	var items []PlanItem
 	for _, mp := range r.Methods {
 		for _, it := range mp.Items {
@@ -513,7 +597,11 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 			r.Deposits += it.Deposits
 			r.Expected += it.Expected
 			r.TotalNet += it.TotalNet
+			r.Posts.Buys += it.posts()
 		}
+	}
+	if r.Budget >= 0 {
+		r.Unspent = r.Budget - r.Spent
 	}
 	if r.Budget >= 0 && r.Unspent > 0 {
 		r.Notes = append(r.Notes, fmt.Sprintf("%s of the %s budget is not absorbed by any method's picks and stays cash", money(r.Unspent), money(r.Budget)))
@@ -661,6 +749,7 @@ func writePlanMarkdown(w io.Writer, r *PlanReport) {
 	} else {
 		fmt.Fprintf(w, "- No budget limit; total %s (buys %s + deposits %s).\n", money(r.Spent), money(r.Cost), money(r.Deposits))
 	}
+	fmt.Fprintf(w, "- Posts this check: %d relists + %d buys of %d.\n", r.Posts.Relists, r.Posts.Buys, r.Posts.Budget)
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "- %s\n", n)
 	}
