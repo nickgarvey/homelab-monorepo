@@ -76,10 +76,11 @@ half its list price, what similar gear sells for, and within the gear rules'
 buy limit at the interval and the item cap), where it sells and at what
 price. AuctionatorNeutralHouse compares every Auctionator scan with it and
 makes a "Bargains: <Mon D>, <HH:MM>" shopping list of the copies under
-their cap, biggest discount first. The gear model's values.csv is reused
-while under 6h old (--refresh runs it). --write loads the table into the
-AuctionatorNeutralHouse_Values addon (wow-addons values); plan and flags
-write it too when the model's output can be reused. JSON unless --md.`,
+their cap, best expected profit / sqrt(price) first. The gear model's
+values.csv is reused while under 6h old (--refresh runs it). --write loads
+the table into the AuctionatorNeutralHouse_Values addon (wow-addons
+values); plan and flags write it too when the model's output can be
+reused. JSON unless --md.`,
 	"plan": `Spends the deployable gold on the methods' picks, most underweight method
 first (what the methods leave undeployed overflows into the graduated ones,
 past their targets), and writes the plan record ($WOW_TRADE_PLANS, default

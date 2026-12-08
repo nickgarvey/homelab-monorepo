@@ -2,9 +2,11 @@
 -- button or the replicate full scan), compares every scanned key's lowest
 -- price with the homelab's bargain table (AuctionatorNeutralHouse_Values,
 -- written by `wow-trade values --write`) and makes the shopping list
--- "Bargains: <Mon D>, <HH:MM>" of the copies at or under their cap, biggest
--- discount against the list price first, while their prices total within the
--- bank alt's deployable gold. Each line is an exact-name search with the cap
+-- "Bargains: <Mon D>, <HH:MM>" of the copies at or under their cap, best
+-- score first, while their prices total within the bank alt's deployable gold.
+-- The score is profit / sqrt(price), between ranking by profit alone and by
+-- profit per gold spent; the profit is the table's expected profit at the cap
+-- plus what the copy costs under the cap. Each line is an exact-name search with the cap
 -- as its maximum price, as BuyList.lua makes them. A new list replaces the
 -- earlier bargain lists.
 --
@@ -60,8 +62,8 @@ local function MatchKey(dbKey)
 end
 ns.BargainMatchKey = MatchKey
 
--- The bargains in a scan: lines {entry, price, copies, discount}, biggest
--- discount first, then the gold limit. A plain id is skipped when the scan
+-- The bargains in a scan: lines {entry, price, copies, discount, profit,
+-- score}, best score first, then the gold limit. A plain id is skipped when the scan
 -- has suffixed copies of it (Auctionator also counts those under the plain id).
 local function Find(items, house, values)
   local tbl = values and values.items and values.items[house]
@@ -90,13 +92,15 @@ local function Find(items, house, values)
         end
       end
       if low and low <= entry.cap then
-        table.insert(found, {entry = entry, key = key, price = low, copies = copies, discount = 1 - low / entry.list})
+        local profit = (entry.expected or 0) + entry.cap - low
+        table.insert(found, {entry = entry, key = key, price = low, copies = copies, discount = 1 - low / entry.list,
+          profit = profit, score = profit / math.sqrt(low)})
       end
     end
   end
   table.sort(found, function(a, b)
-    if a.discount ~= b.discount then
-      return a.discount > b.discount
+    if a.score ~= b.score then
+      return a.score > b.score
     end
     return a.key < b.key
   end)
@@ -190,9 +194,9 @@ local function OnScan(items, house)
   api.CreateShoppingList(CALLER, name, terms)
   Save(name, t, house, lines)
   local best = lines[1]
-  local text = string.format("%d bargain%s in %s (best: %s at %s, sells for %s, %d%% off); shopping list \"%s\"",
+  local text = string.format("%d bargain%s in %s (best: %s at %s, sells for %s, %d%% off, %s expected profit); shopping list \"%s\"",
     #lines, #lines == 1 and "" or "s", HOUSE_NAME[house] or house, best.entry.name, Money(best.price),
-    Money(best.entry.list), math.floor(best.discount * 100 + 0.5), name)
+    Money(best.entry.list), math.floor(best.discount * 100 + 0.5), Money(best.profit), name)
   if over > 0 then
     text = text .. string.format("; %d more past the deployable gold", over)
   end
@@ -212,7 +216,8 @@ local function HookTooltip()
     if line then
       local e = line.entry
       tooltipFrame:AddDoubleLine("Bargain", WHITE_FONT_COLOR:WrapTextInColorCode(
-        "buy ≤ " .. Money(e.cap) .. ", sell on " .. (HOUSE_NAME[e.sell] or e.sell) .. " at " .. Money(e.list)))
+        "buy ≤ " .. Money(e.cap) .. ", sell on " .. (HOUSE_NAME[e.sell] or e.sell) .. " at " .. Money(e.list)
+        .. ", " .. Money(line.profit) .. " expected profit"))
     end
   end
 end
