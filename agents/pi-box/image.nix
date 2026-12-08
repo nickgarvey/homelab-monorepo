@@ -7,7 +7,7 @@ let
 
   # The k8s driver runs sandboxes as uid/gid 10001, ignoring the image's User,
   # and the gateway refuses a policy that asks for root. So the whole Alpine
-  # tree belongs to 10001, and apk runs with --usermode (the wrapper below).
+  # tree belongs to 10001, the user apk runs as (the wrapper below).
   uid = "10001";
 
   alpine = pkgs.fetchurl {
@@ -26,11 +26,12 @@ let
   # image gets an empty /etc.)
   linkedDirs = [ "bin" "sbin" "lib" "usr" "etc" "var" "opt" ];
 
-  # apk as the sandbox user, rooted at /alpine. --usermode skips the chown to
-  # root that a non-root apk cannot do; apk accepts it only for commands that
-  # change packages. --no-scripts, since apk runs package scripts in a chroot
-  # it cannot make without root; for most packages they only refresh busybox
-  # links. It execs Alpine's own apk, /alpine/sbin/apk, the binary the
+  # apk as the sandbox user, rooted at /alpine. Run by the owner of the tree it
+  # needs no other help, except --no-scripts on the commands that change
+  # packages: apk runs package scripts in a chroot it cannot make without
+  # root, and for most packages they only refresh busybox links. (Not
+  # --usermode: that is an `add --initdb` option, refused by del, fix and
+  # upgrade.) It execs Alpine's own apk, /alpine/sbin/apk, the binary the
   # alpine-packages profile names.
   apk = pkgs.writeTextFile {
     name = "pi-box-apk";
@@ -40,7 +41,7 @@ let
       for arg in "$@"; do
         case "$arg" in
           -*) ;;
-          add|del|fix|upgrade) exec /alpine/sbin/apk --root /alpine --usermode --no-scripts "$@" ;;
+          add|del|fix|upgrade) exec /alpine/sbin/apk --root /alpine --no-scripts "$@" ;;
           *) break ;;
         esac
       done

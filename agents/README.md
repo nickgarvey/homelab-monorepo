@@ -332,7 +332,7 @@ pi-box rm NAME          # delete the box and its volume
 - **Packages.** The image (`pi-box/image.nix`) is Alpine, with pi, bash, git
   and GNU tar from Nix in `/usr/local/bin`. `apk add` works without root: the
   gateway refuses root sandboxes, so the Alpine tree belongs to the sandbox
-  user and the `apk` wrapper adds `--usermode --no-scripts`. The tree lives
+  user and the `apk` wrapper adds `--no-scripts`. The tree lives
   in `/alpine` with `/usr`, `/etc` and the rest linking into it, because the
   supervisor's own Landlock layer never allows opening `/` itself, which apk
   does with its root. Installs go to the container's filesystem, not the
