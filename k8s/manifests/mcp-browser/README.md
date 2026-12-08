@@ -1,0 +1,86 @@
+# mcp-browser
+
+The browser-sessions MCP server (`packages/browser-sessions`) at
+`https://mcp.home.garvey.sh/browser/mcp`, behind the gateway in `manifests/mcp`
+(Authelia client `claude-browser`). It gives Claude browsers whose traffic
+leaves the internet from a Linode in a region Claude picks. Design: ait epic
+nix-8nhR0.
+
+A session is two disposable machines, both named `bs-<id>`:
+
+- A Linode Nanode built from the `linode-exit` image (`hosts/linode-exit`).
+  It reads WireGuard keys from its metadata user-data and NATs its one peer
+  to the internet. It has no SSH.
+- An ephemeral Incus VM on lydia built from the `browser-session` image
+  (`hosts/vms/browser-session`). It runs XFCE, Chromium and the Playwright and
+  computer-use MCP servers, like the `browser` VM. Its only way out is the
+  WireGuard tunnel to the Linode: the `bsbr0` bridge's ACL drops everything
+  else (`modules/virtualisation/incus-browser-sessions.nix`).
+
+The server forwards the browser tools to a session's VM over Incus exec. Each
+forwarded tool takes a `session` argument. Sessions end on `end_session`, or
+after 30 minutes without a tool call. Nothing is stored: after a restart, the
+server adopts the `bs-*` pairs it finds and deletes halves left without their
+other half.
+
+To watch a session or take it over, open its VM in the Incus web UI
+(`https://incus.home.garvey.sh:8443`, project `browser-sessions`).
+
+| File | What it holds |
+|---|---|
+| `deployment.yaml` | The server; config by env |
+| `service.yaml` | ClusterIP :8000, reached only by the gateway |
+| `secret-provider-class.yaml` | ServiceAccount `browser-sessions` and its OpenBao mount of the Linode token and the Incus client key |
+| `network-policy.yaml` | Ingress from the gateway only; egress to `api.linode.com`, Incus on lydia (:8443) and DNS |
+
+## Secrets
+
+`secrets/openbao/mcp-browser/browser-sessions.yaml` holds:
+
+- `incus.key`, the key of `hosts/vms/browser-session/incus-client.crt`, which
+  lydia trusts for the `browser-sessions` project only;
+- `linode.token`, a Linode personal access token with Linodes and Images
+  read/write. It is used only by this service, not shared with
+  equipment-business.
+
+The first time, run `homelab-secrets tofu apply` so that OpenBao gets the
+`mcp-browser.browser-sessions` role. Then push both secrets with
+`homelab-secrets push`.
+
+## Linode image
+
+```sh
+packages/browser-sessions/upload-exit-image.sh
+```
+
+The script uploads the current `linode-exit` build. Run it again whenever
+`hosts/linode-exit` changes. The server always uses the newest available
+`linode-exit-*` image, so delete old ones by hand.
+
+## Deploy
+
+1. Deploy lydia, which sets up the project, the bridge, the image and the
+   certificate.
+2. Build and push the image, then apply the manifests:
+
+   ```sh
+   nix build .#browser-sessions-image
+   skopeo copy docker-archive:result docker://oci.garvey.sh/browser-sessions:<tag>   # tag in deployment.yaml
+   kubectl apply -f manifests/mcp-browser/
+   kubectl apply -f manifests/cilium/pod-ingress-default-deny.yaml
+   kubectl apply -f manifests/mcp/caddy-configmap.yaml
+   kubectl apply -f manifests/authelia/configmap.yaml && kubectl -n authelia rollout restart deployment/authelia
+   ```
+
+3. Add the connector on claude.ai with the URL
+   `https://mcp.home.garvey.sh/browser/mcp`.
+
+## Cost
+
+Each session is one Nanode, about $0.0075 an hour, billed while it exists.
+There is also image storage. Make sure nothing is left behind:
+
+```sh
+nix run nixpkgs#linode-cli -- linodes list --tags browser-sessions
+incus list --project browser-sessions
+```

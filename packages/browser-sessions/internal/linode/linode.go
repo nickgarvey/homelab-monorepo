@@ -65,17 +65,11 @@ func (r Region) Has(capability string) bool {
 	return false
 }
 
-type ImageRegion struct {
-	Region string `json:"region"`
-	Status string `json:"status"`
-}
-
 type Image struct {
-	ID      string        `json:"id"`
-	Label   string        `json:"label"`
-	Status  string        `json:"status"`
-	Created Time          `json:"created"`
-	Regions []ImageRegion `json:"regions"`
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Status  string `json:"status"`
+	Created Time   `json:"created"`
 }
 
 type Instance struct {

@@ -1,0 +1,62 @@
+# The server has no authentication of its own (the gateway checks tokens), so
+# only the gateway may reach it. It reaches the Linode API, Incus on lydia,
+# and DNS; the browsers' own traffic never passes through it. The namespace
+# is excluded from manifests/cilium/pod-ingress-default-deny.yaml, whose
+# allow-from-cluster would otherwise widen this.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: browser-sessions
+  namespace: mcp-browser
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "MCP server: ingress from the MCP gateway only; egress to the Linode API, Incus on lydia and DNS only"
+  endpointSelector:
+    matchLabels:
+      app: browser-sessions
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp
+            app: mcp-gateway
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+    # kubelet probes, from this pod's own node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+  egress:
+    # DNS through Cilium's DNS proxy, which is what lets toFQDNs below learn
+    # the addresses api.linode.com resolves to.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: api.linode.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # https://incus.home.garvey.sh:8443: lydia (modules/networking/lan-hosts.nix).
+    - toCIDR:
+        - 2001:470:482f::6/128
+      toPorts:
+        - ports:
+            - port: "8443"
+              protocol: TCP

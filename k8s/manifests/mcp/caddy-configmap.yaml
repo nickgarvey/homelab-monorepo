@@ -56,6 +56,7 @@ data:
       import module pages mcp-pages.mcp-pages.svc.cluster.local:8000
       import module diabetes mcp-diabetes.mcp-diabetes.svc.cluster.local:8000
       import module wow-forever mcp-wow-forever.mcp-wow-forever.svc.cluster.local:8000
+      import module browser browser-sessions.mcp-browser.svc.cluster.local:8000
 
       handle {
         respond 404

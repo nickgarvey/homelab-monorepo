@@ -169,8 +169,8 @@ func (m *Manager) newestImage(ctx context.Context) (linode.Image, error) {
 }
 
 // regions lists the regions a session can start in: those with the
-// Metadata service (the exit reads its keys from it) and, when the image
-// lists the regions it is stored in, one of those.
+// Metadata service, which the exit reads its keys from. An uploaded image
+// deploys in every region (more slowly outside the one it was uploaded to).
 func (m *Manager) regions(ctx context.Context) ([]Region, linode.Image, error) {
 	img, err := m.newestImage(ctx)
 	if err != nil {
@@ -180,18 +180,9 @@ func (m *Manager) regions(ctx context.Context) ([]Region, linode.Image, error) {
 	if err != nil {
 		return nil, img, err
 	}
-	stored := map[string]bool{}
-	for _, r := range img.Regions {
-		if r.Status == "available" {
-			stored[r.Region] = true
-		}
-	}
 	var out []Region
 	for _, r := range all {
 		if r.Status != "ok" || !r.Has("Metadata") || !r.Has("Linodes") {
-			continue
-		}
-		if len(img.Regions) > 0 && !stored[r.ID] {
 			continue
 		}
 		out = append(out, Region{ID: r.ID, Label: r.Label, Country: r.Country})
