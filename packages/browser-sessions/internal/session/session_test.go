@@ -496,3 +496,32 @@ func TestLastUsedSurvivesRestart(t *testing.T) {
 		t.Error("idle clock restarted on adoption")
 	}
 }
+
+func TestWait(t *testing.T) {
+	ln, vms := newFakeLinode(), newFakeVMs()
+	vms.breakTunnel()
+	m := testManager(ln, vms)
+	info, err := m.Start(context.Background(), "de-fra-2", 10*time.Millisecond)
+	if err != nil || info.State != Starting {
+		t.Fatalf("start: %v %+v", err, info)
+	}
+	if in, err := m.Wait(context.Background(), info.ID, 10*time.Millisecond); err != nil || in.State != Starting {
+		t.Fatalf("wait while starting: %v %+v", err, in)
+	}
+	// ReadyTimeout (2 s) passes without the tunnel.
+	if in, err := m.Wait(context.Background(), info.ID, 5*time.Second); err == nil || in.State != Failed {
+		t.Fatalf("wait on a failing start: %v %+v", err, in)
+	}
+
+	m2 := testManager(newFakeLinode(), newFakeVMs())
+	info, err = m2.Start(context.Background(), "de-fra-2", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, err := m2.Wait(context.Background(), info.ID, 5*time.Second); err != nil || in.State != Ready {
+		t.Fatalf("wait until ready: %v %+v", err, in)
+	}
+	if _, err := m.Wait(context.Background(), "nope", time.Millisecond); err == nil {
+		t.Error("waited on a session that does not exist")
+	}
+}

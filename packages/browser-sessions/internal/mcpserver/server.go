@@ -22,8 +22,11 @@ import (
 const instructions = `Browsers whose traffic leaves the internet from a Linode in a region you pick.
 
 start_session(region) creates a session: a fresh Chromium in a throwaway VM, tunnelled through a new
-Linode in that region. It takes one to three minutes; if start_session returns while the state is
-"starting", call list_sessions until it is "ready". Every other tool takes the session id.
+Linode in that region. It takes one to three minutes. If start_session returns with state
+"starting", call wait_session with its id, again each time it returns still starting, until the
+state is "ready"; each call waits up to 50 s. Do not end a starting session or start another
+because it is slow. Every other tool takes the session id; a browser tool called on a starting
+session waits for it too.
 
 The browser tools are those of two MCP servers inside the session's VM:
 - browser_* tools (Playwright) drive the page through its accessibility tree: prefer them for web pages.
@@ -56,6 +59,7 @@ func LoadForwarded(path string) (Forwarded, error) {
 type Sessions interface {
 	Regions(ctx context.Context) ([]session.Region, error)
 	Start(ctx context.Context, region string, wait time.Duration) (session.Info, error)
+	Wait(ctx context.Context, id string, wait time.Duration) (session.Info, error)
 	List() []session.Info
 	End(id string) error
 	Call(ctx context.Context, id, server, tool string, args map[string]any) (*mcp.CallToolResult, error)
@@ -67,7 +71,7 @@ type StartIn struct {
 	Region string `json:"region" jsonschema:"Linode region id, such as us-ord or de-fra-2; list_regions has them"`
 }
 
-type EndIn struct {
+type SessionIn struct {
 	Session string `json:"session" jsonschema:"the session id"`
 }
 
@@ -79,14 +83,35 @@ type ListOut struct {
 	Sessions []session.Info `json:"sessions"`
 }
 
+// SessionOut is a session with what to do next.
+type SessionOut struct {
+	session.Info
+	Next string `json:"next"`
+}
+
+func sessionOut(in session.Info) SessionOut {
+	if in.State == session.Ready {
+		return SessionOut{Info: in, Next: fmt.Sprintf("Ready. Pass session %q to the browser tools, starting with browser_navigate. "+
+			"Call end_session when done.", in.ID)}
+	}
+	return SessionOut{Info: in, Next: stillStarting(in)}
+}
+
+func stillStarting(in session.Info) string {
+	return fmt.Sprintf("Session %s is still starting (%s so far; starting normally takes 1 to 3 minutes). "+
+		"Call wait_session with session %q: it returns as soon as the session is ready. "+
+		"Do not end this session or start another.", in.ID, time.Since(in.Created).Round(time.Second), in.ID)
+}
+
 type EndOut struct {
 	Ended string `json:"ended"`
 }
 
 func boolPtr(b bool) *bool { return &b }
 
-// startWait is how long start_session waits for the session to be ready
-// before returning it as starting.
+// startWait is how long start_session, wait_session and the browser tools
+// wait for a starting session to be ready, kept under clients' tool-call
+// timeouts.
 const startWait = 50 * time.Second
 
 // New builds the server.
@@ -104,10 +129,19 @@ func New(s Sessions, fwd Forwarded) (*mcp.Server, error) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "start_session",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: boolPtr(true), DestructiveHint: boolPtr(false)},
 		Description: "Start a browser session exiting in region. Creates a Linode there (billed while it runs) " +
-			"and a fresh browser VM. Waits up to 50 s; if the state is still \"starting\", poll list_sessions."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in StartIn) (*mcp.CallToolResult, session.Info, error) {
+			"and a fresh browser VM. Starting takes 1 to 3 minutes. Waits up to 50 s; if the state is still \"starting\", " +
+			"call wait_session with the returned id until it is \"ready\"."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in StartIn) (*mcp.CallToolResult, SessionOut, error) {
 			info, err := s.Start(ctx, in.Region, startWait)
-			return nil, info, err
+			return nil, sessionOut(info), err
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: "wait_session", Annotations: ro,
+		Description: "Wait for a starting session to be ready: returns as soon as it is, or after 50 s with state " +
+			"\"starting\". Call it again, as many times as it takes, until the state is \"ready\"; starting normally takes " +
+			"1 to 3 minutes and is not stuck before 6. Returns at once for a ready session."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in SessionIn) (*mcp.CallToolResult, SessionOut, error) {
+			info, err := s.Wait(ctx, in.Session, startWait)
+			return nil, sessionOut(info), err
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_sessions", Annotations: ro,
 		Description: "Every session: id, state (starting, ready), region, exit IP, and when it ends if left idle."},
@@ -117,11 +151,11 @@ func New(s Sessions, fwd Forwarded) (*mcp.Server, error) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "end_session",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(false)},
 		Description: "End a session: delete its browser VM and its Linode. Nothing in it is kept."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in EndIn) (*mcp.CallToolResult, EndOut, error) {
+		func(ctx context.Context, _ *mcp.CallToolRequest, in SessionIn) (*mcp.CallToolResult, EndOut, error) {
 			return nil, EndOut{Ended: in.Session}, s.End(in.Session)
 		})
 
-	own := map[string]bool{"list_regions": true, "start_session": true, "list_sessions": true, "end_session": true}
+	own := map[string]bool{"list_regions": true, "start_session": true, "wait_session": true, "list_sessions": true, "end_session": true}
 	for server, tools := range fwd {
 		for _, t := range tools {
 			if own[t.Name] {
@@ -188,6 +222,13 @@ func forward(s Sessions, server, tool string) mcp.ToolHandler {
 			return errorResult(fmt.Errorf("session is required: the id start_session returned")), nil
 		}
 		delete(args, "session")
+		info, err := s.Wait(ctx, id, startWait)
+		if err != nil {
+			return errorResult(err), nil
+		}
+		if info.State != session.Ready {
+			return errorResult(fmt.Errorf("%s Then call %s again.", stillStarting(info), tool)), nil
+		}
 		res, err := s.Call(ctx, id, server, tool, args)
 		if err != nil {
 			return errorResult(err), nil

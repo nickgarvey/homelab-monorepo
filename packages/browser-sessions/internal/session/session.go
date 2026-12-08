@@ -267,7 +267,22 @@ func (m *Manager) Start(ctx context.Context, region string, wait time.Duration) 
 
 	log := m.log.With("session", s.ID, "region", s.Region)
 	go m.bringUp(ctx2, s, true, func(ctx context.Context) error { return m.provision(ctx, s, img.ID, log) })
+	return m.wait(ctx, s, wait)
+}
 
+// Wait waits up to wait for session id to leave starting and returns it as
+// it is then. A session that failed to start is an error.
+func (m *Manager) Wait(ctx context.Context, id string, wait time.Duration) (Info, error) {
+	m.mu.Lock()
+	s, ok := m.sessions[id]
+	m.mu.Unlock()
+	if !ok {
+		return Info{}, fmt.Errorf("no session %s; start_session makes one", id)
+	}
+	return m.wait(ctx, s, wait)
+}
+
+func (m *Manager) wait(ctx context.Context, s *Session, wait time.Duration) (Info, error) {
 	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
@@ -279,7 +294,7 @@ func (m *Manager) Start(ctx context.Context, region string, wait time.Duration) 
 	defer m.mu.Unlock()
 	in := m.info(s)
 	if s.state == Failed {
-		return in, fmt.Errorf("session %s failed to start: %s", id, s.err)
+		return in, fmt.Errorf("session %s failed to start: %s", s.ID, s.err)
 	}
 	return in, nil
 }

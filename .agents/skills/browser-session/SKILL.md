@@ -32,8 +32,10 @@ error, ask the user to run that; you cannot do the login for them.
 1. `list_regions` gives the region ids, such as `de-fra-2`, `jp-tyo-3`,
    `gb-lon` and `us-ord`.
 2. `start_session(region)` takes 1 to 3 minutes. It waits up to 50 s and may
-   return `state: "starting"`. Call `list_sessions` every 15 to 30 s until the
-   session is `ready`. Keep the `id`.
+   return `state: "starting"`. Then call `wait_session(id)`, again each time it
+   returns still starting, until the state is `ready` (each call waits up to
+   50 s and returns as soon as the session is ready). Do not end a starting
+   session or start another because it is slow. Keep the `id`.
 3. Drive the browser. Every browser tool takes `session: <id>`.
    - Web pages: use the Playwright tools. Start with `browser_navigate`, then
      `browser_snapshot` (the accessibility tree, with refs), then
@@ -68,9 +70,9 @@ To check where a session exits, open `https://ipinfo.io/json` or
 
 - `start_session` fails with an error: the server deletes both machines
   itself. Retry once, possibly in another region, then report the error.
-- A browser tool fails with "not ready": the session is still starting, so
-  wait. With "no session": it has ended (idle, or by hand), so start a new
-  one.
+- A browser tool fails with "still starting": it already waited 50 s for the
+  session; call `wait_session`, then the tool again. With "no session": it
+  has ended (idle, or by hand), so start a new one.
 - To watch the session, or to let the user take over, open its VM in the
   Incus web UI: `https://incus.home.garvey.sh:8443`, project
   `browser-sessions`, VM `bs-<id>`, console.

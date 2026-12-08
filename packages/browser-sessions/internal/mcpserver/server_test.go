@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,8 @@ import (
 )
 
 type fakeSessions struct {
-	calls []string
+	calls    []string
+	starting bool // sessions stay starting
 }
 
 func (f *fakeSessions) Regions(context.Context) ([]session.Region, error) {
@@ -21,6 +23,12 @@ func (f *fakeSessions) Regions(context.Context) ([]session.Region, error) {
 }
 func (f *fakeSessions) Start(_ context.Context, region string, _ time.Duration) (session.Info, error) {
 	return session.Info{ID: "abc", State: session.Ready, Region: region}, nil
+}
+func (f *fakeSessions) Wait(_ context.Context, id string, _ time.Duration) (session.Info, error) {
+	if f.starting {
+		return session.Info{ID: id, State: session.Starting, Created: time.Now().Add(-time.Minute)}, nil
+	}
+	return session.Info{ID: id, State: session.Ready}, nil
 }
 func (f *fakeSessions) List() []session.Info { return nil }
 func (f *fakeSessions) End(string) error     { return nil }
@@ -104,5 +112,42 @@ func TestDuplicateToolRefused(t *testing.T) {
 	fwd := Forwarded{"computer": {{Name: "start_session", InputSchema: map[string]any{"type": "object"}}}}
 	if _, err := New(&fakeSessions{}, fwd); err == nil {
 		t.Error("a forwarded tool shadowed start_session")
+	}
+}
+
+func TestStartingSession(t *testing.T) {
+	var fwd Forwarded
+	if err := json.Unmarshal([]byte(toolsJSON), &fwd); err != nil {
+		t.Fatal(err)
+	}
+	fs := &fakeSessions{starting: true}
+	cs := connect(t, fs, fwd)
+	ctx := context.Background()
+
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "wait_session", Arguments: map[string]any{"session": "abc"}})
+	if err != nil || res.IsError {
+		t.Fatalf("wait_session: %v %+v", err, res)
+	}
+	out := res.StructuredContent.(map[string]any)
+	if out["state"] != "starting" || out["id"] != "abc" || !strings.Contains(out["next"].(string), "wait_session") {
+		t.Errorf("wait_session = %v", out)
+	}
+
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "browser_navigate",
+		Arguments: map[string]any{"session": "abc", "url": "https://example.com"}})
+	if err != nil || !res.IsError || len(fs.calls) != 0 {
+		t.Fatalf("call on a starting session: %v %+v %q", err, res, fs.calls)
+	}
+	if txt := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(txt, "still starting") || !strings.Contains(txt, "browser_navigate again") {
+		t.Errorf("error = %q", txt)
+	}
+
+	fs.starting = false
+	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "start_session", Arguments: map[string]any{"region": "de-fra-2"}})
+	if err != nil || res.IsError {
+		t.Fatalf("start_session: %v %+v", err, res)
+	}
+	if out := res.StructuredContent.(map[string]any); out["state"] != "ready" || !strings.Contains(out["next"].(string), "browser_navigate") {
+		t.Errorf("start_session = %v", out)
 	}
 }
