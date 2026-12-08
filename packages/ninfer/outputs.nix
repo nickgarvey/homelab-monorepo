@@ -100,7 +100,19 @@ let
   #
   #   docker run -d --name ninfer --restart unless-stopped \
   #     --device nvidia.com/gpu=all -v /srv/models:/models:ro \
-  #     -p 127.0.0.1:8080:8080 oci.garvey.sh/ninfer:<tag>
+  #     -p 127.0.0.1:8080:8080 -p '[2001:470:482f::5]:8080:8080' \
+  #     oci.garvey.sh/ninfer:<tag>
+  #
+  # On talos that runs Qwen4-35B-A3B for local pi and, on its LAN address,
+  # for litellm (k8s/manifests/litellm/README.md, "ninfer"). Workstation
+  # docker publishes on loopback unless given an address
+  # (modules/desktop/common-workstation.nix), hence both -p. The image
+  # tag (oci.garvey.sh/ninfer:<tag>) is applied by hand after `docker load`.
+  #
+  # Startup places experts by the VRAM free at that moment. With desktop
+  # apps holding some, it can try CPU expert offload, which Qwen4 lacks
+  # ("routed_swiglu CPU: unsupported profile"); the restart policy retries
+  # until a start fits.
   #
   # The engine reads only v3 artifacts; upstream's
   # tools/upgrade_ninfer_v2_to_v3.py converts an older download.
