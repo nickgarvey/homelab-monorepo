@@ -426,3 +426,31 @@ func TestFlagLowPostValue(t *testing.T) {
 		t.Errorf("all listed: no post to judge, want no stop: %+v", f)
 	}
 }
+
+// A commodity sold out on its house is priced at the earlier daily floor
+// there, not left unknown: Lesser Arcane Elixir bought for 116 on
+// 2026-12-07 was told to move to 110 while 116 had none listed.
+func TestFlagSoldOutHouse(t *testing.T) {
+	oneListing(t)
+	it := FlagItem{Key: "250342", ItemID: 250342, Name: "Lesser Arcane Elixir", Units: 10, UnitCost: 1989, Here: 116, VendorSell: 100,
+		Market: map[int]MarketRow{
+			116: {Kind: "commodity", Buys: 120, Hours: 168, PriorFloor: 2999, PriorDays: 5},
+			110: {Kind: "commodity", Floor: 2085, Ladder: []Level{{2085, 20}}, Units: 20, Buys: 200, Hours: 168},
+		},
+		Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{116: {Listings: 4, Sold: 13}}}
+	f := flagItem(it, 8)
+	if f != nil && hasName(f.Flags, "move") {
+		t.Fatalf("sold out on 116 read as a move to 110: %+v", f)
+	}
+	o := outlook(it, 116, 8)
+	if !o.Known || o.Price != 2999 || !strings.Contains(o.Note, "none listed on 116") {
+		t.Errorf("116 outlook %+v: want priced at the earlier 29s 99c", o)
+	}
+	// With no earlier floor either, it stays unknown.
+	m := it.Market[116]
+	m.PriorFloor, m.PriorDays = 0, 0
+	it.Market[116] = m
+	if o := outlook(it, 116, 8); o.Known {
+		t.Errorf("no floor at all: want unknown, got %+v", o)
+	}
+}

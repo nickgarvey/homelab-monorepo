@@ -992,6 +992,12 @@ and need no guard. A guarded floor can still be a real new price; judge
 one whose gain is several times the item's price against the daily floors
 ([Markets get reset](#market-behaviour)).
 
+A commodity with nothing listed on a house is sold out there, not unknown:
+it is priced at its earlier daily floor. Unpriced, it read as a move away:
+on 2026-12-07 116 had no Lesser Arcane Elixir listed (5:04pm Pacific
+snapshot), and the flags said to move the 10 just bought for 116 (own
+record there 13 sold of 13, 30s) to 110 at 20s 85c.
+
 ### Own sell-through
 
 Every screen (carry, recipes, gear) and `flags` use one definition of

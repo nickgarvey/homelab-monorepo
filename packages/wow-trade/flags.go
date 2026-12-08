@@ -203,7 +203,14 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 	// On 2026-12-07 Mithril Tube's floor on 110 went from 19s 80c to 1g 9s
 	// in an hour after a week at 17-20s, and the flags said to move it there
 	// from 116 at 65s 66c.
-	if ok && m.Kind == "commodity" && !listedHere && m.PriorDays > 0 && m.PriorFloor > 0 &&
+	// A commodity with nothing listed on the house is sold out there, the
+	// best case for a seller, not an unknown: priced at its earlier daily
+	// floor. On 2026-12-07 116 had no Lesser Arcane Elixir, and the flags
+	// said to move the 10 just bought for 116 to 110 at a third less.
+	if ok && m.Kind == "commodity" && !listedHere && price <= 0 && m.PriorDays > 0 && m.PriorFloor > 0 {
+		o.Note = fmt.Sprintf("none listed on %d: priced at its earlier daily floor %s", house, money(m.PriorFloor))
+		price = m.PriorFloor
+	} else if ok && m.Kind == "commodity" && !listedHere && m.PriorDays > 0 && m.PriorFloor > 0 &&
 		float64(price) > JumpRatio*float64(m.PriorFloor) {
 		o.Note = fmt.Sprintf("floor %s on %d is over %.2fx its earlier daily floor: priced at %s", money(price), house, JumpRatio, money(m.PriorFloor))
 		price = m.PriorFloor
