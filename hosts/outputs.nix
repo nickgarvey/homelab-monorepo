@@ -125,6 +125,13 @@ in
       ];
     };
 
+    # Ephemeral browser-session VMs on lydia, launched by
+    # packages/browser-sessions from this image (not deployed).
+    browser-session = nixpkgs.lib.nixosSystem {
+      specialArgs = { inherit inputs; };
+      modules = [ ./vms/browser-session/configuration.nix ];
+    };
+
     # Exit for a browser session's traffic: a Linode upload image that
     # packages/browser-sessions creates one Linode from per session.
     linode-exit = nixpkgs.lib.nixosSystem {

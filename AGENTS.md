@@ -74,7 +74,7 @@ narrowest matching subdir; create a new one only when you have ≥2 related file
 | `router/` | Router subsystem (nftables, DHCP, DNS, IPv6 tunnel, NAT64). Exposes a `default.nix` — import the directory. |
 | `containers/` | systemd-nspawn container definitions. Common networking lives in `common.nix`. |
 | `microvm/` | MicroVM guest definitions. |
-| `virtualisation/` | VM hypervisors and their guests. Currently: `incus`, `incus-vms` (VMs a host owns: project, profile, client cert, creation from the seed image), `incus-guest` (baseline for NixOS guests in Incus VMs), `incus-metrics` (Vector scrapes Incus /1.0/metrics with its JWT-SVID). |
+| `virtualisation/` | VM hypervisors and their guests. Currently: `incus`, `incus-vms` (VMs a host owns: project, profile, client cert, creation from the seed image), `incus-guest` (baseline for NixOS guests in Incus VMs), `incus-metrics` (Vector scrapes Incus /1.0/metrics with its JWT-SVID), `incus-browser-sessions` (the restricted project, WireGuard-only bridge and image for packages/browser-sessions). |
 | `llms/` | LLM tooling. Currently: `pi` (terminal coding agent), `thinkrail` (JetBrains' pi IDE, CLI served to the browser). |
 | `home/` | home-manager config. Currently: `ngarvey` (imported by `common-workstation`), and the dotfiles it installs in `dotfiles/`. |
 
