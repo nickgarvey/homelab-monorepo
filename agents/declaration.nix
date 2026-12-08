@@ -19,6 +19,11 @@
   profiles.habit-admin-api = profiles.habitAdminApi;
   providers.habit-admin-api.profile = "habit-admin-api";
 
+  # Alpine's package mirror, for apk in pi-box sandboxes (agents/pi-box/).
+  # No agent type uses it: pi-box attaches it to the sandboxes it makes.
+  profiles.alpine-packages = profiles.alpinePackages;
+  providers.alpine-packages.profile = "alpine-packages";
+
   types.pi = {
     image = images.pi;
     policy = ./pi/policy.yaml;

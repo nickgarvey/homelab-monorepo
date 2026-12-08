@@ -302,3 +302,50 @@ including the connections it blocks.
 - **Files:** `openshell sandbox upload <name> <path> [dest]` into a running
   sandbox. A directory lands inside `dest`, under its own name. With network
   access limited to litellm, uploading is the only way code gets in.
+
+## pi-box
+
+`pi-box` runs pi interactively in a sandbox of its own, for a model you don't
+want near a workstation's keys: the sandbox holds no credentials (the litellm
+key is added by the supervisor, as for the `pi` type) and reaches only litellm
+and Alpine's package mirror. It is installed on every workstation with pi
+(`modules/llms/pi.nix`) and needs only your `openshell` login (`openshell
+gateway login k8s`) and push access to oci.garvey.sh. Starting, using and
+removing boxes changes nothing in this repo.
+
+```sh
+pi-box new NAME [DIR]   # make a box, copy DIR (default .) into /sandbox/work, open pi
+pi-box open NAME        # pi again, in /sandbox/work (extra args go to pi)
+pi-box shell NAME       # a shell in the box
+pi-box pull NAME        # the box's branches, as refs/remotes/pi-box/NAME/*
+pi-box ls               # your boxes
+pi-box stop|start NAME  # stop keeps /sandbox; apk installs are lost
+pi-box rm NAME          # delete the box and its volume
+```
+
+- **Code in and out.** A git repository goes in as its committed history (a
+  bundle, cloned into `/sandbox/work`, uncommitted changes left behind);
+  anything else as plain files. The model commits in the box; `pull` fetches
+  its branches back for you to review and merge. Nothing is pushed anywhere.
+- **Models.** Those of litellm's `pi` key (`pi/models.json`); pick one in pi
+  with `/model`.
+- **Packages.** The image (`pi-box/image.nix`) is Alpine, with pi, bash, git
+  and GNU tar from Nix in `/usr/local/bin`. `apk add` works without root: the
+  gateway refuses root sandboxes, so the Alpine tree belongs to the sandbox
+  user and the `apk` wrapper adds `--usermode --no-scripts`. The tree lives
+  in `/alpine` with `/usr`, `/etc` and the rest linking into it, because the
+  supervisor's own Landlock layer never allows opening `/` itself, which apk
+  does with its root. Installs go to the container's filesystem, not the
+  volume, so a stop and start drops them.
+- **Network.** `pi-box/alpine-profile.yaml` (provider `alpine-packages`,
+  published by `agents-apply`) lets `/alpine/sbin/apk`, and nothing else,
+  reach `cdn.alpinelinux.org:443`. To give a box more, attach another provider
+  with `openshell --workspace agents sandbox provider attach`.
+- **Identity.** A box's pod template carries `agents.garvey.sh/type=pi`, which
+  the openshell CLI cannot set, so `pi-box new` creates the sandbox with
+  `pi-box-create` (`packages/agents/cmd/pi-box-create`), an SDK client signed
+  in with your CLI login. Its sandboxes are labelled `managed-by=pi-box`, so
+  agents-worker's reaper leaves them alone; delete them with `pi-box rm`.
+- **The image** is pushed by `pi-box new` when the registry lacks the tag (its
+  store hash), so a changed `image.nix` reaches new boxes after a rebuild of
+  the workstation, with no `agents-apply` run.

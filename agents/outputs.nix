@@ -3,7 +3,7 @@
 # agents/declaration.nix, agents-apply, which publishes it, the images of
 # agents-worker, which runs the chat sessions, and of agent-token, the token
 # service for sandbox credentials, and of Habit Helper's PostgREST, and the
-# habit and habit-admin CLIs.
+# habit and habit-admin CLIs, and pi-box (agents/pi-box/).
 # Imported by the root flake.nix.
 { self, nixpkgs, ... }:
 let
@@ -47,6 +47,26 @@ let
     substitute ${./habit-admin/admin-api-profile.yaml} $out --replace-fail @habit-admin@ "$cli"
   '';
 
+  # pi-box (agents/pi-box/): interactive pi sessions in OpenShell sandboxes,
+  # started by hand from a workstation. pi-box-create is its one step the
+  # openshell CLI cannot do (packages/agents/cmd/pi-box-create).
+  piBoxCreate = pkgs.callPackage ../packages/agents/pi-box-create.nix { };
+  piBoxImage = import ./pi-box/image.nix { inherit pkgs; };
+  # Tagged like agents-apply tags the agent types' images: by store hash.
+  piBoxImageRef = "oci.garvey.sh/pi-box:${builtins.substring 11 32 piBoxImage.outPath}";
+  piBoxPolicy = pkgs.runCommand "pi-box-policy.json" { nativeBuildInputs = [ pkgs.remarshal ]; } ''
+    remarshal --if yaml --of json ${./pi-box/policy.yaml} $out
+  '';
+  piBox = pkgs.writeShellApplication {
+    name = "pi-box";
+    runtimeInputs = [ self.packages.${system}.openshell piBoxCreate pkgs.skopeo pkgs.git pkgs.gnutar ];
+    text = ''
+      PI_BOX_IMAGE=${piBoxImageRef}
+      PI_BOX_IMAGE_ARCHIVE=${piBoxImage}
+      PI_BOX_POLICY=${piBoxPolicy}
+    '' + builtins.readFile ./pi-box/pi-box.sh;
+  };
+
   # What a declaration can refer to.
   images.pi = import ./pi/image.nix { inherit pkgs; };
   images.habitHelper = import ./habit-helper/image.nix { inherit pkgs; habit = habitCli; };
@@ -54,6 +74,7 @@ let
   profiles.piLitellm = piLitellmProfile;
   profiles.habitData = habitDataProfile;
   profiles.habitAdminApi = habitAdminApiProfile;
+  profiles.alpinePackages = ./pi-box/alpine-profile.yaml;
 
   # evalAgents <module>: the declaration evaluated against agents/schema.nix.
   evalAgents = declaration: lib.evalModules {
@@ -125,6 +146,9 @@ in
     habit-admin-image = images.habitAdmin;
     habit-admin-api-profile = habitAdminApiProfile;
     habit-admin-cli = habitAdminCli;
+    pi-box = piBox;
+    pi-box-image = piBoxImage;
+    pi-box-create = piBoxCreate;
     # Pushed as oci.garvey.sh/habit-helper-postgrest:<tag> and run by
     # k8s/manifests/habit-helper/deployment.yaml.
     habit-helper-postgrest-image = import ./habit-helper/postgrest-image.nix { inherit pkgs; };

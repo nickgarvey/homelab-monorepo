@@ -4,6 +4,8 @@
 # workstation (wabbajack runs no inference server at present, so it has no
 # backend), plus the local ninfer server on a host that runs one.
 #
+# Also installs pi-box, which runs pi in an OpenShell sandbox instead.
+#
 # Wired in via modules/desktop/common-workstation.nix, so every workstation gets
 # it. The only per-host knob is homelab.pi.ninfer.enable. The home-manager NixOS
 # module this depends on arrives from modules/home/ngarvey.nix, imported
@@ -94,6 +96,10 @@ in
       sopsFile = ../../secrets/llm-api-keys.yaml;
       owner = "ngarvey";
     };
+
+    # pi-box: pi in an OpenShell sandbox on k3s, for models trusted with none
+    # of this machine's keys (agents/README.md, "pi-box").
+    environment.systemPackages = [ inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.pi-box ];
 
     home-manager.sharedModules = [ inputs.pi-nix.homeModules.default ];
 
