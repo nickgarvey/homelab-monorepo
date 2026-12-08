@@ -3,9 +3,18 @@
 // image in the region asked for, and an ephemeral Incus VM on lydia whose
 // only way out is a WireGuard tunnel to that exit. Both are named bs-<id>.
 //
-// Nothing is stored: on start and every minute, Reconcile rebuilds the
-// session list from the Linodes and the VMs, deletes either half when the
-// other is missing, and ends sessions idle for longer than the idle timeout.
+// Nothing is stored outside the two machines. On start and every minute,
+// Reconcile rebuilds the session list from the Linodes and the VMs:
+//   - A pair it does not know (the service restarted) is adopted as starting
+//     and checked like a new session before it counts as ready. Its idle clock
+//     carries on from the time recorded on the VM.
+//   - Either half without the other is deleted, at once on the first
+//     Reconcile (a new pod has no start in flight), otherwise after
+//     OrphanGrace.
+//   - Sessions idle for longer than the idle timeout are ended.
+//
+// A session can be ended while it starts: the start is cancelled where it is
+// and whatever exists of it is deleted.
 package session
 
 import (
@@ -46,6 +55,7 @@ type VMs interface {
 	Delete(ctx context.Context, name string) error
 	Run(ctx context.Context, name string, command []string) (string, error)
 	Start(name string, command []string, stderr io.Writer) (*incusvm.Process, error)
+	SetConfig(ctx context.Context, name, key, value string) error
 }
 
 type Config struct {
@@ -81,6 +91,13 @@ const (
 
 const namePrefix = "bs-"
 
+// The VM records when its session was last used, so that the idle clock
+// survives a restart of this service. Written at most every persistEvery.
+const (
+	lastUsedKey  = "user.session-last-used"
+	persistEvery = time.Minute
+)
+
 // Session is one browser session.
 type Session struct {
 	ID       string
@@ -92,7 +109,13 @@ type Session struct {
 	state    State
 	err      string
 	lastUsed time.Time
-	ready    chan struct{}
+	ready    chan struct{} // closed when state leaves Starting
+	// cancel stops bringing the session up (End while starting).
+	cancel context.CancelFunc
+	// persisted is when lastUsed was last written to the VM.
+	persisted time.Time
+	// bringUpCtx is the context bringUp runs under; s.cancel cancels it.
+	bringUpCtx context.Context
 
 	mu      sync.Mutex
 	clients map[string]*client
@@ -127,7 +150,10 @@ type Manager struct {
 
 	mu       sync.Mutex
 	launchMu sync.Mutex // one launch at a time, so two VMs never pick the same address
-	sessions map[string]*Session
+	// reconciled is set after the first Reconcile, which deletes halves
+	// without waiting out OrphanGrace: a new pod has nothing in flight.
+	reconciled bool
+	sessions   map[string]*Session
 }
 
 func NewManager(ln Linode, vms VMs, cfg Config, log *slog.Logger) *Manager {
@@ -227,15 +253,20 @@ func (m *Manager) Start(ctx context.Context, region string, wait time.Duration) 
 	s := &Session{ID: id, Region: region, Created: now, lastUsed: now, state: Starting,
 		ready: make(chan struct{}), clients: map[string]*client{}}
 
+	ctx2, cancel := context.WithTimeout(context.Background(), m.cfg.ReadyTimeout)
+	s.cancel = cancel
+
 	m.mu.Lock()
 	if len(m.sessions) >= m.cfg.MaxSessions {
 		m.mu.Unlock()
+		cancel()
 		return Info{}, fmt.Errorf("already %d sessions, the most allowed: end one first", len(m.sessions))
 	}
 	m.sessions[id] = s
 	m.mu.Unlock()
 
-	go m.bringUp(s, img.ID)
+	log := m.log.With("session", s.ID, "region", s.Region)
+	go m.bringUp(ctx2, s, true, func(ctx context.Context) error { return m.provision(ctx, s, img.ID, log) })
 
 	t := time.NewTimer(wait)
 	defer t.Stop()
@@ -253,30 +284,43 @@ func (m *Manager) Start(ctx context.Context, region string, wait time.Duration) 
 	return in, nil
 }
 
-func (m *Manager) bringUp(s *Session, image string) {
-	ctx, cancel := context.WithTimeout(context.Background(), m.cfg.ReadyTimeout)
-	defer cancel()
+// bringUp runs work (provisioning a new session, or waiting for an adopted
+// one's tunnel) under ctx, whose cancel is s.cancel. On success the session
+// is ready, its idle clock restarted if touch is set. On failure, timeout or
+// cancellation (End while starting) it is removed and both halves deleted,
+// before s.ready closes, so whoever waits on it finds nothing left.
+func (m *Manager) bringUp(ctx context.Context, s *Session, touch bool, work func(context.Context) error) {
+	defer s.cancel()
 	log := m.log.With("session", s.ID, "region", s.Region)
 
-	err := m.provision(ctx, s, image, log)
+	err := work(ctx)
 	m.mu.Lock()
-	if err == nil {
+	if err == nil && ctx.Err() == nil {
 		s.state = Ready
-		s.lastUsed = m.now()
+		if touch {
+			s.lastUsed = m.now()
+		}
 		m.mu.Unlock()
 		log.Info("session ready", "exit_ip", s.ExitIP)
 		close(s.ready)
 		return
 	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		err = errors.New("ended while starting")
+	} else if err == nil {
+		err = ctx.Err()
+	}
 	s.state = Failed
 	s.err = err.Error()
-	delete(m.sessions, s.ID)
-	m.mu.Unlock()
-	log.Error("session failed", "err", err)
-	close(s.ready)
-	if cerr := m.teardown(s); cerr != nil {
-		log.Error("cleaning up failed session", "err", cerr)
+	if m.sessions[s.ID] == s {
+		delete(m.sessions, s.ID)
 	}
+	m.mu.Unlock()
+	log.Warn("session not started", "err", err)
+	if cerr := m.teardown(s); cerr != nil {
+		log.Error("cleaning up session", "err", cerr)
+	}
+	close(s.ready)
 }
 
 func publicIPv4(addrs []string) string {
@@ -329,11 +373,18 @@ func (m *Manager) provision(ctx context.Context, s *Session, image string, log *
 		return fmt.Errorf("launching VM: %w", err)
 	}
 	log.Info("vm launched")
+	return m.awaitTunnel(ctx, s.name(), ip)
+}
 
-	// Ready when the VM reaches the internet through the exit.
+// awaitTunnel waits until the VM reaches the internet through the exit, as
+// exitIP.
+func (m *Manager) awaitTunnel(ctx context.Context, name, ip string) error {
+	if ip == "" {
+		return errors.New("the exit has no public IPv4 address")
+	}
 	var last error
 	for {
-		out, err := m.vms.Run(ctx, s.name(),
+		out, err := m.vms.Run(ctx, name,
 			[]string{"/run/current-system/sw/bin/curl", "-fsS", "--max-time", "5", m.cfg.IPCheckURL})
 		if err == nil && strings.TrimSpace(out) == ip {
 			return nil
@@ -372,20 +423,38 @@ func (m *Manager) teardown(s *Session) error {
 	return errors.Join(errs...)
 }
 
-// End ends a session. Whatever fails to delete, Reconcile deletes later.
+// End ends a session. One still starting stops where it is, and bringUp
+// deletes what exists of it. Whatever fails to delete, Reconcile deletes
+// later.
 func (m *Manager) End(id string) error {
 	m.mu.Lock()
 	s, ok := m.sessions[id]
-	if ok && s.state == Starting {
-		m.mu.Unlock()
-		return fmt.Errorf("session %s is still starting; end it once it is ready", id)
+	var state State
+	if ok {
+		state = s.state
 	}
-	delete(m.sessions, id)
 	m.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("no session %s", id)
 	}
-	m.log.Info("ending session", "session", id)
+	m.log.Info("ending session", "session", id, "state", state)
+	if state == Starting {
+		s.cancel()
+		<-s.ready
+		m.mu.Lock()
+		state = s.state
+		m.mu.Unlock()
+		if state != Ready { // bringUp tore it down
+			return nil
+		}
+	}
+	m.mu.Lock()
+	if m.sessions[id] != s {
+		m.mu.Unlock()
+		return nil // ended by someone else meanwhile
+	}
+	delete(m.sessions, id)
+	m.mu.Unlock()
 	return m.teardown(s)
 }
 
@@ -428,25 +497,43 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	}
 
 	now := m.now()
-	var end []*Session
+	var end, adopted []*Session
 	var orphanLinodes []linode.Instance
 	var orphanVMs []string
 
 	m.mu.Lock()
+	grace := m.cfg.OrphanGrace
+	if !m.reconciled {
+		grace = 0
+		m.reconciled = true
+	}
 	for id, l := range linByID {
 		if _, known := m.sessions[id]; known {
 			continue
 		}
-		if _, ok := vmByID[id]; ok {
+		if v, ok := vmByID[id]; ok {
+			// A pair this pod did not start (it restarted): it may still be
+			// coming up, so it is checked like a new session before it
+			// counts as ready. Its idle clock carries on from the VM.
 			m.log.Info("adopting session", "session", id, "linode", l.ID)
-			m.sessions[id] = &Session{ID: id, Region: l.Region, LinodeID: l.ID, ExitIP: publicIPv4(l.IPv4),
-				Created: l.Created.Time, lastUsed: now, state: Ready, ready: closed(), clients: map[string]*client{}}
-		} else if now.Sub(l.Created.Time) > m.cfg.OrphanGrace {
+			lastUsed := now
+			if t, err := time.Parse(time.RFC3339, v.Config[lastUsedKey]); err == nil {
+				lastUsed = t
+			}
+			s := &Session{ID: id, Region: l.Region, LinodeID: l.ID, ExitIP: publicIPv4(l.IPv4),
+				Created: l.Created.Time, lastUsed: lastUsed, persisted: lastUsed, state: Starting,
+				ready: make(chan struct{}), clients: map[string]*client{}}
+			ctx2, cancel := context.WithTimeout(context.Background(), m.cfg.ReadyTimeout)
+			s.cancel = cancel
+			s.bringUpCtx = ctx2
+			m.sessions[id] = s
+			adopted = append(adopted, s)
+		} else if now.Sub(l.Created.Time) > grace {
 			orphanLinodes = append(orphanLinodes, l)
 		}
 	}
 	for id, v := range vmByID {
-		if _, known := m.sessions[id]; !known && now.Sub(v.Created) > m.cfg.OrphanGrace {
+		if _, known := m.sessions[id]; !known && now.Sub(v.Created) > grace {
 			orphanVMs = append(orphanVMs, v.Name)
 		}
 	}
@@ -469,6 +556,12 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	}
 	m.mu.Unlock()
 
+	for _, s := range adopted {
+		go m.bringUp(s.bringUpCtx, s, false, func(ctx context.Context) error {
+			return m.awaitTunnel(ctx, s.name(), s.ExitIP)
+		})
+	}
+
 	var errs []error
 	for _, s := range end {
 		errs = append(errs, m.teardown(s))
@@ -482,12 +575,6 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		errs = append(errs, m.vms.Delete(ctx, name))
 	}
 	return errors.Join(errs...)
-}
-
-func closed() chan struct{} {
-	c := make(chan struct{})
-	close(c)
-	return c
 }
 
 // Run reconciles every interval until ctx ends.
@@ -509,15 +596,32 @@ func (m *Manager) Call(ctx context.Context, id, server, tool string, args map[st
 	m.mu.Lock()
 	s, ok := m.sessions[id]
 	var state State
+	persist := ""
 	if ok {
 		state = s.state
 		if state == Ready {
-			s.lastUsed = m.now()
+			now := m.now()
+			s.lastUsed = now
+			if now.Sub(s.persisted) >= persistEvery {
+				s.persisted = now
+				persist = now.UTC().Format(time.RFC3339)
+			}
 		}
 	}
 	m.mu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("no session %s; start_session makes one", id)
+	}
+	if persist != "" {
+		// Best effort: a lost write only means a restart restarts the idle
+		// clock a little early.
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := m.vms.SetConfig(ctx, s.name(), lastUsedKey, persist); err != nil {
+				m.log.Warn("recording last use", "session", id, "err", err)
+			}
+		}()
 	}
 	if state != Ready {
 		return nil, fmt.Errorf("session %s is %s, not ready yet", id, state)

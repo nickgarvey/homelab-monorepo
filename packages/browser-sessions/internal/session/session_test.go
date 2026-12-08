@@ -319,6 +319,7 @@ func TestReconcile(t *testing.T) {
 	if len(m2.List()) != 2 {
 		t.Fatalf("adopted %d sessions", len(m2.List()))
 	}
+	waitFor(t, "adopted sessions ready", func() bool { return countState(m2, Ready) == 2 })
 
 	// Session a goes idle; b loses its VM; an old Linode and VM are orphans.
 	now := time.Now()
@@ -350,5 +351,148 @@ func TestReconcile(t *testing.T) {
 	}
 	if _, ok := vms.vms["bs-"+a.ID]; ok {
 		t.Error("idle session's VM kept")
+	}
+}
+
+func (f *fakeVMs) SetConfig(_ context.Context, name, key, value string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	v, ok := f.vms[name]
+	if !ok {
+		return fmt.Errorf("no VM %s", name)
+	}
+	v.Config[key] = value
+	return nil
+}
+
+func (f *fakeVMs) config(name, key string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.vms[name].Config[key]
+}
+
+func (f *fakeVMs) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.vms)
+}
+
+func (f *fakeVMs) breakTunnel() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.exitIP = func(map[string]string) string { return "198.51.100.1" }
+}
+
+func countState(m *Manager, st State) int {
+	n := 0
+	for _, in := range m.List() {
+		if in.State == st {
+			n++
+		}
+	}
+	return n
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestEndWhileStarting(t *testing.T) {
+	ln, vms := newFakeLinode(), newFakeVMs()
+	vms.breakTunnel() // never ready: the start would wait out ReadyTimeout
+	m := testManager(ln, vms)
+	info, err := m.Start(context.Background(), "de-fra-2", 50*time.Millisecond)
+	if err != nil || info.State != Starting {
+		t.Fatalf("start: %v %+v", err, info)
+	}
+	began := time.Now()
+	if err := m.End(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(began); d > time.Second {
+		t.Errorf("End took %s: it should cancel the start, not wait it out", d)
+	}
+	if ln.count() != 0 || vms.count() != 0 || len(m.List()) != 0 {
+		t.Errorf("left behind: %d linodes, %d vms, %d sessions", ln.count(), vms.count(), len(m.List()))
+	}
+}
+
+func TestAdoptedSessionIsCheckedBeforeReady(t *testing.T) {
+	ln, vms := newFakeLinode(), newFakeVMs()
+	m := testManager(ln, vms)
+	if _, err := m.Start(context.Background(), "de-fra-2", 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	// The service restarts and the tunnel no longer works.
+	vms.breakTunnel()
+	m2 := testManager(ln, vms)
+	if err := m2.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if countState(m2, Starting) != 1 {
+		t.Fatalf("adopted session state: %+v, want starting", m2.List())
+	}
+	// ReadyTimeout (2 s) passes without the tunnel: both halves go.
+	waitFor(t, "teardown", func() bool { return ln.count() == 0 && vms.count() == 0 && len(m2.List()) == 0 })
+}
+
+func TestFirstReconcileDeletesHalvesAtOnce(t *testing.T) {
+	ln, vms := newFakeLinode(), newFakeVMs()
+	now := time.Now()
+	ln.instances[500] = linode.Instance{ID: 500, Label: "bs-half", Tags: []string{"browser-sessions"},
+		Created: linode.Time{Time: now}}
+	vms.vms["bs-other"] = incusvm.VM{Name: "bs-other", Created: now, Config: map[string]string{}}
+	m := testManager(ln, vms)
+	if err := m.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if ln.count() != 0 || vms.count() != 0 {
+		t.Errorf("a new pod kept halves: %d linodes, %d vms", ln.count(), vms.count())
+	}
+	// Later reconciles wait out the grace period.
+	ln.instances[501] = linode.Instance{ID: 501, Label: "bs-half2", Tags: []string{"browser-sessions"},
+		Created: linode.Time{Time: now}}
+	if err := m.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if ln.count() != 1 {
+		t.Error("a young half was deleted after the first reconcile")
+	}
+}
+
+func TestLastUsedSurvivesRestart(t *testing.T) {
+	ln, vms := newFakeLinode(), newFakeVMs()
+	m := testManager(ln, vms)
+	info, _ := m.Start(context.Background(), "de-fra-2", 5*time.Second)
+	used := time.Now().Add(-20 * time.Minute).Truncate(time.Second)
+	m.now = func() time.Time { return used }
+	m.sessions[info.ID].persisted = time.Time{}
+	if _, err := m.Call(context.Background(), info.ID, "playwright", "echo", map[string]any{"text": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "last use recorded", func() bool { return vms.config("bs-"+info.ID, lastUsedKey) != "" })
+
+	m2 := testManager(ln, vms)
+	if err := m2.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "adopted ready", func() bool { return countState(m2, Ready) == 1 })
+	if got := m2.List()[0].LastUsed; !got.Equal(used) {
+		t.Errorf("adopted last_used %s, want %s", got, used)
+	}
+	// Idle for 20 minutes already: 11 more ends it, not 31.
+	m2.now = func() time.Time { return used.Add(31 * time.Minute) }
+	if err := m2.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(m2.List()) != 0 {
+		t.Error("idle clock restarted on adoption")
 	}
 }

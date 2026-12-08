@@ -190,3 +190,18 @@ func (c *Client) Start(name string, command []string, stderr io.Writer) (*Proces
 	}()
 	return &Process{Stdout: outR, Stdin: inW, Done: done}, nil
 }
+
+// SetConfig sets one config key of a VM.
+func (c *Client) SetConfig(ctx context.Context, name, key, value string) error {
+	inst, etag, err := c.srv.GetInstance(name)
+	if err != nil {
+		return err
+	}
+	put := inst.Writable()
+	put.Config[key] = value
+	op, err := c.srv.UpdateInstance(name, put, etag)
+	if err != nil {
+		return err
+	}
+	return op.WaitContext(ctx)
+}
