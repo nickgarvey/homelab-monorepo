@@ -1,11 +1,11 @@
 {
   "auctionator": {
     "project": 6124,
-    "file": 9950251,
-    "version": "358",
-    "fileName": "Auctionator-358.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9950/251/Auctionator-358.zip",
-    "hash": "sha256-MgadzMfWniOYofYBp/RbkNIP7pO0/BbiY3dXhR5ChT0=",
+    "file": 10115300,
+    "version": "359",
+    "fileName": "Auctionator-359.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10115/300/Auctionator-359.zip",
+    "hash": "sha256-pCPpnvBiDsqvpUOz7dJtiFIg86cheZLFvyJWEhx2org=",
     "zipFolders": [
       "Auctionator"
     ],
@@ -100,11 +100,11 @@
   },
   "details": {
     "project": 61284,
-    "file": 10096660,
-    "version": "Details.20261206.15465.172",
-    "fileName": "Details-Details.20261206.15465.172.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10096/660/Details-Details.20261206.15465.172.zip",
-    "hash": "sha256-khXyn/olLbJwT/HhztQ+JExthBYPDAPOIH5G0BeEm9I=",
+    "file": 10121027,
+    "version": "Details.20261207.15467.172",
+    "fileName": "Details-Details.20261207.15467.172.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10121/27/Details-Details.20261207.15467.172.zip",
+    "hash": "sha256-4WHTzzKWwROHwnzSJXuQbLJXvoMIyBV09iBJAgBwC/k=",
     "zipFolders": [
       "Details",
       "Details_Compare2",
@@ -164,11 +164,11 @@
   },
   "journalator": {
     "project": 453921,
-    "file": 9722240,
-    "version": "172",
-    "fileName": "Journalator-172.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9722/240/Journalator-172.zip",
-    "hash": "sha256-z/5mRUJKx4VmAsjobW1vNMKYPGyIm/ivkk0q5ZabpOA=",
+    "file": 10124451,
+    "version": "173",
+    "fileName": "Journalator-173.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10124/451/Journalator-173.zip",
+    "hash": "sha256-Q+QRIlrUQ1F5DgLoRSGW4xil7Ip3XQzdXqUQUnSnHPI=",
     "zipFolders": [
       "Journalator",
       "Journalator_Display",
