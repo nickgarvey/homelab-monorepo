@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -49,7 +50,7 @@ type Config struct {
 }
 
 // Grant hands one credential to the SPIFFE IDs under Path that ask for
-// Audience. Exactly one of Static and JWT is set.
+// Audience. Exactly one of Static, JWT and OAuth2 is set.
 type Grant struct {
 	// Name identifies the grant in logs.
 	Name string `yaml:"name"`
@@ -63,6 +64,7 @@ type Grant struct {
 
 	Static *Static `yaml:"static"`
 	JWT    *JWT    `yaml:"jwt"`
+	OAuth2 *OAuth2 `yaml:"oauth2"`
 }
 
 // Static hands out a secret read from a file, such as a litellm virtual key.
@@ -80,6 +82,27 @@ type JWT struct {
 	KeyFile string         `yaml:"keyFile"`
 	TTL     time.Duration  `yaml:"ttl"`
 	Claims  map[string]any `yaml:"claims"`
+}
+
+// OAuth2 hands out an access token the service gets from another
+// authorization server with its own client_credentials grant, such as an
+// Authelia JWT that the MCP gateway accepts. The client secret stays here: the
+// caller only ever sees the access token. Tokens are reused until shortly
+// before they expire.
+type OAuth2 struct {
+	// TokenURL is the authorization server's token endpoint (https).
+	TokenURL string `yaml:"tokenURL"`
+	// ClientID and the secret in SecretFile authenticate the service
+	// (client_secret_basic).
+	ClientID   string `yaml:"clientID"`
+	SecretFile string `yaml:"secretFile"`
+	// Audience is sent as the request's `audience`: Authelia grants none
+	// unless it is asked for.
+	Audience string `yaml:"audience"`
+	// Scope is sent as the request's `scope`, if set.
+	Scope string `yaml:"scope"`
+
+	cache *tokenCache
 }
 
 // Claims the service sets itself, which a grant may not.
@@ -154,9 +177,34 @@ func (g *Grant) check(td spiffeid.TrustDomain) error {
 	if g.Audience == "" {
 		return errors.New("audience is required")
 	}
+	kinds := 0
+	for _, set := range []bool{g.Static != nil, g.JWT != nil, g.OAuth2 != nil} {
+		if set {
+			kinds++
+		}
+	}
 	switch {
-	case (g.Static == nil) == (g.JWT == nil):
-		return errors.New("exactly one of static and jwt is required")
+	case kinds != 1:
+		return errors.New("exactly one of static, jwt and oauth2 is required")
+	case g.OAuth2 != nil:
+		o := g.OAuth2
+		u, err := url.Parse(o.TokenURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return fmt.Errorf("oauth2.tokenURL %q is not an https URL", o.TokenURL)
+		}
+		if o.ClientID == "" {
+			return errors.New("oauth2.clientID is required")
+		}
+		if o.SecretFile == "" {
+			return errors.New("oauth2.secretFile is required")
+		}
+		if o.Audience == "" {
+			return errors.New("oauth2.audience is required")
+		}
+		if _, err := readSecret(o.SecretFile); err != nil {
+			return err
+		}
+		o.cache = &tokenCache{}
 	case g.Static != nil:
 		if g.Static.File == "" {
 			return errors.New("static.file is required")

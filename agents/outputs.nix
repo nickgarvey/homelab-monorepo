@@ -11,14 +11,18 @@ let
   pkgs = nixpkgs.legacyPackages.${system};
   lib = nixpkgs.lib;
 
-  # The provider profile's binaries entry must be the exe that opens the
-  # connection: the node that pi's wrapper execs, resolved past symlinks.
-  # Fails the build if pi stops running under pkgs.nodejs.
-  piLitellmProfile = pkgs.runCommand "pi-agent-litellm-profile.yaml" { } ''
+  # piNodeProfile <name> <template>: a provider profile whose binaries entry is
+  # the exe that opens the connection: the node that pi's wrapper execs,
+  # resolved past symlinks (the pi agent type and pi-box both run
+  # pkgs.pi-coding-agent). Fails the build if pi stops running under
+  # pkgs.nodejs.
+  piNodeProfile = name: template: pkgs.runCommand name { } ''
     grep -qF '${pkgs.nodejs}/bin/node' ${pkgs.pi-coding-agent}/bin/.pi-wrapped
     node=$(readlink -f ${pkgs.nodejs}/bin/node)
-    substitute ${./pi/litellm-profile.yaml} $out --replace-fail @node@ "$node"
+    substitute ${template} $out --replace-fail @node@ "$node"
   '';
+  piLitellmProfile = piNodeProfile "pi-agent-litellm-profile.yaml" ./pi/litellm-profile.yaml;
+  piBoxBrowserMcpProfile = piNodeProfile "pi-box-browser-mcp-profile.yaml" ./pi-box/browser-mcp-profile.yaml;
 
   # The habit CLI, Habit Helper's only way to its data; its build runs the
   # integration test against PostgREST with this schema.
@@ -84,6 +88,7 @@ let
   profiles.habitData = habitDataProfile;
   profiles.habitAdminApi = habitAdminApiProfile;
   profiles.alpinePackages = ./pi-box/alpine-profile.yaml;
+  profiles.browserMcp = piBoxBrowserMcpProfile;
 
   # evalAgents <module>: the declaration evaluated against agents/schema.nix.
   evalAgents = declaration: lib.evalModules {
@@ -115,15 +120,15 @@ let
   };
 
   # Pushed as oci.garvey.sh/agent-token:<tag>, tagged like agents-worker, and
-  # run by k8s/manifests/agents/agent-token-deployment.yaml. It talks only to
-  # the SPIRE agent's socket, so it needs no CA certificates.
+  # run by k8s/manifests/agents/agent-token-deployment.yaml. cacert: oauth2
+  # grants fetch tokens from Authelia, whose certificate is a public one.
   agentTokenImage = pkgs.dockerTools.buildLayeredImage {
     name = "agent-token";
     tag = builtins.substring 11 32 agentsGo.outPath;
     contents = pkgs.buildEnv {
       name = "image-root";
-      paths = [ agentsGo ];
-      pathsToLink = [ "/bin" ];
+      paths = [ agentsGo pkgs.cacert ];
+      pathsToLink = [ "/bin" "/etc" ];
     };
     config = {
       Entrypoint = [ "/bin/agent-token" ];

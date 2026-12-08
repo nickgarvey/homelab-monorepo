@@ -13,9 +13,11 @@ usage() {
   cat >&2 <<'EOF'
 usage: pi-box <command> [args]
 
-  new NAME [DIR]   make a box, copy DIR (default .) into /sandbox/work and
+  new [--browser] NAME [DIR]
+                   make a box, copy DIR (default .) into /sandbox/work and
                    open pi there. A git repository is copied as its committed
                    history (a clone), anything else as plain files.
+                   --browser: as `browser on` (below), from the start.
   open NAME [ARGS] run pi in the box's /sandbox/work (ARGS go to pi)
   shell NAME       a shell in the box
   pull NAME        fetch the box's branches into this repository, as
@@ -24,6 +26,10 @@ usage: pi-box <command> [args]
   stop NAME        stop a box, keeping /sandbox (apk installs are lost)
   start NAME       start a stopped box
   rm NAME          delete a box and its volume
+  browser on|off NAME
+                   give the box's pi the browser-sessions MCP, or take it
+                   away. Each browser session it starts is a Linode, billed
+                   while it lasts.
 EOF
   exit 2
 }
@@ -37,6 +43,32 @@ ensure_image() {
   fi
 }
 
+# The browser MCP in pi's mcp.json: the URL only, since the supervisor adds
+# the token (provider browser-mcp). Deferred, as on the workstations
+# (modules/llms/pi.nix), so its tools enter the context only when loaded.
+browser_mcp_json='{"mcpServers":{"browser":{"url":"https://mcp.home.garvey.sh/browser/mcp","description":"Disposable Chromium browsers whose traffic exits the internet from a Linode in a region you pick: start_session, Playwright and computer-use tools, end_session.","exposure":"deferred","timeout":120}}}'
+
+write_mcp_json() {
+  # $1 inside the quotes is the box's sh's, the JSON passed after it.
+  # shellcheck disable=SC2016
+  os sandbox exec --no-tty "$1" -- sh -c 'printf "%s\n" "$1" > /sandbox/.pi/agent/mcp.json' sh "$browser_mcp_json"
+}
+
+cmd_browser() {
+  local state=$1 name=$2
+  case "$state" in
+    on)
+      os sandbox provider attach --wait "$name" browser-mcp
+      write_mcp_json "$name"
+      ;;
+    off)
+      os sandbox exec --no-tty "$name" -- rm -f /sandbox/.pi/agent/mcp.json
+      os sandbox provider detach "$name" browser-mcp
+      ;;
+    *) usage ;;
+  esac
+}
+
 cmd_open() {
   local name=$1
   shift
@@ -44,11 +76,18 @@ cmd_open() {
 }
 
 cmd_new() {
+  local browser=
+  if [ "${1-}" = --browser ]; then
+    browser=1
+    shift
+  fi
+  [ $# -ge 1 ] && [ $# -le 2 ] || usage
   local name=$1 dir=${2:-.}
   [ -d "$dir" ] || { echo "pi-box: $dir is not a directory" >&2; exit 1; }
   ensure_image
   local args=(-workspace "$workspace" -image "$PI_BOX_IMAGE" -policy "$PI_BOX_POLICY")
   for p in "${providers[@]}"; do args+=(-provider "$p"); done
+  [ -z "$browser" ] || args+=(-provider browser-mcp)
   pi-box-create "${args[@]}" "$name"
 
   # Each way uploads one file: `sandbox upload` of a directory would nest it
@@ -70,6 +109,7 @@ cmd_new() {
     os sandbox exec --no-tty "$name" -- sh -c \
       'tar -xf /tmp/work.tar -C /sandbox/work && rm /tmp/work.tar'
   fi
+  [ -z "$browser" ] || write_mcp_json "$name"
   cmd_open "$name"
 }
 
@@ -91,7 +131,7 @@ cmd_pull() {
 command=$1
 shift
 case "$command" in
-  new) [ $# -ge 1 ] && [ $# -le 2 ] || usage; cmd_new "$@" ;;
+  new) cmd_new "$@" ;;
   open) [ $# -ge 1 ] || usage; cmd_open "$@" ;;
   shell) [ $# -eq 1 ] || usage; os sandbox exec --tty --workdir /sandbox/work "$1" -- bash ;;
   pull) [ $# -eq 1 ] || usage; cmd_pull "$1" ;;
@@ -104,6 +144,7 @@ case "$command" in
     ;;
   stop | start) [ $# -eq 1 ] || usage; os sandbox "$command" "$1" ;;
   rm) [ $# -eq 1 ] || usage; os sandbox delete "$1" ;;
+  browser) [ $# -eq 2 ] || usage; cmd_browser "$1" "$2" ;;
   -h | --help | help) usage ;;
   *) usage ;;
 esac

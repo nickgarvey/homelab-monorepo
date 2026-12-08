@@ -126,7 +126,7 @@ func (s *Server) grant(w http.ResponseWriter, r *http.Request) (*Response, error
 	if s.Now != nil {
 		now = s.Now
 	}
-	token, expiresIn, err := g.issue(id, now())
+	token, expiresIn, err := g.issue(r.Context(), id, now())
 	if err != nil {
 		return nil, fmt.Errorf("grant %s: %w", g.Name, err)
 	}

@@ -1,0 +1,46 @@
+# OpenShell provider profile: lets pi's node in a pi-box sandbox use the
+# browser-sessions MCP (k8s/manifests/mcp-browser) through the MCP gateway,
+# and nothing else there. Attached by `pi-box new --browser` or `pi-box
+# browser on`. Each call carries an Authelia access token for the browser
+# module: the supervisor gets it from agent-token with its JWT-SVID (grant
+# pi-browser-mcp, k8s/manifests/agents/agent-token-configmap.yaml) and puts
+# it in Authorization, so the token never enters the sandbox.
+# agents/outputs.nix fills in `binaries` with the real path of the node pi
+# runs under, as for the litellm profile.
+id: browser-mcp
+display_name: Browser sessions MCP
+description: The browser-sessions MCP at mcp.home.garvey.sh/browser, for pi-box sandboxes
+category: data
+
+credentials:
+  - name: browser_mcp_token
+    description: Authelia access token for the browser module, from agent-token
+    required: true
+    auth_style: bearer
+    header_name: Authorization
+    token_grant:
+      token_endpoint: https://agent-token.agents.svc.cluster.local/token
+      jwt_svid_audience: spiffe://home.garvey.sh/ns/agents/sa/agent-token
+      client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-spiffe
+      audience: browser-mcp
+
+# MCP's streamable HTTP transport: POST for messages, GET for the server's
+# event stream, DELETE to end the MCP session.
+endpoints:
+  - host: mcp.home.garvey.sh
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    rules:
+      - allow:
+          method: POST
+          path: /browser/mcp
+      - allow:
+          method: GET
+          path: /browser/mcp
+      - allow:
+          method: DELETE
+          path: /browser/mcp
+
+binaries:
+  - @node@

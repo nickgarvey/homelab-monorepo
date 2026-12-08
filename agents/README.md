@@ -307,21 +307,23 @@ including the connections it blocks.
 
 `pi-box` runs pi interactively in a sandbox of its own, for a model you don't
 want near a workstation's keys: the sandbox holds no credentials (the litellm
-key is added by the supervisor, as for the `pi` type) and reaches only litellm
-and Alpine's package mirror. It is installed on every workstation with pi
+key is added by the supervisor, as for the `pi` type) and reaches only litellm,
+Alpine's package mirror and, with `--browser`, the browser-sessions MCP. It is
+installed on every workstation with pi
 (`modules/llms/pi.nix`), with bash completion of its commands and box names,
 and needs only your `openshell` login (`openshell gateway login k8s`) and
 push access to oci.garvey.sh. Starting, using and removing boxes changes
 nothing in this repo.
 
 ```sh
-pi-box new NAME [DIR]   # make a box, copy DIR (default .) into /sandbox/work, open pi
+pi-box new [--browser] NAME [DIR]   # make a box, copy DIR (default .) into /sandbox/work, open pi
 pi-box open NAME        # pi again, in /sandbox/work (extra args go to pi)
 pi-box shell NAME       # a shell in the box
 pi-box pull NAME        # the box's branches, as refs/remotes/pi-box/NAME/*
 pi-box ls [--names]     # your boxes
 pi-box stop|start NAME  # stop keeps /sandbox; apk installs are lost
 pi-box rm NAME          # delete the box and its volume
+pi-box browser on|off NAME   # the browser-sessions MCP for the box's pi, or not
 ```
 
 - **Code in and out.** A git repository goes in as its committed history (a
@@ -342,6 +344,16 @@ pi-box rm NAME          # delete the box and its volume
   published by `agents-apply`) lets `/alpine/sbin/apk`, and nothing else,
   reach `cdn.alpinelinux.org:443`. To give a box more, attach another provider
   with `openshell --workspace agents sandbox provider attach`.
+- **Browser.** `--browser` (or `pi-box browser on`) attaches the
+  `browser-mcp` provider (`pi-box/browser-mcp-profile.yaml`) and writes
+  `/sandbox/.pi/agent/mcp.json`, so pi gets the browser-sessions MCP
+  (`k8s/manifests/mcp-browser`) as a deferred server. Only pi's node may
+  reach it, and only `/browser/mcp` on `mcp.home.garvey.sh`. The supervisor
+  adds an Authelia access token to each call, which agent-token gets with
+  Authelia's client_credentials grant (grant `pi-browser-mcp`, client
+  `pi-box-browser`), so the box holds no token. Each session the model
+  starts is a Linode Nanode while it lasts; the server allows 3 at once and
+  ends one after 30 idle minutes.
 - **Identity.** A box's pod template carries `agents.garvey.sh/type=pi`, which
   the openshell CLI cannot set, so `pi-box new` creates the sandbox with
   `pi-box-create` (`packages/agents/cmd/pi-box-create`), an SDK client signed

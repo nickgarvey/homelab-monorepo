@@ -24,6 +24,11 @@
   profiles.alpine-packages = profiles.alpinePackages;
   providers.alpine-packages.profile = "alpine-packages";
 
+  # The browser-sessions MCP, for pi-box sandboxes that ask for it (`pi-box
+  # new --browser`); its token comes from agent-token (grant pi-browser-mcp).
+  profiles.browser-mcp = profiles.browserMcp;
+  providers.browser-mcp.profile = "browser-mcp";
+
   types.pi = {
     image = images.pi;
     policy = ./pi/policy.yaml;

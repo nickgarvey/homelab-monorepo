@@ -2,9 +2,11 @@
 
 The browser-sessions MCP server (`packages/browser-sessions`) at
 `https://mcp.home.garvey.sh/browser/mcp`, behind the gateway in `manifests/mcp`
-(Authelia clients `claude-browser` for claude.ai and `pi-browser` for pi on the
-workstations, `modules/llms/pi.nix`). It gives agents browsers whose traffic
-leaves the internet from a Linode in a region they pick. How agents use it:
+(Authelia clients `claude-browser` for claude.ai, `pi-browser` for pi on the
+workstations, `modules/llms/pi.nix`, and `pi-box-browser` for pi-box sandboxes
+with `--browser`, through agent-token: `agents/README.md`, "pi-box"). It gives
+agents browsers whose traffic leaves the internet from a Linode in a region
+they pick. How agents use it:
 `.agents/skills/browser-session/SKILL.md`. Design: ait epic
 nix-8nhR0.
 

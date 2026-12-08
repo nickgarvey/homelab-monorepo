@@ -157,6 +157,9 @@ data:
             # A connector idle this long must sign in again.
             mcp:
               refresh_token: 90d
+            # pi-box-browser's access tokens, which agent-token caches.
+            pi-box-browser:
+              access_token: 10m
         clients:
           # The openshell CLI against the OpenShell gateway (manifests/openshell).
           # A native app: Authorization Code + PKCE on a loopback redirect, where
@@ -385,6 +388,27 @@ data:
             access_token_signed_response_alg: RS256
             userinfo_signed_response_alg: none
             token_endpoint_auth_method: none
+          # agent-token (manifests/agents/agent-token-configmap.yaml, grant
+          # pi-browser-mcp), for pi-box sandboxes with the browser MCP: a
+          # machine client with no user, so the client_credentials grant only.
+          # Its access tokens are for the browser module alone, and short-lived:
+          # agent-token asks again before they expire.
+          - client_id: pi-box-browser
+            client_name: pi-box Browser Sessions
+            # pbkdf2 digest of authelia/pi-box-browser in
+            # secrets/openbao/agents/agent-token.yaml.
+            client_secret: '$pbkdf2-sha512$310000$JmkNex2VRZAOSHGYKdz7zA$JOdaFvxQE9i9/X2hhp9fvDTNzDT0UnvYA7Cb3P2xHaxmLeswn8HO1IbNR8d3QrEtWVF3skMAWyzzs4gVH29LcA'
+            public: false
+            # client_credentials is always one-factor.
+            authorization_policy: one_factor
+            lifespan: pi-box-browser
+            audience:
+              - https://mcp.home.garvey.sh/browser/mcp
+            scopes: []
+            grant_types:
+              - client_credentials
+            access_token_signed_response_alg: RS256
+            token_endpoint_auth_method: client_secret_basic
           # The Matrix Authentication Service (manifests/matrix), which every
           # Matrix login goes through. The callback ends in the ID of its
           # upstream provider (manifests/matrix/mas-configmap.yaml).

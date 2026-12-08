@@ -69,3 +69,20 @@ data:
           keyFile: /etc/agent-token/admin-api/jwt-key
           ttl: 5m
           claims: {aud: habit-admin}
+      # The browser MCP for pi-box sandboxes (agents/pi-box, `pi-box new
+      # --browser`): an Authelia access token for
+      # https://mcp.home.garvey.sh/browser/mcp, which the MCP gateway
+      # (manifests/mcp) accepts. agent-token gets it with Authelia's
+      # client_credentials grant as client pi-box-browser
+      # (manifests/authelia/configmap.yaml); the client secret,
+      # authelia/pi-box-browser in secrets/openbao/agents/agent-token.yaml, never
+      # leaves this pod. Every pi sandbox could ask, but only one with the
+      # browser-mcp provider attached does.
+      - name: pi-browser-mcp
+        path: /agent/pi/
+        audience: browser-mcp
+        oauth2:
+          tokenURL: https://auth.home.garvey.sh/api/oidc/token
+          clientID: pi-box-browser
+          secretFile: /etc/agent-token/credentials/pi-box-browser
+          audience: https://mcp.home.garvey.sh/browser/mcp

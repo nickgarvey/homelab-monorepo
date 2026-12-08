@@ -1,3 +1,4 @@
+| `pi-browser-mcp` | `/agent/pi/` | `browser-mcp` | Authelia access token for `https://mcp.home.garvey.sh/browser/mcp` (10 minutes), for pi-box sandboxes with `--browser` (`agents/README.md`, "pi-box") |
 # agents
 
 The agents worker's namespace. The worker runs agent sessions in OpenShell
@@ -167,11 +168,22 @@ grants:
       keyFile: /etc/agent-token/habit-data/postgrest-jwt-key
       ttl: 5m
       claims: {role: habit_agent, aud: habit-data} # plus sub (the SPIFFE ID), iat and exp, set by the service
+  - name: pi-browser-mcp
+    path: /agent/pi/
+    audience: browser-mcp
+    oauth2:                       # a token from another authorization server, by client_credentials
+      tokenURL: https://auth.home.garvey.sh/api/oidc/token
+      clientID: pi-box-browser
+      secretFile: /etc/agent-token/credentials/pi-box-browser  # client_secret_basic
+      audience: https://mcp.home.garvey.sh/browser/mcp           # sent as `audience`; scope is optional
 ```
 
 `expiresIn` and `ttl` default to 5m and may be 1m to 1h. A static secret must
 be a token68 string (what the supervisor accepts); a JWT key at least 32
-bytes, as for PostgREST's `jwt-secret`. The service refuses to start if two
+bytes, as for PostgREST's `jwt-secret`. An `oauth2` grant's token is kept and
+handed out again until a minute before it expires, and its `expires_in` is
+that remaining time, so the supervisor asks again before it lapses; a failed
+request is not kept. Its client secret never leaves agent-token. The service refuses to start if two
 grants for one audience could match the same ID, if a grant covers
 `/agent/untyped/` (sandboxes created without an agent type, whose creator chose
 no identity), or if a file is missing or invalid. Credential files are read
@@ -182,7 +194,9 @@ deploy/agent-token`. The values are in `secrets/openbao/agents/agent-token.yaml`
 credential files are in one directory, `/etc/agent-token/credentials`: the
 litellm virtual keys (`litellm` and `litellm-habit-admin`) and two throwaway
 test values, `test-static-token` and `test-jwt-key` (`credentials`), that no
-grant uses.
+grant uses. `pi-box-browser` (`authelia`) is the Authelia client secret of
+the `pi-browser-mcp` grant (client `pi-box-browser` in
+`manifests/authelia/configmap.yaml`, which holds its pbkdf2 digest).
 The `habit-data` and `habit-admin` grants (Habit Helper's PostgREST,
 `manifests/habit-helper/README.md`) sign with `postgrest-jwt-key`, mounted at
 `/etc/agent-token/habit-data`; PostgREST holds the same key. The

@@ -33,6 +33,9 @@ func TestConfigErrors(t *testing.T) {
 	}
 	st := func(f string) string { return "    static:\n      file: " + f + "\n" }
 	jw := func(f, extra string) string { return "    jwt:\n      keyFile: " + f + "\n" + extra }
+	o2 := func(u, client, secret, aud string) string {
+		return "    oauth2:\n      tokenURL: " + u + "\n      clientID: " + client + "\n      secretFile: " + secret + "\n      audience: " + aud + "\n"
+	}
 
 	for name, c := range map[string]struct{ grants, err string }{
 		"overlapping prefixes": {grant("a", "/agent/pi/", "x", st(static)) + grant("b", "/agent/pi/sub/", "x", st(static)), "overlaps grant a"},
@@ -52,6 +55,11 @@ func TestConfigErrors(t *testing.T) {
 		"reserved claim":       {grant("a", "/agent/pi/", "x", jw(key, "      claims:\n        exp: 1\n")), "exp is set by the service"},
 		"long ttl":             {grant("a", "/agent/pi/", "x", jw(key, "      ttl: 2h\n")), "not between"},
 		"unknown field":        {grant("a", "/agent/pi/", "x", st(static)+"    extra: 1\n"), "field extra not found"},
+		"oauth2 http":          {grant("a", "/agent/pi/", "x", o2("http://auth.example/token", "c", static, "mcp")), "not an https URL"},
+		"oauth2 no client":     {grant("a", "/agent/pi/", "x", o2("https://auth.example/token", `""`, static, "mcp")), "oauth2.clientID is required"},
+		"oauth2 no audience":   {grant("a", "/agent/pi/", "x", o2("https://auth.example/token", "c", static, `""`)), "oauth2.audience is required"},
+		"oauth2 missing file":  {grant("a", "/agent/pi/", "x", o2("https://auth.example/token", "c", filepath.Join(dir, "nope"), "mcp")), "no such file"},
+		"oauth2 and static":    {grant("a", "/agent/pi/", "x", st(static)+o2("https://auth.example/token", "c", static, "mcp")), "exactly one"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte("trustDomain: home.garvey.sh\naudience: aud\ngrants:\n" + c.grants))

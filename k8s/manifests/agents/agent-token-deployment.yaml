@@ -35,7 +35,7 @@ spec:
             value: "443"
       containers:
         - name: agent-token
-          image: oci.garvey.sh/agent-token:nbskvkkz9ln0zm39m6g7m1lczmpnh994
+          image: oci.garvey.sh/agent-token:z1zdmyn8rbnmyakyxyar0bb1z690qy54
           args:
             - --config=/etc/agent-token/config/config.yaml
             - --tls-cert=/etc/agent-token/tls/tls.crt
