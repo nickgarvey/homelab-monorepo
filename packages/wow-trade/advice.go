@@ -135,7 +135,7 @@ func adviceInterval(recs []planRecord) int {
 // planEntry is a plan's sell house and list price for an item.
 type planEntry struct {
 	plan      string
-	probe     bool  // bought as a probe (Pick.Probe)
+	probe     bool  // bought as a probe (Pick.Probe) under ProbeWindow ago
 	created   int64 // unix
 	sellHouse int
 	listUnit  int64
@@ -155,6 +155,7 @@ func (p planEntry) movedAway(here int, post *postInfo) bool {
 func planEntries(recs []planRecord, now time.Time) map[string]planEntry {
 	out := map[string]planEntry{}
 	since := now.Add(-PlanAdviceWindow).Unix()
+	probeSince := now.Add(-ProbeWindow).Unix()
 	for _, r := range recs { // newest first: the first entry for a key wins
 		if r.Created < since {
 			continue
@@ -165,7 +166,7 @@ func planEntries(recs []planRecord, now time.Time) map[string]planEntry {
 				k = strconv.Itoa(it.ItemID)
 			}
 			if _, ok := out[k]; !ok {
-				out[k] = planEntry{plan: r.Name, created: r.Created, sellHouse: it.SellHouse, listUnit: it.ListUnit, probe: it.Probe}
+				out[k] = planEntry{plan: r.Name, created: r.Created, sellHouse: it.SellHouse, listUnit: it.ListUnit, probe: it.Probe && r.Created >= probeSince}
 			}
 		}
 	}
@@ -302,12 +303,13 @@ func hasFlag(f *Flag, name string) bool {
 // expects a gain). Pure, for the tests.
 func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model modelValues, intervalH int) *Advice {
 	a := &Advice{ItemID: it.ItemID, Key: it.Key, Name: it.Name, Vendor: it.vendorValue(), House: it.Here}
-	// A probe (Pick.Probe) is bought to learn whether it sells: until its
-	// own record on the plan's house counts, it lists there at the plan's
-	// price whatever the stop and move rules say, since its low market p is
-	// why it was probed (the user's rule, 2026-12-07).
+	// A probe (Pick.Probe) is bought to learn whether it sells: for
+	// ProbeWindow after its plan it lists on the plan's house at the plan's
+	// price whatever its own record and the stop and move rules say, since
+	// its low market p is why it was probed (the user's rules, 2026-12-07 and
+	// 2026-12-08). planEntries clears probe once the window has passed.
 	probing := plan != nil && plan.probe && (plan.sellHouse == HouseAlliance || plan.sellHouse == HouseBlackwater) &&
-		!plan.movedAway(it.Here, post) && !it.OwnST[plan.sellHouse].Enough()
+		!plan.movedAway(it.Here, post)
 	switch {
 	case probing:
 		a.Action, a.rank, a.House, a.Price, a.Probe = "list", 2, plan.sellHouse, plan.listUnit, true

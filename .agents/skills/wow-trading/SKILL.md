@@ -159,11 +159,11 @@ The commands apply the rules; you look for what the rules can't see.
   Do question one whose price is a single seller's wall or a reset (the price
   rules still apply, but an ask nobody has paid in a week is not a sale
   price). The advice lists a probe on its plan's house at the plan's
-  price, marked "(probe)" in purple in game, until its own record there
-  counts; the stop rules don't apply to it before then. At the next check,
-  say which probes sold. A probed item whose own
-  record now counts either becomes a normal pick (sold 35%+) or stops being
-  probed.
+  price, marked "(probe)" in purple in game, for 72h after that plan
+  (`ProbeWindow`), whatever its own record says; the stop and move rules
+  don't apply to it before then. At each check, say which probes sold.
+  Once the 72h pass, a probed item whose own record counts either becomes a
+  normal pick (sold 35%+) or stops being probed.
 - **Flags.** Before relaying a move, look at both houses' price and p in
   the outlook: a move on a pooled 60% p is weak evidence. "Not enough
   evidence" means fewer than 3 sales of that key on that house. Draining

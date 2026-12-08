@@ -156,7 +156,8 @@ func TestPlanEntriesAndInterval(t *testing.T) {
 		}
 	}
 	write("old.json", `{"name":"Old","created":1799000000,"interval_h":24,"items":[{"item_id":1,"key":"1","sell_house":116,"list_unit":5}]}`)
-	write("a.json", `{"name":"A","created":1799990000,"interval_h":8,"items":[{"item_id":2,"key":"2","sell_house":116,"list_unit":10}]}`)
+	write("a.json", `{"name":"A","created":1799990000,"interval_h":8,"items":[{"item_id":2,"key":"2","sell_house":116,"list_unit":10},{"item_id":3,"key":"3","sell_house":116,"list_unit":7,"probe":true}]}`)
+	write("c.json", `{"name":"C","created":1799654400,"interval_h":8,"items":[{"item_id":4,"key":"4","sell_house":116,"list_unit":9,"probe":true}]}`)
 	write("b.json", `{"name":"B","created":1799995000,"interval_h":2,"items":[{"item_id":2,"key":"2","sell_house":110,"list_unit":20}]}`)
 	write("x.buylist.tsv", "not json")
 	recs, err := readPlanRecords(dir)
@@ -172,6 +173,13 @@ func TestPlanEntriesAndInterval(t *testing.T) {
 	}
 	if _, ok := es["1"]; ok {
 		t.Error("a plan older than 7 days gave advice")
+	}
+	// A probe stays one for ProbeWindow after its plan, then lists as a plan item.
+	if e := es["3"]; !e.probe {
+		t.Errorf("item 3 = %+v, want a probe (plan under 72h old)", e)
+	}
+	if e, ok := es["4"]; !ok || e.probe || e.plan != "C" {
+		t.Errorf("item 4 = %+v, want plan C, no longer a probe after 4 days", e)
 	}
 	if adviceInterval(nil) != DefaultIntervalH {
 		t.Error("no records: default interval")
@@ -310,7 +318,8 @@ func TestAdviseUnjudgedPostValue(t *testing.T) {
 }
 
 // A probe lists on its plan's house at the plan's price though the flags
-// stop it, until its own record there counts.
+// stop it, its own record there included (planEntries ends it after
+// ProbeWindow).
 func TestAdviseProbe(t *testing.T) {
 	it := FlagItem{Key: "18255", ItemID: 18255, Name: "Runn Tum Tuber", Units: 6, VendorSell: 5,
 		Market: map[int]MarketRow{116: {Kind: "commodity", Floor: 1500}}, OwnST: map[int]OwnSellThrough{}}
@@ -320,9 +329,14 @@ func TestAdviseProbe(t *testing.T) {
 	if a == nil || a.Action != "list" || a.House != 116 || !a.Probe || !strings.Contains(a.Why, "probe of Plan: Dec 7, 19:05") {
 		t.Errorf("probe: %+v", a)
 	}
-	// Once its own record on 116 counts, the rules judge it again.
+	// An own record that counts doesn't end it inside the window.
 	it.OwnST[116] = OwnSellThrough{Listings: 3, Sold: 0, Expired: 6}
-	if a := adviseItem(it, stop, plan, nil, nil, 8); a == nil || a.Action != "stop" || a.Probe {
+	if a := adviseItem(it, stop, plan, nil, nil, 8); a == nil || a.Action != "list" || !a.Probe {
 		t.Errorf("probe with a record: %+v", a)
+	}
+	// Past the window (planEntries clears probe) the rules judge it again.
+	plan.probe = false
+	if a := adviseItem(it, stop, plan, nil, nil, 8); a == nil || a.Action != "stop" || a.Probe {
+		t.Errorf("probe past its window: %+v", a)
 	}
 }

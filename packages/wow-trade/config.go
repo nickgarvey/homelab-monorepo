@@ -110,6 +110,11 @@ const (
 	EpsilonShare  = 0.04           // of carry's budget in each plan pass, spent on probes first
 	ProbeUnits    = OwnMinResolved // a probe's size: enough units for an own record
 	ProbeMaxUnits = 20             // a probe may grow to this to clear MinLineNet, no further
+	// ProbeWindow is how long a probe lists on its plan's house at the plan's
+	// price, whatever its own record says, from the plan that bought it (the
+	// user's rule, 2026-12-08): a thin item needs days of buyers, not the one
+	// day its record takes to count.
+	ProbeWindow = 72 * time.Hour
 )
 
 // Tiers: how much uncertainty each table accepts in a pick's sales and

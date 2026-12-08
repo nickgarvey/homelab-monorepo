@@ -1080,10 +1080,15 @@ the game reads it at login or `/reload`.
   never said to vendor Tunnel Pick (49s 63c at a merchant, 49s 50c on
   110) on 2026-12-05.
 - **Probes:** a probe (bought from the epsilon to learn whether an item
-  sells) lists on its plan's house at the plan's price until its own
-  sell-through there counts, whatever the stop and move rules say: its low
-  market p is why it was probed. The tooltip and Selling tab mark it
-  "(probe)" in purple (the user's rule, 2026-12-07).
+  sells) lists on its plan's house at the plan's price for 72h after that
+  plan (`ProbeWindow`), whatever its own record and the stop and move rules
+  say: its low market p is why it was probed. The tooltip and Selling tab
+  mark it "(probe)" in purple (the user's rule, 2026-12-07). The 72h is the
+  user's rule of 2026-12-08: at 8h listings an own record counts after 1-3
+  listings, within one day, and Runn Tum Tuber (bought 2026-12-07 19:05
+  Pacific, 0 of 6 sold on 116) was judged on that day alone; a thin
+  item needs several days of buyers. After the 72h the rules judge it on
+  the record it built.
 - **Post budget:** items with something held (in bags, bank or mail) need
   a post: one per commodity stack, one per copy of an auction. Those with a
   list action are ranked by what a post expects (as the flags judge it; an
