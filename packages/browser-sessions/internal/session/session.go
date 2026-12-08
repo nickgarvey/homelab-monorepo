@@ -126,6 +126,7 @@ type Manager struct {
 	now func() time.Time
 
 	mu       sync.Mutex
+	launchMu sync.Mutex // one launch at a time, so two VMs never pick the same address
 	sessions map[string]*Session
 }
 
@@ -320,7 +321,7 @@ func (m *Manager) provision(ctx context.Context, s *Session, image string, log *
 	if err := m.ln.Boot(ctx, inst.ID, "linode/grub2"); err != nil {
 		return fmt.Errorf("booting Linode: %w", err)
 	}
-	if err := m.vms.Launch(ctx, s.name(), map[string]string{
+	if err := m.launch(ctx, s.name(), map[string]string{
 		"user.wireguard":      wg.VMConfig(vm, exit.Public, ip),
 		"user.session-region": s.Region,
 		"user.session-linode": strconv.Itoa(inst.ID),
@@ -606,4 +607,35 @@ func (w *logWriter) Write(p []byte) (int, error) {
 func (m *Manager) Regions(ctx context.Context) ([]Region, error) {
 	r, _, err := m.regions(ctx)
 	return r, err
+}
+
+// The session VMs' addresses on lydia's bsbr0, which has no DHCP
+// (modules/virtualisation/incus-browser-sessions.nix): 10.231.0.10 to .250.
+const (
+	bridgePrefix = "10.231.0."
+	firstHost    = 10
+	lastHost     = 250
+)
+
+// launch launches a VM with a free bridge address as user.ipv4, which the
+// VM sets on its NIC at boot.
+func (m *Manager) launch(ctx context.Context, name string, config map[string]string) error {
+	m.launchMu.Lock()
+	defer m.launchMu.Unlock()
+	vms, err := m.vms.List(ctx)
+	if err != nil {
+		return err
+	}
+	used := map[string]bool{}
+	for _, v := range vms {
+		used[v.Config["user.ipv4"]] = true
+	}
+	for h := firstHost; h <= lastHost; h++ {
+		addr := bridgePrefix + strconv.Itoa(h)
+		if !used[addr] {
+			config["user.ipv4"] = addr
+			return m.vms.Launch(ctx, name, config)
+		}
+	}
+	return fmt.Errorf("no free address on the bridge")
 }

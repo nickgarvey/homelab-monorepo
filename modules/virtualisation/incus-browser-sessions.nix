@@ -13,7 +13,7 @@ let
   imageAlias = "browser-session-" + builtins.substring 11 8 (toString image.repartImage);
 
   # Default action drop both ways; the one rule lets a VM reach its Linode
-  # exit. Incus still answers the VM's DHCP on the bridge itself.
+  # exit.
   aclYaml = pkgs.writeText "${acl}.yaml" (builtins.toJSON {
     description = "browser-sessions VMs: WireGuard out, nothing else";
     egress = [{
@@ -62,6 +62,10 @@ in
         config = {
           "ipv4.address" = "10.231.0.1/24";
           "ipv4.nat" = "true";
+          # The VMs get static addresses from browser-sessions (user.ipv4):
+          # dnsmasq could not serve DHCP here, as pixiecore
+          # (modules/services/netboot-server.nix) holds the port.
+          "ipv4.dhcp" = "false";
           "ipv6.address" = "none";
           "dns.mode" = "none";
         };
@@ -111,7 +115,6 @@ in
     # NAT on the bridge needs forwarding. Incus would turn it on at runtime;
     # declared here so the host's state matches its configuration.
     boot.kernel.sysctl."net.ipv4.ip_forward" = 1;
-    networking.firewall.interfaces.${bridge}.allowedUDPPorts = [ 67 ];
 
     systemd.services.incus-browser-sessions = {
       description = "Set up the browser-sessions Incus project: ACL, certificate, image";

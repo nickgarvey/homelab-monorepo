@@ -232,6 +232,13 @@ func TestStartRefusals(t *testing.T) {
 	if _, err := m.Start(context.Background(), "de-fra-2", time.Second); err == nil {
 		t.Error("started more than MaxSessions")
 	}
+	addrs := map[string]bool{}
+	for _, v := range vms.vms {
+		addrs[v.Config["user.ipv4"]] = true
+	}
+	if len(addrs) != 2 || !addrs["10.231.0.10"] || !addrs["10.231.0.11"] {
+		t.Errorf("VM addresses %v, want 10.231.0.10 and .11", addrs)
+	}
 }
 
 func TestStartFailsAndCleansUp(t *testing.T) {
