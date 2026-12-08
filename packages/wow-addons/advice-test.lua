@@ -351,6 +351,7 @@ Suffixes()
 AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = RING
 Load()
 check(ns.SuffixOf(MONKEY) == 12721 and ns.SuffixOf(EAGLE) == 12718, "suffix bonus ids from links")
+check(ns.SuffixOf(nil) == nil, "no link (an empty bag slot): suffix unknown, no error")
 check(ns.SuffixOf("|cff0070dd|Hitem:10331::::::::1:1491::1::1:28:5247:::::|h[Scarlet Gauntlets]|h|r") == 0,
   "no suffix: 0 (modifiers are not bonus ids)")
 check(ns.SuffixOf("|cff1eff00|Hitem:10391::::::::1:1491::1:1:12727:1:28:5251:::::|h[x]|h|r") == 0,

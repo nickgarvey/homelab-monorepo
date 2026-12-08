@@ -67,7 +67,7 @@ end
 local function SuffixOf(link)
   local ids = Auctionator.Utilities and Auctionator.Utilities.SuffixBonusIDs
   local s = type(link) == "string" and link:match("item:([%-%d:]*)")
-  if type(ids) ~= "table" or s == nil then
+  if type(ids) ~= "table" or not s then
     return nil
   end
   -- id, enchant, 4 gems, suffix, unique, link level, spec, upgrade type,
