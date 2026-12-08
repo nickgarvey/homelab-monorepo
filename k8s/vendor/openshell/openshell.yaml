@@ -19,10 +19,10 @@ metadata:
   name: openshell-sandbox-ssh
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 spec:
   podSelector:
@@ -52,10 +52,10 @@ kind: ServiceAccount
 metadata:
   name: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 
 ---
@@ -66,10 +66,10 @@ metadata:
   name: openshell-sandbox
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 
 ---
@@ -82,10 +82,10 @@ kind: ConfigMap
 metadata:
   name: openshell-config
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 data:
   gateway.toml: |
@@ -103,10 +103,10 @@ data:
     provider_spiffe_workload_api_socket_path = "/spiffe-workload-api/spire-agent.sock"
     sa_token_ttl_secs = 3600
     sandbox_runtime = { boundary_port = 5500 }
-    sandbox_runtime_image = "oci.garvey.sh/openshell/sandbox@sha256:6b2c7826d2abc9a0579e56e47e1fdf22997b1b55c8e857f5bb5a75a58b108a39"
+    sandbox_runtime_image = "oci.garvey.sh/openshell/sandbox@sha256:438017b5ec8759750dc23e323bf53cf44915f740e08fc2b43b51f54ce653964b"
     sandbox_runtime_image_pull_policy = "if_not_present"
     service_account_name = "openshell-sandbox"
-    supervisor_image = "oci.garvey.sh/openshell/supervisor@sha256:475ef95aa7a7b4bc56908f92811b0a5483465290f18015baee49c7aea5eb29fb"
+    supervisor_image = "oci.garvey.sh/openshell/supervisor@sha256:c9927a7c1029f8198547b5519f44654c9bdd5130dff50e131f8fb4dd4e22f25e"
     supervisor_image_pull_policy = "if_not_present"
     workspace_mode = "shared"
     [openshell.drivers.kubernetes.managed_ssh_ingress]
@@ -161,10 +161,10 @@ kind: ClusterRole
 metadata:
   name: openshell-node-reader-openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 rules:
   - apiGroups: ["node.k8s.io"]
@@ -210,10 +210,10 @@ kind: ClusterRoleBinding
 metadata:
   name: openshell-node-reader-openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -234,10 +234,10 @@ metadata:
   name: openshell-peer
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 rules:
   # Gateway peer identity: TokenReview authenticates the projected token, then
@@ -260,10 +260,10 @@ metadata:
   name: openshell-sandbox
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 rules:
   - apiGroups:
@@ -324,10 +324,10 @@ metadata:
   name: openshell-peer
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -348,10 +348,10 @@ metadata:
   name: openshell-sandbox
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -371,10 +371,10 @@ kind: Service
 metadata:
   name: openshell-peer
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 spec:
   clusterIP: None
@@ -399,10 +399,10 @@ kind: Service
 metadata:
   name: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 spec:
   type: ClusterIP
@@ -429,10 +429,10 @@ kind: Deployment
 metadata:
   name: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 spec:
   replicas: 1
@@ -448,12 +448,12 @@ spec:
         # this annotation a `helm upgrade` that only mutates the ConfigMap would
         # leave pods running with stale config. The operator-owned additional-CA
         # ConfigMap is not checksummed; restart the gateway after changing its data.
-        checksum/gateway-config: 24dc1263938e75064b38f8072d268f758d6d33213e664b3bf60320940bceb34b
+        checksum/gateway-config: a24a2e2e288bed85d696078b0fedde621d7f2601b77495be996b1a024362508c
       labels:
-        helm.sh/chart: openshell-0.1.10
+        helm.sh/chart: openshell-0.1.11
         app.kubernetes.io/name: openshell
         app.kubernetes.io/instance: openshell
-        app.kubernetes.io/version: "0.1.10"
+        app.kubernetes.io/version: "0.1.11"
         app.kubernetes.io/managed-by: Helm
     spec:
       terminationGracePeriodSeconds: 30
@@ -467,11 +467,12 @@ spec:
             capabilities:
               drop:
               - ALL
+            readOnlyRootFilesystem: true
             runAsNonRoot: true
             runAsUser: 1000
             seccompProfile:
               type: RuntimeDefault
-          image: "oci.garvey.sh/openshell/gateway@sha256:f81c8e89f1703d616b9e8a4e97f48c007587048bfc613b3e413615d691af8a78"
+          image: "oci.garvey.sh/openshell/gateway@sha256:157e9c343d6277fd38b41ea6e0c3cbc4ff69bdc843dd051b246e013c2b4b0f75"
           imagePullPolicy: IfNotPresent
           args:
             - --config
@@ -563,6 +564,8 @@ spec:
               readOnly: true
             - name: gateway-state
               mountPath: /var/lib/openshell-state
+            - name: gateway-tmp
+              mountPath: /tmp
           ports:
             - name: grpc
               containerPort: 8080
@@ -597,7 +600,12 @@ spec:
             timeoutSeconds: 1
             failureThreshold: 3
           resources:
-            {}
+            limits:
+              cpu: "2"
+              memory: 2Gi
+            requests:
+              cpu: 500m
+              memory: 512Mi
       volumes:
         - name: gateway-config
           configMap:
@@ -631,6 +639,8 @@ spec:
             driver: csi.spiffe.io
             readOnly: true
         - name: gateway-state
+          emptyDir: {}
+        - name: gateway-tmp
           emptyDir: {}
 
 ---
@@ -696,10 +706,10 @@ metadata:
   name: openshell-ca
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 spec:
   isCA: true
@@ -724,10 +734,10 @@ metadata:
   name: openshell-server
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 spec:
   secretName: "openshell-server-tls"
@@ -773,10 +783,10 @@ metadata:
   name: openshell-client
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 spec:
   secretName: "openshell-client-tls"
@@ -805,10 +815,10 @@ metadata:
   name: openshell-selfsigned
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 spec:
   selfSigned: {}
@@ -821,10 +831,10 @@ metadata:
   name: openshell-ca-issuer
   namespace: openshell
   labels:
-    helm.sh/chart: openshell-0.1.10
+    helm.sh/chart: openshell-0.1.11
     app.kubernetes.io/name: openshell
     app.kubernetes.io/instance: openshell
-    app.kubernetes.io/version: "0.1.10"
+    app.kubernetes.io/version: "0.1.11"
     app.kubernetes.io/managed-by: Helm
 spec:
   ca:

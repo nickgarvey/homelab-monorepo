@@ -1,4 +1,4 @@
-# OpenShell v0.1.10 built from source with the supervisor template-labels
+# OpenShell v0.1.11 built from source with the supervisor template-labels
 # patch (patches/openshell-supervisor-template-labels.patch) and the Postgres
 # TLS reload patch (patches/openshell-postgres-tls-reload.patch): the CLI, and the
 # gateway, supervisor and sandbox-runtime images that k8s/vendor/openshell runs.
@@ -9,7 +9,7 @@ let
   pkgs = import nixpkgs { inherit system; };
   inherit (pkgs) lib;
 
-  version = "0.1.10";
+  version = "0.1.11";
 
   # Upstream's Kubernetes driver puts the sandbox template's labels only on the
   # workload pod, never on the supervisor pod that holds the SPIFFE identity,
@@ -30,7 +30,7 @@ let
       owner = "ai-openshell";
       repo = "openshell";
       tag = "v${version}";
-      hash = "sha256-BgrOjmHlsUjO4m22OMfq1c4Y6MTm+V4E6bNL3lo7m+g=";
+      hash = "sha256-t9iFSyZDBXYf5H+D39+Rcd1+Xfwfp/y09rm3FU7nU+Q=";
     };
     patches = [ labelsPatch pgTlsPatch ];
     # The workspace's crates are versioned 0.0.0; release builds stamp it.
@@ -43,7 +43,7 @@ let
   cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
     inherit src;
     name = "openshell-${version}";
-    hash = "sha256-HGM/ap24xukZWfbvf8V3mvYu0V4heLt8W/dXiMnGgYs=";
+    hash = "sha256-jy4O/8ErOaMvm0YEILEy8g5faU8iRbJ0aiJDFxb28tI=";
   };
 
   common = {

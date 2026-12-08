@@ -105,12 +105,12 @@ gateway:
   listenAddress: "::"
   image:
     repository: openshell/gateway
-    digest: sha256:f81c8e89f1703d616b9e8a4e97f48c007587048bfc613b3e413615d691af8a78
+    digest: sha256:157e9c343d6277fd38b41ea6e0c3cbc4ff69bdc843dd051b246e013c2b4b0f75
 supervisor:
   image:
     repository: openshell/supervisor
-    digest: sha256:475ef95aa7a7b4bc56908f92811b0a5483465290f18015baee49c7aea5eb29fb
+    digest: sha256:c9927a7c1029f8198547b5519f44654c9bdd5130dff50e131f8fb4dd4e22f25e
 sandboxRuntime:
   image:
     repository: openshell/sandbox
-    digest: sha256:6b2c7826d2abc9a0579e56e47e1fdf22997b1b55c8e857f5bb5a75a58b108a39
+    digest: sha256:438017b5ec8759750dc23e323bf53cf44915f740e08fc2b43b51f54ce653964b
