@@ -89,8 +89,9 @@ interval without asking.
    again and rerun the `plan` from step 6; the new list replaces the old.
 8. **Listing rules** to remind them of: post only the ringed items (a check is
    held to 40 posts, about 12 minutes: grey items wait for a later check,
-   and a post expecting under 30s is a stop; doc: "Allocation", Posting
-   time; `--posts N` for a check with more or less time); match the floor on commodities,
+   and a post is a stop when it sells under half the time and expects under
+   50s; doc: "Allocation", Posting time; `--posts N` for a check with more
+   or less time); match the floor on commodities,
    undercut slightly on auctions, list for the agreed interval, and never
    relist more often than it. A high first price on an auction is their
    call when asks are high or none are listed; after each expiry it relists

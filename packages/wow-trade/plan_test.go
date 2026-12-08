@@ -375,14 +375,15 @@ func TestAllocatePlanProbes(t *testing.T) {
 	}
 }
 
-// The buys get the posts the relists leave: a line whose post expects under
-// MinPostValue goes first, then the worst by value per post past the room.
+// The buys get the posts the relists leave: a line not worth listing
+// (postShortfall) goes first, then the worst by value per post past the room.
 func TestTrimToPosts(t *testing.T) {
 	carry := &MethodPlan{Method: "carry", Items: []PlanItem{
 		// 20 units listed at 1g, bought at 20s: one post, 20 × (0.5 × (9500 − 2000) − 0.5 × 10).
 		{Name: "Stack", Method: "carry", Qty: 20, ListUnit: 10000, Cost: 40000, Deposits: 200, PSell: 0.5, SellHouse: 116},
-		// A cheap stack listed at 10s, bought at 5s: 2 × (0.5 × 350 − 0.5 × 5) ≈ 3s 45c a post.
-		{Name: "Cheap", Method: "carry", Qty: 2, ListUnit: 1000, Cost: 1000, Deposits: 10, PSell: 0.5, SellHouse: 116},
+		// A cheap stack listed at 10s, bought at 5s, selling under half the time:
+		// 2 × (0.4 × 350 − 0.6 × 5) = 2s 74c a post, under 50s.
+		{Name: "Cheap", Method: "carry", Qty: 2, ListUnit: 1000, Cost: 1000, Deposits: 10, PSell: 0.4, SellHouse: 116},
 	}}
 	gear := &MethodPlan{Method: "gear", Items: []PlanItem{
 		// Two copies, two posts: 0.4 × (95000 − 20000) − 0.6 × 500 = 2g 97s each.

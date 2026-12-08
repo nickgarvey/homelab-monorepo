@@ -329,10 +329,12 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 		if hasName(f.Flags, "move") {
 			to = other
 		}
-		if v, ok := postValueAt(it, to, held); ok && v < MinPostValue {
-			f.Flags, f.GainIfMoved = []string{"stop"}, 0
-			actions = []string{fmt.Sprintf("stop listing: a post on %d expects %s (p %.2f, net %s, deposit %s a unit), under the %s a post must; %s",
-				to.House, money(v), to.PSell, money(to.NetUnit), money(to.DepositUnit), money(MinPostValue), stopAlt(it))}
+		if v, ok := postValueAt(it, to, held); ok {
+			if short := postShortfall(to.PSell, v); short != "" {
+				f.Flags, f.GainIfMoved = []string{"stop"}, 0
+				actions = []string{fmt.Sprintf("stop listing: a post on %d expects %s (p %.2f, net %s, deposit %s a unit), %s; %s",
+					to.House, money(v), to.PSell, money(to.NetUnit), money(to.DepositUnit), short, stopAlt(it))}
+			}
 		}
 	}
 	if f.DepLost >= DrainMin && f.DepLost > f.NetSoFar {
@@ -391,6 +393,21 @@ func postValue(o HouseOutlook, kind string, held int64) int64 {
 		units = held
 	}
 	return int64(math.Round(float64(units) * expectedUnit(o.PSell, 1, o.NetUnit, o.DepositUnit)))
+}
+
+// postShortfall is why a post with sale chance p expecting v isn't worth
+// listing (SurePostP, MinLowPPostValue), or "" when it is.
+func postShortfall(p float64, v int64) string {
+	if p >= SurePostP {
+		if v > 0 {
+			return ""
+		}
+		return "no profit"
+	}
+	if v >= MinLowPPostValue {
+		return ""
+	}
+	return fmt.Sprintf("under the %s a post selling less than half the time must", money(MinLowPPostValue))
 }
 
 // postValueAt is postValue for the item on o's house; false when the

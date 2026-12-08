@@ -217,7 +217,7 @@ func TestAuctionPAtOurPrice(t *testing.T) {
 }
 
 // Pattern: Bottomless Reagent Bag, 2026-12-04: bought for 1g 10s, no sales
-// on 116 at 8g 60s, 110's sales at 86s. Merchants won't buy recipes, so
+// on 116 at 8g 60s, 110's sales at 2g. Merchants won't buy recipes, so
 // holding gets nothing: listing on 110 below cost still beats it.
 func TestFlagUnvendorable(t *testing.T) {
 	oneListing(t)
@@ -225,7 +225,7 @@ func TestFlagUnvendorable(t *testing.T) {
 		Here: 116, VendorSell: 7500, Unvendorable: true,
 		Market: map[int]MarketRow{
 			116: {Kind: "auction", Floor: 86000, Ladder: []Level{{86000, 1}}, Sales: 3, Buys: 3, Hours: 120, SaleMedian: 86000, SalePrices: []int64{86000, 86000, 86000}},
-			110: {Kind: "auction", Floor: 18648, Ladder: []Level{{18648, 1}}, Sales: 10, Buys: 10, Hours: 120, SaleMedian: 18648, SalePrices: prices(10, 18648, 0, 0)},
+			110: {Kind: "auction", Floor: 20000, Ladder: []Level{{20000, 1}}, Sales: 10, Buys: 10, Hours: 120, SaleMedian: 20000, SalePrices: prices(10, 20000, 0, 0)},
 		},
 		Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{116: {Listings: 3, Expired: 3}}}
 	f := flagItem(it, 8)
@@ -404,24 +404,25 @@ func TestFlagOtherHouseReset(t *testing.T) {
 	}
 }
 
-// A held stack whose post expects under MinPostValue is stopped; a bigger
-// stack of the same item, or one already listed, is not.
+// A held stack that sells at least half the time is listed however little
+// a post expects. One that sells less often is stopped when a post expects
+// under MinLowPPostValue; one already listed is not.
 func TestFlagLowPostValue(t *testing.T) {
 	oneListing(t)
-	mk := func(units, listed int64) FlagItem {
+	mk := func(units, listed, buys int64) FlagItem {
 		return FlagItem{Key: "4", ItemID: 4, Name: "Cheap Stew", Units: units, Listed: listed, Here: 116, VendorSell: 10,
-			Market: map[int]MarketRow{116: {Kind: "commodity", Floor: 500, Ladder: []Level{{500, 1}}, Buys: 600, Hours: 120}},
+			Market: map[int]MarketRow{116: {Kind: "commodity", Floor: 500, Ladder: []Level{{500, 1}}, Buys: buys, Hours: 120}},
 			Own:    map[int]ItemHouse{}}
 	}
-	// 3 units at 5s: 3 × (0.95 × 415 − 0.05 × 1) ≈ 11s 83c a post.
-	f := flagItem(mk(3, 0), 8)
-	if f == nil || strings.Join(f.Flags, ",") != "stop" || !strings.Contains(f.Action, "under the 30s a post must") || !strings.Contains(f.Action, "vendor for") {
-		t.Fatalf("3 held: %+v", f)
+	// 3 units at 5s, p 0.95: 3 × (0.95 × 415 − 0.05 × 1) ≈ 11s 83c a post.
+	if f := flagItem(mk(3, 0, 600), 8); f != nil {
+		t.Errorf("3 held, p 0.95: want no flag: %+v", f)
 	}
-	if f := flagItem(mk(30, 0), 8); f != nil {
-		t.Errorf("30 held: a post expects about 1g 18s, want no flag: %+v", f)
+	f := flagItem(mk(3, 0, 6), 8)
+	if f == nil || strings.Join(f.Flags, ",") != "stop" || !strings.Contains(f.Action, "under the 50s a post selling less than half the time must") || !strings.Contains(f.Action, "vendor for") {
+		t.Fatalf("3 held, low p: %+v", f)
 	}
-	if f := flagItem(mk(3, 3), 8); f != nil {
-		t.Errorf("all listed: no post to judge, want no flag: %+v", f)
+	if f := flagItem(mk(3, 3, 6), 8); f != nil && hasName(f.Flags, "stop") {
+		t.Errorf("all listed: no post to judge, want no stop: %+v", f)
 	}
 }

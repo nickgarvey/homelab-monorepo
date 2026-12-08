@@ -359,21 +359,21 @@ func adviseItem(it FlagItem, f *Flag, plan *planEntry, post *postInfo, model mod
 	}
 	held := it.Units - it.Listed
 	a.Posts = postsFor(m.Kind, held)
-	valued := false
-	if v, ok := postValueAt(it, outlook(it, a.House, intervalH), held); ok {
-		a.PostValue, valued = v, true
+	valued, p := false, 0.0
+	if o := outlook(it, a.House, intervalH); o.Known && o.House != 0 {
+		a.PostValue, valued, p = postValue(o, m.Kind, held), true, o.PSell
 	} else if a.Price > 0 && held > 0 {
 		// Unjudged (too few sales of the key): ranked at UnknownPostP.
 		net := int64(float64(a.Price)*(1-cut(a.House))) - it.vendorValue()
 		o := HouseOutlook{House: a.House, PSell: UnknownPostP, NetUnit: net, DepositUnit: depositFor(it.VendorSell, a.House, intervalH)}
-		a.PostValue, valued = postValue(o, m.Kind, held), true
+		a.PostValue, valued, p = postValue(o, m.Kind, held), true, UnknownPostP
 	}
-	if valued && a.Posts > 0 && a.PostValue < MinPostValue {
+	if short := postShortfall(p, a.PostValue); valued && a.Posts > 0 && short != "" {
 		// The flags stop such an item on the house they judge; this catches
 		// the advice's own house (a plan's) and an item they can't judge.
 		a.Action, a.rank = "stop", 0
-		a.Why = fmt.Sprintf("stop listing: a post on %d at %s expects %s, under the %s a post must; %s (was: %s)",
-			a.House, money(a.Price), money(a.PostValue), money(MinPostValue), stopAlt(it), a.Why)
+		a.Why = fmt.Sprintf("stop listing: a post on %d at %s expects %s (p %.2f), %s; %s (was: %s)",
+			a.House, money(a.Price), money(a.PostValue), p, short, stopAlt(it), a.Why)
 	}
 	return a
 }

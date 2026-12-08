@@ -172,7 +172,7 @@ type PlanPosts struct {
 	Budget  int `json:"budget"`
 }
 
-// trimToPosts drops the plan lines whose post expects under MinPostValue,
+// trimToPosts drops the plan lines whose post isn't worth listing (postShortfall),
 // then keeps the best by value per post while their posts fit room; what
 // it drops stays cash. It returns why each dropped line went. Pure.
 func trimToPosts(mps []*MethodPlan, room int) []string {
@@ -192,9 +192,10 @@ func trimToPosts(mps []*MethodPlan, room int) []string {
 	used := 0
 	for _, r := range all {
 		v := r.it.postValue()
+		short := postShortfall(r.it.PSell, v)
 		switch {
-		case v < MinPostValue:
-			dropped = append(dropped, fmt.Sprintf("%s (%s): a post expects %s, under %s", r.it.Name, r.mp.Method, money(v), money(MinPostValue)))
+		case short != "":
+			dropped = append(dropped, fmt.Sprintf("%s (%s): a post expects %s (p %.2f), %s", r.it.Name, r.mp.Method, money(v), r.it.PSell, short))
 			continue
 		case used+r.it.posts() > room:
 			dropped = append(dropped, fmt.Sprintf("%s (%s): over the post budget (a post expects %s)", r.it.Name, r.mp.Method, money(v)))

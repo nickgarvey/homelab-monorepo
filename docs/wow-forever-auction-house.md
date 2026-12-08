@@ -861,10 +861,14 @@ to this one.
   the bank alt's 1,307 listings from 2026-12-03 to 12-07 (Journalator
   ledger), the best half earned 92% of the net and the worst 30% about 1%
   (Smoked Sagefish 21 expiries and Bat Hachee 17, neither sold). Two rules
-  follow. A post must expect at least 30s (`MinPostValue`): p × net −
-  (1 − p) × deposit per unit for one listing, for the units it lists (a
-  commodity's stack, one copy of an auction). A held item below that on the
-  house it would go to is flagged stop; a plan line below it isn't bought.
+  follow. A post must be worth listing: one that sells at least half the
+  time (`SurePostP`) must expect a profit, and one that sells less often
+  must expect at least 50s (`MinLowPPostValue`; the user's rule, so items
+  that rarely sell aren't relisted check after check for little). A post's
+  value is p × net − (1 − p) × deposit per unit for one listing, for the
+  units it lists (a commodity's stack, one copy of an auction). A held item
+  failing it on the house it would go to is flagged stop; a plan line
+  failing it isn't bought.
   And a check takes at most 40 posts (`PostBudget`, about 12 minutes;
   `plan --posts N` and `advice --posts N` for one run): the advice lists
   the held items with the best value per post up to it and holds the rest
@@ -1038,7 +1042,7 @@ AuctionatorNeutralHouse_Advice addon. `plan` and `flags` write it too, and a
 user timer on talos (modules/desktop/wow/advice.nix) refreshes it hourly;
 the game reads it at login or `/reload`.
 
-- **Action:** stop (a stop flag, including a post that expects under 30s:
+- **Action:** stop (a stop flag, including a post not worth listing:
   vendor, or hold when no merchant buys it), else list on the other
   house (a move flag), else list on the sell house at the list price of the
   newest plan record within 7 days that bought it, else list where it is
