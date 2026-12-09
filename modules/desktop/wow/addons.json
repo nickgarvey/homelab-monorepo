@@ -15,11 +15,11 @@
   },
   "cheap-upgrades": {
     "project": 1796167,
-    "file": 10101239,
-    "version": "CheapUpgrades-0.18.21.zip",
-    "fileName": "CheapUpgrades-0.18.21.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10101/239/CheapUpgrades-0.18.21.zip",
-    "hash": "sha256-QFBDZ7iAGg1rc3Q6Rl7dm0hu1H3BhQTZCSEVfp8O8Ps=",
+    "file": 10145777,
+    "version": "CheapUpgrades-0.18.22.zip",
+    "fileName": "CheapUpgrades-0.18.22.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10145/777/CheapUpgrades-0.18.22.zip",
+    "hash": "sha256-AQkdtRG6xmsEbwkmE1Pi2xjIOdwEFYJjVfBb07mps80=",
     "zipFolders": [
       "CheapUpgrades"
     ],
@@ -29,11 +29,11 @@
   },
   "dbm-core": {
     "project": 3358,
-    "file": 9840002,
-    "version": "12.1.26",
-    "fileName": "DBM-Core-12.1.26.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9840/2/DBM-Core-12.1.26.zip",
-    "hash": "sha256-tm5P4PQiZ0AzwdYMcvlqcwC34iTCTcmQ5mcMoDK8dqM=",
+    "file": 10155845,
+    "version": "12.1.27",
+    "fileName": "DBM-Core-12.1.27.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10155/845/DBM-Core-12.1.27.zip",
+    "hash": "sha256-Nrg8PQBvOcJyZjUMXtRmA6VatDkOJ03rI5FDK6sc5ck=",
     "zipFolders": [
       "DBM-Brawlers",
       "DBM-Core",
@@ -53,11 +53,11 @@
   },
   "dbm-dungeons": {
     "project": 314994,
-    "file": 9748587,
-    "version": "DBM-Dungeons-r273",
-    "fileName": "DBM-Dungeons-r273.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9748/587/DBM-Dungeons-r273.zip",
-    "hash": "sha256-h3YbA6sYaac6AgJ0ncvICHUbty4ZT1Zr1mx34GuYOeY=",
+    "file": 10155878,
+    "version": "DBM-Dungeons-r274",
+    "fileName": "DBM-Dungeons-r274.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10155/878/DBM-Dungeons-r274.zip",
+    "hash": "sha256-vwRb2ezIYxB5r51dXPqJOapMLQlbP72yyvX4oRviEXQ=",
     "zipFolders": [
       "DBM-Challenges",
       "DBM-Delves-Midnight",
@@ -100,11 +100,11 @@
   },
   "details": {
     "project": 61284,
-    "file": 10121027,
-    "version": "Details.20261207.15467.172",
-    "fileName": "Details-Details.20261207.15467.172.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10121/27/Details-Details.20261207.15467.172.zip",
-    "hash": "sha256-4WHTzzKWwROHwnzSJXuQbLJXvoMIyBV09iBJAgBwC/k=",
+    "file": 10135902,
+    "version": "Details.20261208.15471.172",
+    "fileName": "Details-Details.20261208.15471.172.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10135/902/Details-Details.20261208.15471.172.zip",
+    "hash": "sha256-g5hSoCeGGXWm8kVFvNvoP8WGAM/RgKPpKPXf1bkvuD0=",
     "zipFolders": [
       "Details",
       "Details_Compare2",
@@ -184,11 +184,11 @@
   },
   "leatrix-maps": {
     "project": 298842,
-    "file": 9959095,
-    "version": "1.60.39-forever",
-    "fileName": "Leatrix_Maps-1.60.39-forever.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9959/95/Leatrix_Maps-1.60.39-forever.zip",
-    "hash": "sha256-/JBN5gbZfmm2F4wgi2b9YcCy9JHRCKZ0Pu/nq4VfFc0=",
+    "file": 10152975,
+    "version": "1.60.41-forever",
+    "fileName": "Leatrix_Maps-1.60.41-forever.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10152/975/Leatrix_Maps-1.60.41-forever.zip",
+    "hash": "sha256-14zj+HwUD/2zaeHjPWXOzpTn+PbOZScB2RhyBcTq9gw=",
     "zipFolders": [
       "Leatrix_Maps"
     ],
@@ -198,11 +198,11 @@
   },
   "leatrix-plus": {
     "project": 94855,
-    "file": 9976767,
-    "version": "1.60.40-forever",
-    "fileName": "Leatrix_Plus-1.60.40-forever.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9976/767/Leatrix_Plus-1.60.40-forever.zip",
-    "hash": "sha256-Kyq7D7+hFiVbR0mVJnK3QCNtVPELFrj8qTHlqRRQcAk=",
+    "file": 10152978,
+    "version": "1.60.41-forever",
+    "fileName": "Leatrix_Plus-1.60.41-forever.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10152/978/Leatrix_Plus-1.60.41-forever.zip",
+    "hash": "sha256-D3HDpCaV0Eo9efVBIO7GP/WgHGUfUtJTvSY+RWN75BU=",
     "zipFolders": [
       "Leatrix_Plus"
     ],
