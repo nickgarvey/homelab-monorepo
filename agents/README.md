@@ -263,7 +263,7 @@ nothing in this repo.
 
 ```sh
 pi-box new --model MODEL [--browser] NAME [DIR]   # make a box for MODEL, copy DIR (default .) into /sandbox/work, open pi
-pi-box open NAME        # pi again, in /sandbox/work (extra args go to pi)
+pi-box open NAME        # pi again, in /sandbox/work (extra args go to pi, but not --model/--models/--provider)
 pi-box shell NAME       # a shell in the box
 pi-box pull NAME        # the box's branches, as refs/remotes/pi-box/NAME/*
 pi-box ls [--names]     # your boxes
@@ -282,8 +282,9 @@ pi-box browser on|off NAME   # the browser-sessions MCP for the box's pi, or not
   litellm's `pi` key); `new` writes the box's `models.json` with only the
   chosen one, and its `settings.json` (`pi-box/settings.json`, which names
   no model) with that one as the default, so pi in the box has nothing else
-  to pick. The key itself would allow the others: the limit is pi's config,
-  not litellm.
+  to pick, and `open` refuses `--model`, `--models` and `--provider`, which pi
+  would otherwise honour for a model it does not list. The key itself would
+  allow the others: the limit is pi-box's, not litellm's.
 - **Packages.** The image (`pi-box/image.nix`) is Alpine, with pi, bash, git
   and GNU tar from Nix in `/usr/local/bin`. `apk add` works without root: the
   gateway refuses root sandboxes, so the Alpine tree belongs to the sandbox

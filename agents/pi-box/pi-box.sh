@@ -21,7 +21,8 @@ usage: pi-box <command> [args]
                    as its committed history (a clone), anything else as plain
                    files.
                    --browser: as `browser on` (below), from the start.
-  open NAME [ARGS] run pi in the box's /sandbox/work (ARGS go to pi)
+  open NAME [ARGS] run pi in the box's /sandbox/work (ARGS go to pi, except
+                   --model, --models and --provider: the box keeps its model)
   shell NAME       a shell in the box
   pull NAME        fetch the box's branches into this repository, as
                    refs/remotes/pi-box/NAME/*
@@ -91,8 +92,18 @@ cmd_browser() {
 }
 
 cmd_open() {
-  local name=$1
+  local name=$1 arg
   shift
+  # A box keeps the model `new` gave it: pi would take any other one named
+  # here, warning only, and the litellm key would allow it.
+  for arg in "$@"; do
+    case "$arg" in
+      --model | --model=* | --models | --models=* | --provider | --provider=*)
+        echo "pi-box: a box keeps the model it was made with; $arg is refused" >&2
+        exit 2
+        ;;
+    esac
+  done
   os sandbox exec --tty --workdir /sandbox/work "$name" -- pi "$@"
 }
 
