@@ -784,6 +784,41 @@ rule), so they need not be tested again on this data:
   (250 of 263 were over it). The gear model's levelling-only candidates
   (`--max-price` 50g, CheapUpgrades' top picks) are why the highend method
   saw only 16 candidates on 2026-12-08, 15 of them routed to 116.
+- **Day-to-day and intraday moves on 110** (price-taking, bought and
+  sold on 110; measured 2026-12-08 over 2026-11-29 to 12-09, 8h checks at
+  6am, 2pm and 10pm Pacific, exits on partial fills only, cut and deposits
+  paid). Buying every floor and holding 24h lost 11.6% (about 2,000g a
+  check). After a day's 15-30% fall the floor rebounds about 3% the next
+  day, under the cut; buying at 0.7-0.8x the floor of a day before and
+  selling within 24h made +0.5% to +0.9% on 86-203g a check, the best of 12
+  threshold cells and not stable across the two halves, and lost 6-8% held
+  48-72h. Momentum and category trends lost 11-16%, buying after a dump
+  (788 events; the floor came back to 0.93-0.95x, and little cheap volume
+  was left by the next check) 5-13%, an evening buy for a midday sale 5-10%
+  in every category. Elixirs, potions and herbs stepped up 15-33% twice
+  (11-30/12-01 and 12-07/08, before the raids); no rule on past prices
+  caught either.
+- **Resets** (clearing a market's cheap supply and relisting higher;
+  measured 2026-12-08 by three separate replays over 2026-11-29 to 12-09,
+  walk-forward at 8h checks, the 48g item cap, cut and deposits, sales
+  only to real buys while our units are the cheapest). Other sellers reset
+  often (860-1,396 events on 110 and 340-494 on 116, depending on the jump
+  threshold, cross-house moves left out; a median reset cleared 3.5-5g and
+  raised the floor 3.3-6x), and they mostly don't win: another seller
+  undercuts within about an hour, the floor is back to 1.1-1.3x the old
+  level within 24h, and the units posted at the reset price sold 1-9%
+  within 72h. Their profit is +10-40% only if every later high buy is
+  theirs and leftovers keep the later floor, and negative at vendor. Our
+  best screened rule on 110 (cheap consumables, supply under about 0.4
+  days of real buys, cleared to 1.5x the floor) deployed 18-43g a check at
+  +7-10% with leftovers at the later floor and -16% to -33% at vendor, its
+  edge falling from +11-14% to +2-5% between the two halves; a screen from
+  each market's supply ladder and demand curve passed 1-2% of markets and
+  deployed 4-20g a check (116 auctions lost 56g, mostly recipe deposits);
+  unscreened, every target from 1.2x to 3x lost 41-52% on 110 and 85-112%
+  on 116, and the broad rules that deploy about 100g a check lost 2-10%
+  per 24h. The sellers bought out are the ones who gain: selling held
+  stock into a reset's decay pays, and the 1.35x jump guard stays.
 
 ## Crafting
 
