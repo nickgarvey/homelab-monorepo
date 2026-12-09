@@ -34,14 +34,14 @@ nix run .#wow-trade -- <command> --md    # markdown for the report; JSON without
 ## The check interval
 
 Every command that scores listings takes `--interval 2h|8h|24h`: when the
-user can next check the auction house, which is the listing length. It is
-the only thing to ask. Carries are sized to a 24h selling horizon
+user can next check the auction house, which is the listing length. Carries
+are sized to a 24h selling horizon
 (`plan --horizon`) whatever the interval: unsold units are relisted each
-interval, so a 2h interval means more listings, not smaller buys. Propose **2h** between 5pm and 9pm US Pacific and
-**8h** otherwise, and ask the user to confirm it before `plan`. Don't ask
+interval, so a 2h interval means more listings, not smaller buys. Use the
+interval the user gives; otherwise **2h** between 5pm and 9pm US Pacific
+and **8h** otherwise, without asking, and say which one you used. Don't ask
 for a budget: `plan` spends the bank alt's deployable gold. The user may
-give a cap (`--cap GOLD`). For a review-only question, use the proposed
-interval without asking.
+give a cap (`--cap GOLD`).
 
 ## Procedure, every time
 
@@ -59,16 +59,19 @@ interval without asking.
 4. **Status**: `wow-trade status --interval <i> --md`. Gold by method at
    cost, each method's state (experimental, graduated, demoted), 7-day
    return per gold-day, target and gap, free gold and deployable.
-5. **Plan**: `wow-trade plan --interval <i> --dry-run --md [--cap GOLD]`.
-   Spends the deployable gold on the methods' picks, most underweight method
+5. **Plan**: `wow-trade plan --interval <i> --md [--cap GOLD]`, written
+   straight away: don't run a dry run first or ask the user to agree
+   (`--dry-run` only when they ask for a preview, or for a review-only
+   question). Spends the deployable gold on the methods' picks, most underweight method
    first; what the methods leave undeployed overflows into the graduated
    ones. `--no-gear` skips the gear model (about 2 minutes; its output is
    reused for an hour). Its markdown ends with each screen's evidence and
    drops, and carry's three tier tables sized to the same budget (see
    "Report"). Present them with your checks.
-6. **Write it** once the user agrees: have them scan at the Alliance
-   auctioneer (110, where everything but 116→110 gear is bought) and
-   `/reload`, then run the same `plan` without `--dry-run`. Booty Bay needs
+6. **The scan**: `plan` first runs a buy check on the user's Alliance
+   auctioneer scan (110, where everything but 116→110 gear is bought). Use
+   the scan they have; only when the buy check refuses, have them scan
+   there and `/reload`, then rerun the same `plan`. Booty Bay needs
    no scan (doc: "How gear picks are made", the loop). `plan --help` covers the buy check it
    runs first and `--no-scan` (only when the user asks to buy on the
    collector's prices). Say which picks the scan dropped. Then tell the
@@ -93,7 +96,7 @@ interval without asking.
    and a post is a stop when it sells under half the time and a day of
    relisting it expects under 50s; doc: "Allocation", Posting time;
    `--posts N` for a check with little time); match the floor on commodities,
-   undercut slightly on auctions, list for the agreed interval, and never
+   undercut slightly on auctions, list for the plan's interval, and never
    relist more often than it. A high first price on an auction is their
    call when asks are high or none are listed; after each expiry it relists
    at 10% per expiry (at most 30%) under the key's expected sale price,
