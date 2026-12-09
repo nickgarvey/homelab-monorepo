@@ -6,7 +6,7 @@ An OpenAI-compatible proxy in front of the models the cluster uses
 | Model | Behind it |
 |---|---|
 | `qwen4-35b-a3b-wabbajack` | Qwen4-35B-A3B on llama.cpp (Vulkan, iGPU) on wabbajack (`hosts/wabbajack/configuration.nix`), no key; down when the server is stopped |
-| `ergo` | Amazon Ergo 1.0 on Bedrock (`us.amazon.ergo-1.0`, text only), with the key in `AWS_BEARER_TOKEN_BEDROCK` ("Bedrock" below); prices set in `configmap.yaml` |
+| `ergo` | Amazon Ergo 1.0 on Bedrock (`global.amazon.ergo-1.0`, text only), with the key in `AWS_BEARER_TOKEN_BEDROCK` ("Bedrock" below); prices set in `configmap.yaml` |
 | `browser-driver` | An alias (`router_settings.model_group_alias`) for `ergo`; the browser agent's default, and one of the models a pi-box can be given |
 | `habit-helper` | GPT-6.1 Sol through the Responses API (`openai/responses/gpt-6.1-sol`), with the key in `OPENAI_API_KEY` |
 | `habit-admin` | DeepSeek V4 Flash (`deepseek/deepseek-v4-flash`), with the key in `DEEPSEEK_API_KEY` |

@@ -18,8 +18,8 @@
           "contextWindow": 1048576,
           "maxTokens": 32768,
           "cost": {
-            "input": 1.1,
-            "output": 3.3,
+            "input": 1,
+            "output": 3,
             "cacheRead": 0,
             "cacheWrite": 0
           },

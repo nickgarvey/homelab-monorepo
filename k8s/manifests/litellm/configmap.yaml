@@ -29,17 +29,18 @@ data:
           api_key: os.environ/NINFER_API_KEY
       # Amazon Ergo 1.0 on Bedrock (text only), through Bedrock's
       # OpenAI-compatible endpoint with a Bedrock API key in
-      # AWS_BEARER_TOKEN_BEDROCK (README.md, "Bedrock"). The us inference
-      # profile, since the base id amazon.ergo-1.0 takes no on-demand calls.
+      # AWS_BEARER_TOKEN_BEDROCK (README.md, "Bedrock"). The global inference
+      # profile, routed to any region and cheaper than the us. one; the base
+      # id amazon.ergo-1.0 takes no on-demand calls.
       # Prices are given so virtual-key spend is counted.
       - model_name: ergo
         litellm_params:
-          model: openai/us.amazon.ergo-1.0
+          model: openai/global.amazon.ergo-1.0
           api_base: https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1
           api_key: os.environ/AWS_BEARER_TOKEN_BEDROCK
         model_info:
-          input_cost_per_token: 0.0000011
-          output_cost_per_token: 0.0000033
+          input_cost_per_token: 0.000001
+          output_cost_per_token: 0.000003
       # GPT-6.1 Sol, for the habit-helper agent, with the key in
       # OPENAI_API_KEY (from OpenBao). Through OpenAI's Responses API: on Chat
       # Completions the model refuses function tools while it reasons.
