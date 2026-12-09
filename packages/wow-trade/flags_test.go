@@ -534,3 +534,71 @@ func TestFlagAuctionJudgedAtWhatSells(t *testing.T) {
 		t.Errorf("judged at its listing only: %v (%s); outlook %+v", f.Flags, f.Action, f.Outlook)
 	}
 }
+
+// A bargain copy held on 110 (Sage's Pants of the Eagle, 2026-12-09): the
+// key's market gives a thin p, and the post rule stopped it; the bargain
+// method's own copies on 110 sold 87 of 110, which judges it instead.
+func TestFlagGearMethodSellThrough(t *testing.T) {
+	it := FlagItem{Key: "6616:12718", ItemID: 6616, Name: "Sage's Pants of the Eagle", Units: 1, UnitCost: 2400,
+		VendorSell: 2203, Market: map[int]MarketRow{}, Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{}}
+	it.Market[110] = MarketRow{Kind: "auction", Floor: 6999, Ladder: []Level{{6999, 1}, {8000, 3}}, Buys: 4, Sales: 4,
+		SaleMedian: 6999, Hours: 168, SalePrices: []int64{6000, 6999, 7500, 8000}}
+	o := outlook(it, HouseAlliance, 8)
+	if o.PSource != "market" || o.PSell >= SurePostP {
+		t.Fatalf("without the method's record: %+v", o)
+	}
+	it.Method = "bargain"
+	it.MethodST = map[int]OwnSellThrough{110: {Listings: 122, Sold: 87, Expired: 23, Cancelled: 12}}
+	o = outlook(it, HouseAlliance, 8)
+	if o.PSource != "own (bargain)" || o.PSell != round2(87.0/110) {
+		t.Fatalf("with the method's record: %+v", o)
+	}
+	if f := flagItem(it, 8); f != nil && hasFlag(f, "stop") {
+		t.Errorf("stopped on the method's record: %+v", f)
+	}
+	// the key's own record, once it counts, comes first
+	it.OwnST[110] = OwnSellThrough{Listings: 3, Sold: 0, Expired: 3}
+	if o := outlook(it, HouseAlliance, 8); o.PSource != "own" || o.PSell != 0 {
+		t.Errorf("key's own record: %+v", o)
+	}
+}
+
+func TestMethodSellThrough(t *testing.T) {
+	now := testNow
+	recent := now.Add(-time.Hour).UTC().Format(time.RFC3339)
+	old := now.Add(-8 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	lots := []Lot{
+		{Method: "bargain", Houses: []int{110}, Listings: 2, Sold: 1, Expired: 1, LastEventUTC: recent},
+		{Method: "bargain", Houses: []int{110}, Listings: 1, Sold: 1, LastEventUTC: recent},
+		{Method: "bargain", Houses: []int{110, 116}, Listings: 3, Expired: 3, LastEventUTC: recent}, // moved: left out
+		{Method: "bargain", Houses: []int{110}, Listings: 4, Expired: 4, LastEventUTC: old},         // over the lookback
+		{Method: "carry", Houses: []int{116}, Listings: 5, Sold: 5, LastEventUTC: recent},           // not gear
+		{Method: "gear", Houses: []int{116}, Listings: 1, Expired: 1, LastEventUTC: recent},
+	}
+	got := methodSellThrough(lots, now)
+	if s := got["bargain"][110]; s.Listings != 3 || s.Sold != 2 || s.Expired != 1 {
+		t.Errorf("bargain 110: %+v", s)
+	}
+	if s := got["gear"][116]; s.Listings != 1 || s.Expired != 1 {
+		t.Errorf("gear 116: %+v", s)
+	}
+	if _, ok := got["carry"]; ok {
+		t.Errorf("carry counted: %+v", got)
+	}
+}
+
+// The method's record of the other house doesn't judge a listed item there.
+func TestFlagGearMethodOnlyHere(t *testing.T) {
+	it := FlagItem{Key: "13084", ItemID: 13084, Name: "Kaleidoscope Chain", Units: 1, Listed: 1, UnitCost: 65000, Here: 110,
+		ListPrice: 73999, VendorSell: 1500, Market: map[int]MarketRow{}, Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{},
+		Method: "gear", MethodST: map[int]OwnSellThrough{110: {Listings: 50, Sold: 30, Expired: 14}, 116: {Listings: 50, Sold: 40, Expired: 10}}}
+	it.Market[116] = MarketRow{Kind: "auction", Floor: 94899, Ladder: []Level{{94899, 1}}, Buys: 3, Sales: 3, SaleMedian: 94899, Hours: 168,
+		SalePrices: []int64{90000, 94899, 99000}}
+	if o := outlook(it, HouseBlackwater, 8); o.PSource != "market" {
+		t.Errorf("116 judged on the method's record: %+v", o)
+	}
+	it.Here, it.Listed, it.ListPrice = 0, 0, 0
+	if o := outlook(it, HouseBlackwater, 8); o.PSource != "own (gear)" {
+		t.Errorf("unlisted: %+v", o)
+	}
+}

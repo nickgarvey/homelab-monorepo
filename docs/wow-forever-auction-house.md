@@ -1159,6 +1159,22 @@ on 2026-12-04: 5 listings, 3 sold, 0 expired, 5 cancelled to reprice, so
 3 ÷ 3 = 100%. `journalator ledger`'s `item_house` lines use the same
 formula for the bank alt over all time.
 
+Gear is held one copy a key at a time, so a gear key almost never builds a
+record of its own. For gear a gear method bought (gear, highend, bargain),
+`flags` and the advice judge an auction by that method's own sell-through
+at the house where the copy is listed (or at either house before it is
+listed), with the same formula and minimums, pooled over the method's
+lots posted at that one house in the last 7 days. The key's own record
+comes first once it counts, and the key's market comes after. A method's
+record never argues for a move: it holds only the copies the method chose
+to sell at that house. Measured on 2026-12-09 from the bank alt's ledger
+(sold ÷ listings): bargain copies under 40s sold 87 of 122 listings (71%),
+those over 40s 39 of 56 (70%); gear 79 of 120 under 40s (66%) and 65 of 110
+over (59%). The markets of the keys of five bargain copies bought that
+morning (Sage's Pants of the Eagle and others, 22-38s) gave 10-48%, and the
+posting rule (see [Allocation](#allocation), Posting time) had stopped
+them all.
+
 ### Own copies sell above the market
 
 The gear sale labels ([How sales were counted](#how-sales-were-counted);

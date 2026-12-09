@@ -61,6 +61,12 @@ type FlagItem struct {
 	Market map[int]MarketRow
 	Own    map[int]ItemHouse
 	OwnST  map[int]OwnSellThrough
+	// Method is the gear method (gearMethods) that bought the units held,
+	// and MethodST its own sell-through by house over the lookback: a gear
+	// key is held one copy at a time and never builds a record of its own,
+	// so its method's record judges it before the key's few market sales.
+	Method   string
+	MethodST map[int]OwnSellThrough
 }
 
 // HouseOutlook is one house's expected result for the item.
@@ -70,7 +76,7 @@ type HouseOutlook struct {
 	NetUnit     int64   `json:"net_unit"` // price after the cut less what not listing gets (the vendor price, 0 if merchants won't buy it)
 	DepositUnit int64   `json:"deposit_unit"`
 	PSell       float64 `json:"p_sell"`   // chance a unit sells within one listing
-	PSource     string  `json:"p_source"` // own or market
+	PSource     string  `json:"p_source"` // own, own (<gear method>) or market
 	Listings    int     `json:"listings"` // listings in the selling horizon (HorizonH ÷ the interval)
 	// PSellHorizon is the chance a unit sells within those listings.
 	PSellHorizon float64 `json:"p_sell_horizon"`
@@ -229,6 +235,16 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 	switch {
 	case own:
 		o.PSell, o.PSource = ost.Rate(), "own"
+	case auction && (it.Here == 0 || house == it.Here) && it.MethodST[house].Enough():
+		// The method's own copies, listed at the advice's prices, sold this
+		// often: on 2026-12-09 bargain copies under 40s sold 87 of 110
+		// resolved, where the market of each copy's key gave 10-48% and the
+		// flags stopped five fresh buys. Only where the item is (or anywhere
+		// before it is listed): the record of a house holds the copies the
+		// method chose to sell there, so it can't argue for moving another
+		// one there (Kaleidoscope Chain, 2026-12-09, was flagged to 116 on
+		// gear's 80% there against 14% for its own key).
+		o.PSell, o.PSource = it.MethodST[house].Rate(), "own ("+it.Method+")"
 	case auction:
 		// Only buyers who paid at least our price would have bought ours;
 		// they share the sales with the copies at or below it.
@@ -637,12 +653,20 @@ func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postI
 		}
 		return it
 	}
+	methodST := methodSellThrough(ledger.Lots, now)
+	methodUnits := map[string]map[string]int64{} // key → gear method → units held
 	for _, l := range ledger.Lots {
 		n := l.Listed + l.Held
 		if n <= 0 {
 			continue
 		}
 		it := get(l.key(), l.Item)
+		if gearMethods[l.Method] {
+			if methodUnits[it.Key] == nil {
+				methodUnits[it.Key] = map[string]int64{}
+			}
+			methodUnits[it.Key][l.Method] += n
+		}
 		it.Units += n
 		it.Listed += l.Listed
 		if !l.OwnStock && l.UnitCost > 0 {
@@ -709,6 +733,15 @@ func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postI
 		}
 		for _, h := range []int{HouseAlliance, HouseBlackwater} {
 			it.OwnST[h] = own[k].SellThrough(h)
+		}
+		var most int64
+		for m, n := range methodUnits[k] {
+			if n > most || (n == most && m < it.Method) {
+				it.Method, most = m, n
+			}
+		}
+		if it.Method != "" {
+			it.MethodST = methodST[it.Method]
 		}
 		for h, r := range mkt[k] {
 			it.Market[h] = r
@@ -936,4 +969,32 @@ func moveGain(here, other HouseOutlook) int64 {
 		return other.Expected
 	}
 	return other.Expected - here.Expected
+}
+
+// gearMethods are the methods that buy gear one copy a key at a time.
+var gearMethods = map[string]bool{"gear": true, "highend": true, "bargain": true}
+
+// methodSellThrough is each gear method's own sell-through by house over the
+// lookback, from its lots posted at one house only (a lot moved between
+// houses can't say where it sold). Cancels count as listings, as OwnStats
+// counts them, and are left out of the rate.
+func methodSellThrough(lots []Lot, now time.Time) map[string]map[int]OwnSellThrough {
+	since := now.Add(-Lookback)
+	out := map[string]map[int]OwnSellThrough{}
+	for _, l := range lots {
+		if !gearMethods[l.Method] || len(l.Houses) != 1 || l.lastEvent().Before(since) {
+			continue
+		}
+		if out[l.Method] == nil {
+			out[l.Method] = map[int]OwnSellThrough{}
+		}
+		h := l.Houses[0]
+		s := out[l.Method][h]
+		s.Listings += l.Listings
+		s.Sold += int(l.Sold)
+		s.Expired += int(l.Expired)
+		s.Cancelled += int(l.Cancelled)
+		out[l.Method][h] = s
+	}
+	return out
 }
