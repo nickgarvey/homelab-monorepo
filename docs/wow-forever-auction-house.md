@@ -762,6 +762,22 @@ rule), so they need not be tested again on this data:
   6% per decision on 110 and 9% on 116; buying only stray units in front of
   a holding floor on 110 made about 0.5-1g a day, half of it on items that
   pay more carried to 116.
+- **High-end gear resale on 110, or carried from 116** (measured
+  2026-12-08 on the gear model's `auctions` table, 2026-12-04 to 12-09,
+  strict sales). The market is large: on 110, 626 strict sales of
+  level-55+ epics (242k g, median 290g, 33 keys), 1,162 of level 40-54
+  epics (125k g, median 61g) and 1,275 of level-55+ rares (87k g, median
+  36g) in five days. It is efficiently priced. At nine 8h decisions from
+  12-04 18:00 to 12-07 10:00 Pacific, among 981 key-decisions with 3+
+  strict sales in the 72h before, the cheapest copy on 110 was at or above
+  0.85 × the median sale in 90% and at or under 0.7 × in 23, most of whose
+  median was over the 8% item cap (48g on a 604g bankroll). Buying under
+  0.7 × the median, listing at the sales' p25 capped 1c under the next copy,
+  35s net and the deposit rule left one trade (16g, +7%). On 116 no copy of
+  those keys was under 0.7 × 110's median, and 250 of 263 were above it.
+  Nothing to build; the gear model's levelling-only candidates
+  (`--max-price` 50g, CheapUpgrades' top picks) were not the reason the
+  highend method found nothing.
 
 ## Crafting
 
