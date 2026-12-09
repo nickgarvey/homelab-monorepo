@@ -526,6 +526,19 @@ rest). The rules, and why:
   vendor trash and starter gear; its few high sales are one-offs, not
   demand. The bargain screen already left greys out; on 2026-12-06 the gear
   screen picked Apprentice's Pants (grey) at 25s to relist on 110 at 74s.
+- **No white items** (the user's rule, 2026-12-08), in the gear screen and
+  the bargain table. White gear is mostly merchant stock, so its price can't
+  hold over the vendor's, and stock from the other faction's merchants is
+  carried over through Booty Bay by any reseller. Buckled Harness, sold for
+  14s 22c by two Horde vendors (Thunder Bluff, Orgrimmar), first appeared on
+  110 on 2026-12-03 at 100g and was walked down to 2g 89s by 12-08, its
+  vanishes mostly reposts and same-price batches; the screen picked it to
+  buy at Booty Bay and list on 110 at 4g. Battered Leather Harness (six
+  Horde merchants, 3s 77c) held 2-3g on 110 while copies listed there rose
+  from about 3 to 11-13 and Booty Bay's new copies from 3-7 to 40-51 a day.
+  What white gear gives up: the bank alt's 3 white lots from 12-03 to 12-08
+  made about 51s in all (green: 276 lots, 139g), and 19 of 661 gear and
+  bargain picks were white, at 80s-4g.
 
 - **The sell chance comes from the deep sell model, recalibrated on
   candidates.** p per listing is its chance of a sale within 8h at the list
@@ -1330,8 +1343,9 @@ them itself the moment a scan ends.
   (`BargainMaxShare`) and half of the key's 24h median floor at the house
   scanned (`BargainMaxFloorShare`), within the gear rules' own buy limit at
   that list price (35s net, deposits at most half the net over the horizon,
-  10% ROI and 10% expected return) and the item cap. Grey items and keys
-  already held or listed are left out.
+  10% ROI and 10% expected return) and the item cap. Grey and white items
+  ([How gear picks are made](#how-gear-picks-are-made)) and keys already
+  held or listed are left out.
 - **What the first list taught** (2026-12-06, the user's review of the
   16:00 list, 34 lines at 110): six were 110→116 lines priced at or above
   110's own floor (Big Bronze Knife at 38s, with 59 of 60 copies on 110

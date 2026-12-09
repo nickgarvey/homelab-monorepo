@@ -129,6 +129,11 @@ func TestValueLineDrops(t *testing.T) {
 	if _, why := valueLine(grey, in, five); why != "poor quality" {
 		t.Errorf("grey item: %q", why)
 	}
+	white := base
+	white.Quality = "COMMON"
+	if _, why := valueLine(white, in, five); why != "common (white) quality" {
+		t.Errorf("white item: %q", why)
+	}
 	carried := base
 	carried.Route = "110->116"
 	if _, why := valueLine(carried, in, gearSalesOf(116, 5, 0, 48000, 50000, 51000)); !strings.HasPrefix(why, "carried to 116") {

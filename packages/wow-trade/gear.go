@@ -371,10 +371,8 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 	if c.HistSource != "variant" {
 		flags = append(flags, "history pooled over the item's suffixes")
 	}
-	if c.Quality == "POOR" {
-		// Grey items are vendor trash and starter gear (the user's rule): their
-		// few sales are one-offs, not demand.
-		return drop("poor quality")
+	if why := lowQualityGear(c.Quality); why != "" {
+		return drop(why)
 	}
 	if listed > 0 {
 		return drop(fmt.Sprintf("already listed (%d)", listed))
@@ -1064,4 +1062,24 @@ func peerLevelName(l int) string {
 		return "same slot, quality and level band"
 	}
 	return "own sales only"
+}
+
+// lowQualityGear is why the gear screen and the bargain table skip a grey
+// or white item, "" for any other. Grey gear is vendor trash and starter
+// gear (the user's rule, 2026-12-06): its few sales are one-offs, not
+// demand. White gear is mostly merchant stock, so its price can't hold over
+// the vendor's, and stock from the other faction's merchants is carried
+// over through Booty Bay by any reseller (the user's rule, 2026-12-08):
+// Buckled Harness, 14s 22c at two Horde vendors, walked down on 110 from
+// 100g to 2g 89s in five days, its vanishes mostly reposts, and the screen
+// picked it at 4g. White gear had made about 51s over 3 lots against 139g
+// for green.
+func lowQualityGear(quality string) string {
+	switch quality {
+	case "POOR":
+		return "poor quality"
+	case "COMMON":
+		return "common (white) quality"
+	}
+	return ""
 }

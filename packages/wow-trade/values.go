@@ -137,8 +137,8 @@ func valueLine(v ValueRow, in valueInputs, sales []GearSale) (*ValueLine, string
 		// there at half of fair lost money. The plan's gear screen carries it.
 		return nil, "carried to 116 (the plan's gear screen)"
 	}
-	if v.Quality == "POOR" {
-		return nil, "poor quality"
+	if why := lowQualityGear(v.Quality); why != "" {
+		return nil, why
 	}
 	if v.Bonus != 0 && (v.Suffix == "" || strings.HasPrefix(v.Suffix, "bonus ")) {
 		return nil, "suffix without a name (the scan keys suffixes by name)"

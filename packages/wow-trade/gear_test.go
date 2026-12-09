@@ -136,6 +136,11 @@ func TestEvalGear(t *testing.T) {
 	if p, _, drop := evalGear(grey, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0); p != nil || drop.Reason != "poor quality" {
 		t.Errorf("grey item: %+v %+v", p, drop)
 	}
+	white := lynx
+	white.Quality = "COMMON"
+	if p, _, drop := evalGear(white, to116, real(46950, 79447, 95598, 120000), scan, info, OwnSellThrough{}, 0); p != nil || drop.Reason != "common (white) quality" {
+		t.Errorf("white item: %+v %+v", p, drop)
+	}
 	if p, _, drop := evalGear(lynx, to116, real(46950, 79447, 95598), scan, info, OwnSellThrough{}, 1); p != nil || !strings.Contains(drop.Reason, "already listed") {
 		t.Errorf("listed: %v %+v", p, drop)
 	}
