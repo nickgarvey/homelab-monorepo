@@ -66,11 +66,12 @@
       },
       "models": [
         {
-          "id": "qwen3.8-flash-next",
-          "name": "Qwen3.8 Flash Next (wabbajack)",
+          "id": "qwen4-35b-a3b-wabbajack",
+          "name": "Qwen4 35B-A3B (wabbajack)",
           "reasoning": true,
           "input": [
-            "text"
+            "text",
+            "image"
           ],
           "contextWindow": 262144,
           "maxTokens": 32768,

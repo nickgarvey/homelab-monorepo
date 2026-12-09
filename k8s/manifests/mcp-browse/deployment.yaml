@@ -81,7 +81,7 @@ spec:
             # pi, the default, is DeepSeek's hosted API; the qwen models run
             # on wabbajack and talos and are only there while those serve them.
             - "--model=pi=DeepSeek V4 Flash (hosted): text only"
-            - "--model=qwen3.8-flash-next=Qwen3.8 Flash Next (local, wabbajack): text only, may be offline"
+            - "--model=qwen4-35b-a3b-wabbajack=Qwen4 35B-A3B (local, wabbajack): also sees images, may be offline"
             - "--model=qwen4-35b-a3b=Qwen4 35B-A3B (local, talos): also sees images, may be offline"
           ports:
             - containerPort: 8000

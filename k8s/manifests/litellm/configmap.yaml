@@ -12,9 +12,11 @@ metadata:
 data:
   config.yaml: |
     model_list:
-      - model_name: qwen3.8-flash-next
+      # Qwen4-35B-A3B on llama.cpp on wabbajack's iGPU
+      # (hosts/wabbajack/configuration.nix). llama-server takes no key.
+      - model_name: qwen4-35b-a3b-wabbajack
         litellm_params:
-          model: openai/qwen3.8-flash-next
+          model: openai/qwen4-35b-a3b-wabbajack
           api_base: http://wabbajack.home.garvey.sh:8080/v1
           api_key: sk-unused
       # Qwen4-35B-A3B on the ninfer container on talos's RTX 5090
@@ -26,7 +28,7 @@ data:
           api_base: http://talos.home.garvey.sh:8080/v1
           api_key: os.environ/NINFER_API_KEY
       # DeepSeek V4 Flash, for the pi agent, under its own name so it can move
-      # back to qwen3.8-flash-next (or elsewhere) on its own.
+      # to a local model (or elsewhere) on its own.
       - model_name: pi
         litellm_params:
           model: deepseek/deepseek-v4-flash

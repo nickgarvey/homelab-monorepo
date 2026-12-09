@@ -5,7 +5,7 @@ An OpenAI-compatible proxy in front of the models the cluster uses
 
 | Model | Behind it |
 |---|---|
-| `qwen3.8-flash-next` | Nothing: it points at `wabbajack.home.garvey.sh:8080`, where no server listens (wabbajack runs no inference server; its memory goes to Nix builds) |
+| `qwen4-35b-a3b-wabbajack` | Qwen4-35B-A3B on llama.cpp (Vulkan, iGPU) on wabbajack (`hosts/wabbajack/configuration.nix`), no key; down when the server is stopped |
 | `pi` | DeepSeek V4 Flash (`deepseek/deepseek-v4-flash`), with the key in `DEEPSEEK_API_KEY`; the pi agent's default |
 | `habit-helper` | GPT-6.1 Sol through the Responses API (`openai/responses/gpt-6.1-sol`), with the key in `OPENAI_API_KEY` |
 | `habit-admin` | DeepSeek V4 Flash (`deepseek/deepseek-v4-flash`), with the key in `DEEPSEEK_API_KEY` |
@@ -41,7 +41,7 @@ answers 401. There are three kinds:
 
   | Alias | Models | agent-token grants |
   |---|---|---|
-  | `pi` | `pi`, `qwen3.8-flash-next`, `qwen4-35b-a3b` | `/agent/pi/` |
+  | `pi` | `pi`, `qwen4-35b-a3b-wabbajack`, `qwen4-35b-a3b` | `/agent/pi/` |
   | `habit-helper` | `habit-helper` | `/agent/habit-helper/` |
   | `habit-admin` | `habit-admin` | `/agent/habit-admin/` |
 
@@ -82,7 +82,7 @@ needs:
 MASTER=$(sops -d --extract '["secrets"]["litellm"]["LITELLM_MASTER_KEY"]' secrets/openbao/litellm/litellm.yaml)
 curl -sS http://litellm.litellm.k8s.home.garvey.sh:4000/key/generate \
   -H "Authorization: Bearer $MASTER" -H 'Content-Type: application/json' \
-  -d '{"key_alias": "<holder>", "models": ["qwen3.8-flash-next"]}'
+  -d '{"key_alias": "<holder>", "models": ["qwen4-35b-a3b-wabbajack"]}'
 ```
 
 The answer's `key` is shown only this once; give it to the holder. Revoke it

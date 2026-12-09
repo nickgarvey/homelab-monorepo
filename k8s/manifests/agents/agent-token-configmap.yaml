@@ -28,7 +28,7 @@ data:
           file: /etc/agent-token/credentials/litellm-pi
           expiresIn: 1h
       # The browser agent (browse tasks) shares pi's key and so its models
-      # (pi, qwen3.8-flash-next, qwen4-35b-a3b).
+      # (pi, qwen4-35b-a3b-wabbajack, qwen4-35b-a3b).
       - name: browser-litellm
         path: /agent/browser/
         audience: litellm
