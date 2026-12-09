@@ -11,6 +11,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
+	"homelab/agents/internal/browse"
 	"homelab/agents/internal/session"
 )
 
@@ -27,6 +28,8 @@ type ReapSummary struct {
 	Stuck    ReapStep
 	Orphans  ReapStep
 	Vanished ReapStep
+	// Browse: browse-task sandboxes whose BrowseTask has ended.
+	Browse ReapStep
 }
 
 // ReapStep is what one step of the reaper did with the sandboxes its plan
@@ -48,6 +51,8 @@ type ReapStep struct {
 //     names.
 //  4. Vanished: stopped rows whose sandbox is gone from the gateway are
 //     marked deleted.
+//  5. Browse: sandboxes of browse tasks whose BrowseTask is not running
+//     (browse.Activities.BrowseOrphans).
 //
 // A failed step is logged and listed; it does not stop the others, and the
 // next run tries again.
@@ -82,6 +87,12 @@ func SandboxReaper(ctx workflow.Context) (ReapSummary, error) {
 	for _, r := range plan.Vanished {
 		step(&sum.Vanished, r.Sandbox, (*Activities).MarkVanished, r)
 	}
+	var browsed []string
+	if err := workflow.ExecuteActivity(actx, (*browse.Activities).BrowseOrphans).Get(ctx, &browsed); err != nil {
+		workflow.GetLogger(ctx).Error("Reaping browse-task sandboxes failed", "error", err)
+		sum.Browse.Failed = append(sum.Browse.Failed, err.Error())
+	}
+	sum.Browse.Done = browsed
 	return sum, nil
 }
 

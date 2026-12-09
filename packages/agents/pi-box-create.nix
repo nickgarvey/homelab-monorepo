@@ -9,7 +9,7 @@ buildGoModule {
   pname = "pi-box-create";
   version = "0.1.0";
   src = ./.;
-  vendorHash = "sha256-8tGyo3+9GuY5t1VDz7GA9u5U3obzYXyELVhvcklHTrw=";
+  vendorHash = "sha256-eK9d8tUgAOBDErDATaf0uQxBCsL9/1QY+BfDcus2HPo=";
   subPackages = [ "cmd/pi-box-create" ];
   ldflags = [ "-s" "-w" ];
   env.CGO_ENABLED = "0";

@@ -35,6 +35,7 @@
 #   MCP server, reachable from the mcp gateway only)
 # - mcp-browser: manifests/mcp-browser/network-policy.yaml (auth-less MCP
 #   server, reachable from the mcp gateway only)
+# - mcp-browse: manifests/mcp-browse/network-policy.yaml (likewise)
 # - wow-gamedata: manifests/wow-gamedata/network-policy.yaml (auth-less API,
 #   reachable from mcp-wow-forever and Prometheus only)
 # - valkey: manifests/valkey/network-policy.yaml (Valkey nodes, reachable from
@@ -62,6 +63,7 @@ spec:
           - mcp-wow-ah
           - mcp-wow-forever
           - mcp-browser
+          - mcp-browse
           - wow-gamedata
           - valkey
       - key: k8s:openshell.ai/managed-by

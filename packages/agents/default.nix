@@ -1,8 +1,9 @@
 # The agents Go module: agents-apply (cmd/agents-apply), which publishes the
 # agent types declared in agents/declaration.nix, agents-worker
 # (cmd/agents-worker), which runs the chat sessions on Temporal,
-# agents-matrix (cmd/agents-matrix), the Matrix bridge, and agent-token
-# (cmd/agent-token), which trades JWT-SVIDs for credentials.
+# agents-matrix (cmd/agents-matrix), the Matrix bridge, agent-token
+# (cmd/agent-token), which trades JWT-SVIDs for credentials, and browse-mcp
+# (cmd/browse-mcp), the browse MCP server.
 # buildGoModule runs `go test`, so the tests gate the build; the store and
 # session tests run against a throwaway Postgres started by
 # postgresqlTestHook. Built by agents/outputs.nix.
@@ -22,7 +23,7 @@ buildGoModule {
     filter = path: _type:
       !(builtins.elem (lib.removePrefix (toString ./. + "/") path) [ "cmd/habit" "cmd/habit-admin" "cmd/pi-box-create" "default.nix" "habit-cli.nix" "habit-admin-cli.nix" "pi-box-create.nix" ]);
   };
-  vendorHash = "sha256-tgWecjllaGwp+4y7Y5oNhiX3jIdlazPkhXkzujbJxwg=";
+  vendorHash = "sha256-TrB6QTNnACnOgOvDVBA+jHqKqCh/LgENme08XYcCW0k=";
 
   nativeCheckInputs = [ postgresql postgresqlTestHook ];
   # storetest gives each test package its own database.

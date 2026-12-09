@@ -1,0 +1,117 @@
+# The browse MCP server (packages/agents, cmd/browse-mcp): starts BrowseTask
+# workflows, which agents-worker runs (manifests/agents), and waits on them.
+# It logs in to Temporal with its SVID (spiffe-helper). It keeps no state:
+# tasks live in Temporal, so the pod can be replaced at any time.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: browse-mcp
+  namespace: mcp-browse
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: browse-mcp
+  template:
+    metadata:
+      labels:
+        app: browse-mcp
+        app.kubernetes.io/managed-by: ngarvey-homelab
+    spec:
+      serviceAccountName: browse-mcp
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Native sidecar: starts before the server and keeps its SVID files
+        # fresh.
+        - name: spiffe-helper
+          image: ghcr.io/spiffe/spiffe-helper:0.11.0
+          restartPolicy: Always
+          args: ["-config", "/etc/spiffe-helper/helper.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: spiffe-workload-api
+              mountPath: /spiffe-workload-api
+              readOnly: true
+            - name: spiffe-helper-config
+              mountPath: /etc/spiffe-helper
+              readOnly: true
+            - name: svid
+              mountPath: /run/spiffe
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: 8081
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8081
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        # The agents-worker image, which holds every agents binary.
+        - name: mcp
+          image: oci.garvey.sh/agents-worker:r246c4bb9wbxr45q4a6slbyyg1k7llaq
+          command: ["/bin/browse-mcp"]
+          args:
+            - --temporal-cert=/run/spiffe/svid.pem
+            - --temporal-key=/run/spiffe/svid_key.pem
+            - --temporal-ca=/run/spiffe/bundle.pem
+            # The models tasks may run on, the first the default. Each must
+            # be in agents/browser/models.json and allowed by the browser
+            # type's litellm key (pi's: manifests/litellm/README.md, "Keys").
+            - --model=qwen3.8-flash-next=Qwen3.8 Flash Next: fast, text only
+            - --model=pi=DeepSeek V4 Flash: text only
+            - --model=qwen4-35b-a3b=Qwen4 35B-A3B on talos: also sees images (screenshots)
+          ports:
+            - containerPort: 8000
+              name: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: svid
+              mountPath: /run/spiffe
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true
+        - name: spiffe-helper-config
+          configMap:
+            name: browse-mcp-spiffe-helper
+        - name: svid
+          emptyDir:
+            medium: Memory

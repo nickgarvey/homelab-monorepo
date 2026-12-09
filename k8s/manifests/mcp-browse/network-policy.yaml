@@ -1,0 +1,53 @@
+# The server has no authentication of its own (the gateway checks tokens), so
+# only the gateway may reach it. It reaches only Temporal's frontend, and DNS.
+# The namespace is excluded from manifests/cilium/pod-ingress-default-deny.yaml,
+# whose allow-from-cluster would otherwise widen this.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: browse-mcp
+  namespace: mcp-browse
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "MCP server: ingress from the MCP gateway only; egress to Temporal and DNS only"
+  endpointSelector:
+    matchLabels:
+      app: browse-mcp
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp
+            app: mcp-gateway
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+    # kubelet probes, from this pod's own node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+            - port: "8081"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: temporal
+            app: temporal
+      toPorts:
+        - ports:
+            - port: "7233"
+              protocol: TCP

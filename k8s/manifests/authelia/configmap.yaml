@@ -362,6 +362,31 @@ data:
             access_token_signed_response_alg: RS256
             userinfo_signed_response_alg: none
             token_endpoint_auth_method: none
+          # The browse module (manifests/mcp-browse): browse tasks, run by an
+          # agent that drives the browser module itself.
+          - client_id: claude-browse
+            client_name: Claude Browse Tasks
+            public: true
+            authorization_policy: mcp
+            lifespan: mcp
+            require_pkce: true
+            pkce_challenge_method: S256
+            redirect_uris:
+              - https://claude.ai/api/mcp/auth_callback
+            audience:
+              - https://mcp.home.garvey.sh/browse/mcp
+            requested_audience_mode: implicit
+            scopes:
+              - openid
+              - offline_access
+            response_types:
+              - code
+            grant_types:
+              - authorization_code
+              - refresh_token
+            access_token_signed_response_alg: RS256
+            userinfo_signed_response_alg: none
+            token_endpoint_auth_method: none
           # pi on the workstations (modules/llms/pi.nix), for the same module as
           # claude-browser. A native app: PKCE on a loopback redirect, where pi
           # picks the port per login and Authelia ignores it when matching.

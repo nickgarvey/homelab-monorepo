@@ -136,10 +136,16 @@ func (a *Activities) execHeartbeating(ctx context.Context, sandbox string, argv 
 // prompt starting with "-" would be read as an option and one starting with
 // "@" as a file to attach, so such a prompt gets a leading space.
 func PiArgv(conversation, prompt string) []string {
+	return []string{"pi", "-p", "--session-id", conversation, PromptArg(prompt)}
+}
+
+// PromptArg is prompt as pi's last argument: with a leading space if it starts
+// with "-" or "@", which pi would read as an option or a file to attach.
+func PromptArg(prompt string) string {
 	if strings.HasPrefix(prompt, "-") || strings.HasPrefix(prompt, "@") {
-		prompt = " " + prompt
+		return " " + prompt
 	}
-	return []string{"pi", "-p", "--session-id", conversation, prompt}
+	return prompt
 }
 
 // PrimedPrompt is a fresh sandbox's first prompt: the earlier messages,

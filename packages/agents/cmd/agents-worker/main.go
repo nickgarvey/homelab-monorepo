@@ -1,7 +1,7 @@
-// agents-worker runs the agent chat sessions: the ChatSession,
-// SessionCoordinator, SandboxReaper and Wakeup workflows and their
-// activities, on task queue "agents" in Temporal namespace
-// agents, and keeps the sandbox-reaper Schedule that runs SandboxReaper
+// agents-worker runs the agent chat sessions and browse tasks: the
+// ChatSession, SessionCoordinator, SandboxReaper, Wakeup and BrowseTask
+// workflows and their activities, on task queue "agents" in Temporal
+// namespace agents (BrowseRun alone on "browse-run"), and keeps the sandbox-reaper Schedule that runs SandboxReaper
 // hourly. It reaches the OpenShell gateway as user agents-worker, Postgres as
 // role agents and RGW as role agents-worker, each with its own certificate or
 // token file (k8s/manifests/agents/README.md). It serves the Temporal SDK's
@@ -30,6 +30,7 @@ import (
 	"go.temporal.io/sdk/worker"
 
 	"homelab/agents/internal/archive"
+	"homelab/agents/internal/browse"
 	"homelab/agents/internal/chat"
 	"homelab/agents/internal/desired"
 	"homelab/agents/internal/gateway"
@@ -141,14 +142,29 @@ func run(tc *temporalconn.Config, gw *gateway.Client, pgTLS *store.TLSFiles, pos
 		os.Exit(1)
 	}()
 
+	browseActs := &browse.Activities{Session: acts.Session, Client: c}
+	// BrowseRun has its own queue, so that no more than browse.MaxRunning
+	// tasks drive browsers at once.
+	runWorker := worker.New(c, browse.RunQueue, worker.Options{
+		MaxConcurrentActivityExecutionSize: browse.MaxRunning,
+		DisableWorkflowWorker:              true,
+	})
+	runWorker.RegisterActivityWithOptions(browseActs.BrowseRun, activity.RegisterOptions{Name: "BrowseRun"})
+	if err := runWorker.Start(); err != nil {
+		return fmt.Errorf("worker for %s: %w", browse.RunQueue, err)
+	}
+	defer runWorker.Stop()
+
 	w := worker.New(c, chat.TaskQueue, worker.Options{})
 	w.RegisterWorkflow(chat.ChatSession)
 	w.RegisterWorkflow(chat.SessionCoordinator)
 	w.RegisterWorkflow(chat.SandboxReaper)
 	w.RegisterWorkflow(chat.Wakeup)
+	w.RegisterWorkflow(browse.BrowseTask)
 	if err := chat.EnsureReaperSchedule(ctx, c.ScheduleClient()); err != nil {
 		return fmt.Errorf("schedule %s: %w", chat.ReaperScheduleID, err)
 	}
 	w.RegisterActivity(acts)
+	w.RegisterActivity(browseActs)
 	return w.Run(worker.InterruptCh())
 }

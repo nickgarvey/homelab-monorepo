@@ -136,20 +136,10 @@ func (a *Activities) create(ctx context.Context, c Conversation, row *store.Sess
 	if err != nil {
 		return EnsureResult{}, err
 	}
-	err = a.Gateway.Create(ctx, row.Sandbox, gateway.Spec{
-		Image:     t.Image.Ref,
-		Command:   t.Image.Cmd,
-		Policy:    t.Policy.Spec,
-		Providers: t.Providers,
-		Env:       t.Env,
-		CPU:       t.Resources.CPU,
-		Memory:    t.Resources.Memory,
-		Labels: map[string]string{
-			ManagedByLabel:    ManagedBy,
-			ConversationLabel: store.ConversationHash(c.Type, c.Conversation),
-		},
-		PodLabels: map[string]string{TypePodLabel: c.Type},
-	})
+	err = a.Gateway.Create(ctx, row.Sandbox, TypeSpec(c.Type, t, map[string]string{
+		ManagedByLabel:    ManagedBy,
+		ConversationLabel: store.ConversationHash(c.Type, c.Conversation),
+	}))
 	if err != nil {
 		return EnsureResult{}, fmt.Errorf("creating %s: %w", row.Sandbox, err)
 	}
@@ -173,6 +163,34 @@ func (a *Activities) create(ctx context.Context, c Conversation, row *store.Sess
 		return EnsureResult{}, fmt.Errorf("session row for %s changed while it was created", row.Sandbox)
 	}
 	return EnsureResult{Sandbox: row.Sandbox, Created: true}, nil
+}
+
+// TypeSpec is the spec of a sandbox of agent type name: the type's image,
+// policy, providers, env and resources, the given gateway labels, and the
+// type on its pod (TypePodLabel), which gives it its SPIFFE ID.
+func TypeSpec(name string, t desired.Type, labels map[string]string) gateway.Spec {
+	return gateway.Spec{
+		Image:     t.Image.Ref,
+		Command:   t.Image.Cmd,
+		Policy:    t.Policy.Spec,
+		Providers: t.Providers,
+		Env:       t.Env,
+		CPU:       t.Resources.CPU,
+		Memory:    t.Resources.Memory,
+		Labels:    labels,
+		PodLabels: map[string]string{TypePodLabel: name},
+	}
+}
+
+// WaitUsable waits up to the ready timeout for the sandbox to be Ready and
+// to run a command. Not getting there in time is an error wrapping
+// gateway.ErrLost.
+func (a *Activities) WaitUsable(ctx context.Context, name string) error {
+	err := a.waitUsable(ctx, name)
+	if errors.Is(err, errNotUsable) {
+		return fmt.Errorf("%w: %w", gateway.ErrLost, err)
+	}
+	return err
 }
 
 // errNotUsable: the sandbox did not take commands within the ready timeout.

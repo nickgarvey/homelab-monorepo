@@ -27,6 +27,14 @@ data:
         static:
           file: /etc/agent-token/credentials/litellm-pi
           expiresIn: 1h
+      # The browser agent (browse tasks) shares pi's key and so its models
+      # (pi, qwen3.8-flash-next, qwen4-35b-a3b).
+      - name: browser-litellm
+        path: /agent/browser/
+        audience: litellm
+        static:
+          file: /etc/agent-token/credentials/litellm-pi
+          expiresIn: 1h
       - name: habit-helper-litellm
         path: /agent/habit-helper/
         audience: litellm
@@ -80,6 +88,16 @@ data:
       # browser-mcp provider attached does.
       - name: pi-browser-mcp
         path: /agent/pi/
+        audience: browser-mcp
+        oauth2:
+          tokenURL: https://auth.home.garvey.sh/api/oidc/token
+          clientID: pi-box-browser
+          secretFile: /etc/agent-token/credentials/pi-box-browser
+          audience: https://mcp.home.garvey.sh/browser/mcp
+      # The same token for the browser agent (browse tasks, epic nix-4mZOl),
+      # whose type always has the browser-mcp provider.
+      - name: browser-browser-mcp
+        path: /agent/browser/
         audience: browser-mcp
         oauth2:
           tokenURL: https://auth.home.garvey.sh/api/oidc/token

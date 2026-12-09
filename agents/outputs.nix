@@ -13,7 +13,7 @@ let
 
   # piNodeProfile <name> <template>: a provider profile whose binaries entry is
   # the exe that opens the connection: the node that pi's wrapper execs,
-  # resolved past symlinks (the pi agent type and pi-box both run
+  # resolved past symlinks (the pi and browser agent types and pi-box all run
   # pkgs.pi-coding-agent). Fails the build if pi stops running under
   # pkgs.nodejs.
   piNodeProfile = name: template: pkgs.runCommand name { } ''
@@ -82,6 +82,7 @@ let
 
   # What a declaration can refer to.
   images.pi = import ./pi/image.nix { inherit pkgs; };
+  images.browser = import ./browser/image.nix { inherit pkgs; };
   images.habitHelper = import ./habit-helper/image.nix { inherit pkgs; habit = habitCli; };
   images.habitAdmin = import ./habit-admin/image.nix { inherit pkgs; habitAdmin = habitAdminCli; };
   profiles.piLitellm = piLitellmProfile;
@@ -149,6 +150,7 @@ in
 {
   packages.${system} = {
     pi-agent-image = images.pi;
+    browser-agent-image = images.browser;
     habit-helper-image = images.habitHelper;
     pi-agent-litellm-profile = piLitellmProfile;
     agents-desired-state = desiredState ./declaration.nix;

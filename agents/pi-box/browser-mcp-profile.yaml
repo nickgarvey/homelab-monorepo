@@ -1,15 +1,16 @@
-# OpenShell provider profile: lets pi's node in a pi-box sandbox use the
-# browser-sessions MCP (k8s/manifests/mcp-browser) through the MCP gateway,
-# and nothing else there. Attached by `pi-box new --browser` or `pi-box
-# browser on`. Each call carries an Authelia access token for the browser
-# module: the supervisor gets it from agent-token with its JWT-SVID (grant
-# pi-browser-mcp, k8s/manifests/agents/agent-token-configmap.yaml) and puts
+# OpenShell provider profile: lets pi's node use the browser-sessions MCP
+# (k8s/manifests/mcp-browser) through the MCP gateway, and nothing else there.
+# The browser agent type has it (agents/declaration.nix); pi-box attaches it
+# with `pi-box new --browser` or `pi-box browser on`. Each call carries an
+# Authelia access token for the browser module: the supervisor gets it from
+# agent-token with its JWT-SVID (grants pi-browser-mcp and browser-browser-mcp,
+# k8s/manifests/agents/agent-token-configmap.yaml) and puts
 # it in Authorization, so the token never enters the sandbox.
 # agents/outputs.nix fills in `binaries` with the real path of the node pi
 # runs under, as for the litellm profile.
 id: browser-mcp
 display_name: Browser sessions MCP
-description: The browser-sessions MCP at mcp.home.garvey.sh/browser, for pi-box sandboxes
+description: The browser-sessions MCP at mcp.home.garvey.sh/browser, for pi-box and browser-agent sandboxes
 category: data
 
 credentials:
