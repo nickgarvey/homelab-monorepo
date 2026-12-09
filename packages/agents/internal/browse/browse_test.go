@@ -168,6 +168,10 @@ func TestBrowseTaskCleansUp(t *testing.T) {
 			if (name == "done") != (err == nil) {
 				t.Errorf("workflow error %v", err)
 			}
+			var canceled *temporal.CanceledError
+			if (name == "cancelled") != errors.As(err, &canceled) {
+				t.Errorf("workflow error %v: cancelled is %v", err, errors.As(err, &canceled))
+			}
 		})
 	}
 }

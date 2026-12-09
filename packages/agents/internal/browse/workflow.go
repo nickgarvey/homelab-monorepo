@@ -65,6 +65,10 @@ func BrowseTask(ctx workflow.Context, in Input) (res Result, err error) {
 			NonRetryableErrorTypes: []string{ErrTypeInvalid, ErrTypePiFailed, ErrTypeTimedOut}},
 	})
 	err = workflow.ExecuteActivity(rctx, (*Activities).BrowseRun, RunInput{ID: id, Input: in}).Get(rctx, &res)
+	if ctx.Err() != nil {
+		// Cancelled: end as cancelled, not with the activity's error.
+		return res, ctx.Err()
+	}
 	return res, err
 }
 
