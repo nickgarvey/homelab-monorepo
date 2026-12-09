@@ -5,8 +5,10 @@
 -- Set by wow-trade before this file: wowah_root, wowgd_root, src, dst, since
 -- (TIMESTAMPTZ: start of the sales window), repost_h (hours around a sale in
 -- which a cheaper copy or one seller's other copies make it a cancel), ending
--- (copper), min_sales. One row per item with at least min_sales sales (the
--- lowest kind's minimum; wow-trade applies each kind's own).
+-- (copper), min_sales, prior_since (TIMESTAMPTZ: start of the source's daily
+-- floors), settle_h (hours before the source's latest snapshot left out of
+-- its earlier daily floor). One row per item with at least min_sales sales
+-- (the lowest kind's minimum; wow-trade applies each kind's own).
 --
 -- A sale is counted the doc's way ("How sales were counted", auctions): a
 -- listing that vanished with LONG or VERY_LONG left, was the cheapest copy of
@@ -104,6 +106,22 @@ CREATE TEMP TABLE snow AS
   SELECT item_id, list(unit_price ORDER BY unit_price) AS src_prices
   FROM s WHERE snapshot_time = getvariable('src_last') GROUP BY 1;
 
+-- The source's earlier daily floor: each day's median of its hourly floors,
+-- and their median over the days before the last settle_h hours (carry's jump
+-- rule; a cheapest copy over JumpRatio times it was bought into a reset).
+CREATE TEMP TABLE sh AS
+  SELECT snapshot_time, item_id, min(unit_price) AS lo
+  FROM read_parquet(getvariable('wowah_root') || '/listings/house=' || getvariable('src') || '/*/auctions-*.parquet',
+                    hive_partitioning = true)
+  WHERE date >= getvariable('prior_since')::DATE AND snapshot_time >= getvariable('prior_since') AND unit_price > 0
+    AND item_id IN (SELECT item_id FROM per)
+  GROUP BY ALL;
+CREATE TEMP TABLE sprior AS
+  SELECT item_id, median(day_floor)::BIGINT AS src_prior_floor, count(*) AS src_prior_days
+  FROM (SELECT item_id, snapshot_time::DATE AS day, median(lo) AS day_floor FROM sh GROUP BY ALL)
+  WHERE day < (getvariable('src_last') - to_hours(getvariable('settle_h')))::DATE
+  GROUP BY 1;
+
 CREATE TEMP TABLE it AS
   SELECT item_id, name, sell_price
   FROM read_parquet(getvariable('wowah_root') || '/items/*/*.parquet', hive_partitioning = true)
@@ -123,6 +141,7 @@ SELECT p.item_id, coalesce(i.name, k.name) AS name, k.kind, i.sell_price AS vend
        p.sales, p.copies, p.days, p.sale_med, p.sale_min, p.sale_max, p.repost_like, p.prices,
        coalesce(dn.n_now, 0) AS n_now, dn.dst_min, coalesce(dn.dst_prices, []) AS dst_prices,
        coalesce(sn.src_prices, []) AS src_prices,
+       coalesce(sp.src_prior_floor, 0) AS src_prior_floor, coalesce(sp.src_prior_days, 0) AS src_prior_days,
        coalesce(v.vendors, []) AS vendors,
        strftime(getvariable('src_last'), '%Y-%m-%dT%H:%M:%SZ') AS src_snapshot,
        strftime(getvariable('dst_last'), '%Y-%m-%dT%H:%M:%SZ') AS dst_snapshot,
@@ -132,5 +151,6 @@ JOIN kinds k USING (item_id)
 LEFT JOIN it i USING (item_id)
 LEFT JOIN dnow dn USING (item_id)
 LEFT JOIN snow sn USING (item_id)
+LEFT JOIN sprior sp USING (item_id)
 LEFT JOIN vend v USING (item_id)
 ORDER BY p.item_id;

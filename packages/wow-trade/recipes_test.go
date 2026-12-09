@@ -42,6 +42,18 @@ func TestEvalRecipe(t *testing.T) {
 		t.Errorf("p %v %s", pick.PSell, pick.PSellSource)
 	}
 
+	// Within 1.35x of the earlier floor it is bought; pets are never guarded.
+	for _, c := range []struct {
+		kind  string
+		prior int64
+	}{{"recipe", 20000}, {"pet", 10000}} {
+		r := recipeRow()
+		r.Kind, r.SrcPriorFloor, r.SrcPriorDays = c.kind, c.prior, 5
+		if pick, _, drop := evalRecipe(r, p, nil, OwnSellThrough{}, 0); pick == nil {
+			t.Errorf("%s at %d before: dropped %+v", c.kind, c.prior, drop)
+		}
+	}
+
 	cases := []struct {
 		name string
 		mod  func(r *RecipeRow)
@@ -52,6 +64,8 @@ func TestEvalRecipe(t *testing.T) {
 		{"one day", func(r *RecipeRow) { r.Days = 1 }, nil, 0, "1 day only"},
 		{"none on 110", func(r *RecipeRow) { r.SrcPrices = nil }, nil, 0, "none on 110"},
 		{"over 10g", func(r *RecipeRow) { r.SrcPrices = []int64{120000} }, nil, 0, "over 10g"},
+		// 2g 50s against an earlier daily floor of 1g 60s: over 1.35x.
+		{"reset on 110", func(r *RecipeRow) { r.SrcPriorFloor, r.SrcPriorDays = 16000, 5 }, nil, 0, "bought into a reset"},
 		{"net", func(r *RecipeRow) { r.SrcPrices = []int64{40000} }, nil, 0, "under 35s"},
 		{"deposit", func(r *RecipeRow) { s := int64(7000); r.VendorSell = &s }, nil, 0, "over a third"},
 		{"no vendor price", func(r *RecipeRow) { r.VendorSell = nil }, nil, 0, "deposit is unknown"},

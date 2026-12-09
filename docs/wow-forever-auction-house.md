@@ -684,6 +684,14 @@ the list price: 13.7g net on 23.7g invested, less 3.5g of deposits lost on
 returned 6%: thin recipes rarely sell twice. Each pick is one unit; the next
 unit of the same recipe waits for the next buyer.
 
+The live rule also skips a buy into a reset on 110 (carry's jump rule,
+`JumpRatio`): a recipe, bag or writ whose cheapest copy there is over 1.35x
+its earlier daily floor (each day's median hourly floor over the 7 days, the
+last 24h left out) is not bought. Pets are left out of the rule, as every
+species shares one item id. On 2026-12-08 Schematic: Thorium Shells was
+bought on 110 at 5g 50s, after its floor there went from 1g 60s-2g (every
+day of Dec 2-6) to 4g 50s; the day the rule went in it dropped four more.
+
 An unsold recipe follows the same step-down as gear
 ([In-game advice](#in-game-advice)).
 

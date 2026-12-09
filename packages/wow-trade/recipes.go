@@ -14,26 +14,30 @@ import (
 
 // RecipeRow is one row of sql/recipes.sql.
 type RecipeRow struct {
-	ItemID      int      `json:"item_id"`
-	Name        string   `json:"name"`
-	Kind        string   `json:"kind"` // recipe, pet or bag
-	VendorSell  *int64   `json:"vendor_sell"`
-	Sales       int      `json:"sales"`  // hours with a cheapest-copy sale
-	Copies      int      `json:"copies"` // listings counted as sold in those hours
-	Days        int      `json:"days"`
-	SaleMed     int64    `json:"sale_med"`
-	SaleMin     int64    `json:"sale_min"`
-	SaleMax     int64    `json:"sale_max"`
-	RepostLike  int      `json:"repost_like"` // sale hours that match one seller's copies at other prices
-	Prices      []int64  `json:"prices"`
-	NNow        int      `json:"n_now"`
-	DstMin      *int64   `json:"dst_min"`
-	DstPrices   []int64  `json:"dst_prices"`
-	SrcPrices   []int64  `json:"src_prices"`
-	Vendors     []Vendor `json:"vendors"`
-	SrcSnapshot string   `json:"src_snapshot"`
-	DstSnapshot string   `json:"dst_snapshot"`
-	DstFirst    string   `json:"dst_first"`
+	ItemID     int     `json:"item_id"`
+	Name       string  `json:"name"`
+	Kind       string  `json:"kind"` // recipe, pet or bag
+	VendorSell *int64  `json:"vendor_sell"`
+	Sales      int     `json:"sales"`  // hours with a cheapest-copy sale
+	Copies     int     `json:"copies"` // listings counted as sold in those hours
+	Days       int     `json:"days"`
+	SaleMed    int64   `json:"sale_med"`
+	SaleMin    int64   `json:"sale_min"`
+	SaleMax    int64   `json:"sale_max"`
+	RepostLike int     `json:"repost_like"` // sale hours that match one seller's copies at other prices
+	Prices     []int64 `json:"prices"`
+	NNow       int     `json:"n_now"`
+	DstMin     *int64  `json:"dst_min"`
+	DstPrices  []int64 `json:"dst_prices"`
+	SrcPrices  []int64 `json:"src_prices"`
+	// SrcPriorFloor is the source's earlier daily floor (carry's, before the
+	// settle window) and SrcPriorDays the days it rests on; 0: none.
+	SrcPriorFloor int64    `json:"src_prior_floor"`
+	SrcPriorDays  int      `json:"src_prior_days"`
+	Vendors       []Vendor `json:"vendors"`
+	SrcSnapshot   string   `json:"src_snapshot"`
+	DstSnapshot   string   `json:"dst_snapshot"`
+	DstFirst      string   `json:"dst_first"`
 
 	Scan *RowScan `json:"-"` // the source house's scan, when newer than the collector
 }
@@ -86,6 +90,7 @@ func runRecipes(now time.Time, intervalH int) (*MethodReport, error) {
 	err := runSQL("recipes.sql", map[string]any{
 		"wowah_root": wowahRoot(), "wowgd_root": wowgdRoot(), "src": src, "dst": dst,
 		"since": now.Add(-RecipeWindow), "repost_h": RecipeRepostH, "ending": GearRepostEnding, "min_sales": min(RecipeMinSales, RecipeMinSalesWrit),
+		"prior_since": now.Add(-Lookback), "settle_h": int(SettleWindow.Hours()),
 	}, &rows)
 	if err != nil {
 		return nil, err
@@ -306,6 +311,13 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, 
 	buy := r.SrcPrices[0]
 	if buy > RecipeMaxBuy {
 		return drop(fmt.Sprintf("cheapest on %d is %s, over %s", p.Src, money(buy), money(RecipeMaxBuy)))
+	}
+	// Not bought into a reset on the source (carry's jump rule): Schematic:
+	// Thorium Shells, 1g 60s-2g on 110 every day of Dec 2-6, was bought at
+	// 5g 50s on 2026-12-08 after its floor tripled. Pets share one item id
+	// across species, so their floor says nothing.
+	if r.Kind != "pet" && r.SrcPriorDays > 0 && float64(buy) > float64(r.SrcPriorFloor)*JumpRatio {
+		return drop(fmt.Sprintf("cheapest on %d, %s, is over %.2fx its earlier daily floor %s: bought into a reset", p.Src, money(buy), JumpRatio, money(r.SrcPriorFloor)))
 	}
 	if r.SaleMed == 0 {
 		return drop(fmt.Sprintf("every sale looks like a repost (%d hours)", r.Sales))
