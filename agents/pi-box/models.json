@@ -10,18 +10,28 @@
       "models": [
         {
           "id": "browser-driver",
-          "name": "DeepSeek V4.1 Flash 1017 (litellm)",
+          "name": "Qwen4 35B-A3B (litellm browser-driver, llama.cpp on wabbajack)",
           "reasoning": true,
           "input": [
-            "text"
+            "text",
+            "image"
           ],
-          "contextWindow": 131072,
-          "maxTokens": 16384,
+          "contextWindow": 262144,
+          "maxTokens": 32768,
           "cost": {
             "input": 0,
             "output": 0,
             "cacheRead": 0,
             "cacheWrite": 0
+          },
+          "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "xhigh",
+            "xhigh": null,
+            "max": null
           }
         },
         {

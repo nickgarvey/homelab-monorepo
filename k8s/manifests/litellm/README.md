@@ -6,7 +6,7 @@ An OpenAI-compatible proxy in front of the models the cluster uses
 | Model | Behind it |
 |---|---|
 | `qwen4-35b-a3b-wabbajack` | Qwen4-35B-A3B on llama.cpp (Vulkan, iGPU) on wabbajack (`hosts/wabbajack/configuration.nix`), no key; down when the server is stopped |
-| `browser-driver` | DeepSeek V4.1 Flash 1017 (`deepseek/deepseek-flash`), with the key in `DEEPSEEK_API_KEY`; the browser agent's default, and one of the models a pi-box can be given |
+| `browser-driver` | The same llama.cpp server on wabbajack as `qwen4-35b-a3b-wabbajack`, under its own name; the browser agent's default, and one of the models a pi-box can be given |
 | `habit-helper` | GPT-6.1 Sol through the Responses API (`openai/responses/gpt-6.1-sol`), with the key in `OPENAI_API_KEY` |
 | `habit-admin` | DeepSeek V4 Flash (`deepseek/deepseek-v4-flash`), with the key in `DEEPSEEK_API_KEY` |
 | `flake-fixer` | Claude Sonnet 5.5 (`anthropic/claude-sonnet-5-5`), with the key in `ANTHROPIC_API_KEY`; prices set in `configmap.yaml` for its budget |
@@ -102,7 +102,7 @@ when their cached one expires (agent-token's `expiresIn`, 1h).
 ## DeepSeek
 
 `DEEPSEEK_API_KEY` (`secrets.deepseek` in `secrets/openbao/litellm/litellm.yaml`) is the key
-for the `browser-driver` and `habit-admin` models. It is the one pi uses on the
+for the `habit-admin` model. It is the one pi uses on the
 workstations, `deepseek-api-key` in `secrets/llm-api-keys.yaml`, copied
 across. From the repo root:
 
