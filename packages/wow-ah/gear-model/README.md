@@ -191,6 +191,13 @@ buyer takes, and the excess is buying. It is 60-88% for most groups, and 0
 for uncommon gear over 20g. Copies at one identical price that vanish
 together share one buyer's chance.
 
+The labels describe an average seller's copy. The user's own copies sell
+more often: from 2026-12-04 to 12-09, 202 on 110 sold 62% against 35% by
+their labels (cheapest copies vanishing at LONG were sales 105 times in 107,
+and buyers took 15 of 20 that vanished while not the cheapest), so wow-trade
+scales the model's p for our copies (`GearOwnCopyFactor`; the auction
+doc, "Own copies sell above the market"). The labels are left as they are.
+
 The rule this replaced (vanished at LONG with no similar copy posted within
 the hour) had 57% precision and 52% recall on the user's auctions, and on
 110, where bots post all the time, 82% of vanished copies have a similar

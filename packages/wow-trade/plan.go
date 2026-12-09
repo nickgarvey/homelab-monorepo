@@ -549,6 +549,10 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 			s.Gap = math.MaxInt64 / 4
 		}
 	}
+	if !time.Now().Before(GearOwnCopyRecheck) {
+		r.Notes = append(r.Notes, fmt.Sprintf("gear: the own-copy factor (%.2gx the model's sell chance) was measured on 2026-12-08 and was due again on %s: re-measure it (ait nix-KXA5Q.8)",
+			GearOwnCopyFactor, GearOwnCopyRecheck.Format("2006-01-02")))
+	}
 	var itemRoom func(int) int64
 	if port.Bankroll > 0 {
 		itemMax := int64(ItemMaxShare * float64(port.Bankroll))

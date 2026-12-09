@@ -1088,6 +1088,34 @@ on 2026-12-04: 5 listings, 3 sold, 0 expired, 5 cancelled to reprice, so
 3 ÷ 3 = 100%. `journalator ledger`'s `item_house` lines use the same
 formula for the bank alt over all time.
 
+### Own copies sell above the market
+
+The gear sale labels ([How sales were counted](#how-sales-were-counted);
+gear-model README, "Sale labels") count an average seller's copy, and the
+user's copies sell more often. Measured on 2026-12-08 (ait nix-KXA5Q.7):
+the bank alt's gear listings from 2026-12-04 to 12-09, matched to the
+collector's listings (`deploy-research/sales/groundtruth.py`), our cancels
+left out: 202 on 110 sold 62% against 35% by their labels, 83 on 116 sold
+42% against 27%; none that expired had a label above 0. On 110 our cheapest
+copies that vanished at LONG were sales 105 times in 107, where the label
+gives them the market's 70-85% share (other sellers cancel; we rarely do),
+and buyers took 15 of our 20 copies that vanished while a cheaper one was
+listed, which the cheapest-copy rule counts as no sale. The labels stay as
+they are: lifted to our rates across the market, 116's gear would trade
+17-27k g a day against the 6.5-8k measured.
+
+So the gear screen and the bargain table multiply the model's chance of a
+sale in 8h by `GearOwnCopyFactor` (1.3, capped at 0.9), before the user's
+own sell-through of the key overrides it where it counts. 1.3 is what strict
+sales, on which the screen's p is recalibrated, miss of our sales
+(not-cheapest, batch and SHORT/MEDIUM vanishes). On 2026-12-08's candidates
+it took the picks clearing the sell-chance rules and the posting rule from
+13 to 22 and their buys from 57g to 115g (the other rules not applied). It
+rests on one week of ordinary gear before the raids, with no high-end copy
+sold on 110; `GearOwnCopyRecheck` (2026-12-22) makes `plan` ask for it to be
+measured again (nix-KXA5Q.8). Flags, advice and recipes judge an auction's
+chance by a similar rule and get no factor until it is measured for them.
+
 ### Freshness gate
 
 No analysis runs on stale data (the user's rule). `wow-trade fresh

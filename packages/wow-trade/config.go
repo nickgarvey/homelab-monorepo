@@ -178,6 +178,8 @@ const (
 	GearMinGenuine110  = 5                   // ...and a 110→110 resale
 	GearMinExpected    = 0.10                // expected profit over the selling horizon ÷ (buy + deposit): below it the gold is better left free
 	GearMaxPSell       = 0.60                // the market sell chance per 8h listing is capped here (auctions, as in flags)
+	GearOwnCopyFactor  = 1.3                 // our copies sell this multiple of the model's 8h p (gear screen and bargain table; doc "Own copies sell above the market")…
+	GearOwnCopyCap     = 0.9                 // …capped here
 	GearMaxDeposits    = 0.5                 // the horizon's deposits (listings × deposit) may be at most this share of the net
 	GearMaxOverPeer    = 1.25                // a pick listed above this multiple of its peer price (similar gear's sales, gear-model/nn/peers.py) is dropped
 	GearMaxOverNet     = 1.25                // ...or above this multiple of its network price (gear-model/nn/pricenet.py)
@@ -194,6 +196,11 @@ const (
 // buys over it, and their expected profit counts every listing in it. A var
 // so `plan --horizon` can set it.
 var HorizonH = 24
+
+// GearOwnCopyRecheck is when GearOwnCopyFactor, measured on 2026-12-08 over
+// one week of ordinary gear, is due to be measured again (ait nix-KXA5Q.8):
+// from then plan says so in its notes. Move it when the factor is re-measured.
+var GearOwnCopyRecheck = time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 
 // The user's click-worth rule (2026-12-04): every line of a plan must flow
 // at least 35s if it all sells. An item that doesn't stack (gear, recipes)

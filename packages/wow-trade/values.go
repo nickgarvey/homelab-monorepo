@@ -177,7 +177,7 @@ func valueLine(v ValueRow, in valueInputs, sales []GearSale) (*ValueLine, string
 	vendor := int64(math.Round(v.Deposit / depositRate(sellHouse, 8)))
 	dep := depositFor(vendor, sellHouse, in.IntervalH)
 	n := listingsIn(max(HorizonH, in.IntervalH), in.IntervalH)
-	p := 1 - math.Pow(1-v.PSell8h, float64(in.IntervalH)/8)
+	p := 1 - math.Pow(1-ownCopyP(v.PSell8h), float64(in.IntervalH)/8)
 	pk := &Pick{PSell: round2(p), PSellSource: gearSellModel()}
 	ownEvidence(pk, in.Own[key].SellThrough(sellHouse))
 	limit := gearBuyLimit(listNet, dep, pk.PSell, n)

@@ -93,7 +93,7 @@ func TestEvalGear(t *testing.T) {
 		pick.NetUnit != 19530 || pick.DepositUnit != 1075 || pick.BuyHouse != 110 || pick.SellHouse != 116 {
 		t.Errorf("pick: %+v", pick)
 	}
-	if d.Genuine != 4 || d.SaleMed != 87522 || d.ScanKey != "1121" || pick.PSellSource != "market" || pick.PSell != 0.2 || pick.Listings != 3 {
+	if d.Genuine != 4 || d.SaleMed != 87522 || d.ScanKey != "1121" || pick.PSellSource != "market" || pick.PSell != 0.26 || pick.Listings != 3 {
 		t.Errorf("detail: %+v", d)
 	}
 

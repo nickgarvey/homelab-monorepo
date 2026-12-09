@@ -55,6 +55,14 @@ type GearCand struct {
 	NetFair                            float64 // the sell house's network price (gear-model/nn/pricenet.py; 0 when the model wrote none)
 }
 
+// ownCopyP turns the market's 8h sell chance of a gear copy into ours: the
+// sale labels count an average seller's copy, and ours sell more often
+// (GearOwnCopyFactor; doc "Own copies sell above the market"). The user's own
+// sell-through of the key still overrides it when it counts.
+func ownCopyP(p8 float64) float64 {
+	return math.Min(GearOwnCopyCap, p8*GearOwnCopyFactor)
+}
+
 // xgbPAt is the XGBoost p at a list price: the model's p at its list price
 // and at the median sale, interpolated in log price between them and held at
 // the nearer end outside.
@@ -483,7 +491,7 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 		}
 		pMkt = math.Min(pMkt, GearMaxPSell)
 	}
-	pMkt = 1 - math.Pow(1-pMkt, float64(p.IntervalH)/8)
+	pMkt = 1 - math.Pow(1-ownCopyP(pMkt), float64(p.IntervalH)/8)
 	probe := &Pick{PSell: round2(pMkt), PSellSource: src}
 	ownEvidence(probe, ost)
 	ps := probe.PSell
