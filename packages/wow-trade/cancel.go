@@ -26,8 +26,9 @@ type CancelAdvice struct {
 	Price     int64   `json:"price"` // our unit price
 	LeftH     float64 `json:"left_h"`
 	// Action: reprice (post again at NewPrice, under ours), repost (post
-	// again at our price, first in the queue), move (post on the other
-	// house at NewPrice), stop (the advice stops it); keep for report lines.
+	// again at our price, first in the queue), stop (the advice stops it);
+	// keep for report lines. A move to the other house is never a cancel:
+	// the advice moves it at expiry, when no deposit is forfeited.
 	Action   string `json:"action"`
 	NewHouse int    `json:"new_house"`
 	NewPrice int64  `json:"new_price"`
@@ -174,8 +175,7 @@ func adviseCancel(a liveAuction, p cancelPosition, adv *Advice, m MarketRow, ven
 		}
 		stuck := fmt.Sprintf("%d units ahead, %.0fh of buys at %.1f an hour, %.1fh left", p.Ahead, queueH, buysH, a.LeftH)
 		if other {
-			c.Action, c.NewHouse, c.NewPrice = "move", adv.House, adv.Price
-			c.Why = stuck + "; " + adv.Why
+			c.Why = stuck + "; " + moveLater(adv)
 			return c
 		}
 		target := p.Price
@@ -210,8 +210,7 @@ func adviseCancel(a liveAuction, p cancelPosition, adv *Advice, m MarketRow, ven
 		return nil
 	}
 	if other {
-		c.Action, c.NewHouse, c.NewPrice = "move", adv.House, adv.Price
-		c.Why = fmt.Sprintf("%s under ours from %s; %s", plural(p.Below, "copy", "copies"), money(p.Cheapest), adv.Why)
+		c.Why = fmt.Sprintf("%s under ours from %s; %s", plural(p.Below, "copy", "copies"), money(p.Cheapest), moveLater(adv))
 		return c
 	}
 	target := p.Cheapest - 1
@@ -321,4 +320,13 @@ func plural(n int64, one, many string) string {
 		return "1 " + one
 	}
 	return strconv.FormatInt(n, 10) + " " + many
+}
+
+// moveLater is why a listing the advice moves to the other house is left
+// to run: the move flag weighs the houses over a day of relisting, not
+// whether a move now beats the listing's remaining hours and the deposit a
+// cancel forfeits (2026-12-08: Blueprint: Anvil flagged to move for 1s 61c
+// more, a copy having sold at its price on 116 that day).
+func moveLater(adv *Advice) string {
+	return fmt.Sprintf("the advice moves it to %d at %s: that waits for it to expire, when no deposit is forfeited", adv.House, money(adv.Price))
 }

@@ -1166,7 +1166,7 @@ the game reads it at login or `/reload`.
 the collector's latest snapshot (`packages/wow-trade/cancel.go`), and the
 addon highlights the ones to cancel in Auctionator's Cancelling tab, with a
 "Cancel?" column saying what to post after: "Reprice <price>", "Repost" (the
-same price), "To <house>" (move it) or "Stop". A click on the row cancels
+same price) or "Stop". A click on the row cancels
 it. The advice refreshes with the advice (hourly, and after `plan` and
 `flags`), and the addon hides it once over 3 hours old. Cancel at a check,
 not between. The tab's width is fixed and item names get what the columns
@@ -1215,9 +1215,16 @@ right-click on the header shows them again.
   repriced 1c under it when that is at or above the advice's price and the
   gain, p(cheapest) × net − p(as it is) × (net + deposit) over its time
   left, is 35s or more; a cheaper copy under the advice's price is left to
-  sell first, and then ours is the cheapest. An item the advice stops or
-  moves to the other house is cancelled when it is stuck where it is (a
-  stop, whenever 4h or more are left).
+  sell first, and then ours is the cheapest. An item the advice stops is
+  cancelled whenever 4h or more are left. One the advice moves to the other
+  house is never cancelled for it: the move waits for the listing to
+  expire, when no deposit is forfeited. The move flag weighs the houses
+  over a day of relisting, not a move now against the listing's remaining
+  hours and the deposit a cancel loses: on 2026-12-08 it said to move
+  Blueprint: Anvil (1s 61c more over 24h, a 3s 75c deposit lost, a copy
+  sold at its price on 116 that day), Plans: Mithril Spurs (to 110 at 1g
+  98s on a 2g 50s cost, sold on 116 at 3g 99s on Dec 5) and Schematic:
+  Thorium Shells.
 
 
 ## Arbitrage method

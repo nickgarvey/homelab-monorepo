@@ -64,9 +64,9 @@ func TestAdviseCancelCommodity(t *testing.T) {
 	if c := adviseCancel(small, p, adv, MarketRow{Buys: 10, Hours: 100}, 0); c == nil || c.Action != "keep" || !strings.Contains(c.Why, "under the") {
 		t.Errorf("small: %+v", c)
 	}
-	// The advice moves it: move, at the advice's price.
 	mv := &Advice{Key: "250065", Action: "list", House: 110, Price: 2500, Why: "move to 110"}
-	if c := adviseCancel(a, p, mv, m, 0); c == nil || c.Action != "move" || c.NewHouse != 110 || c.NewPrice != 2500 {
+	// The advice moves it: never a cancel; it moves at expiry.
+	if c := adviseCancel(a, p, mv, m, 0); c == nil || c.Action != "keep" || !strings.Contains(c.Why, "waits for it to expire") {
 		t.Errorf("move: %+v", c)
 	}
 	// The advice stops it.
@@ -139,5 +139,15 @@ func TestLiveAuctionsAndTSV(t *testing.T) {
 	want := "# auction id\titem id\taction\thouse\tnew price\tgain (copper)\twhy\n7\t9172\trepost\t116\t22396\t10366\t34 'units' ahead\n"
 	if tsv != want {
 		t.Errorf("tsv:\n%q\nwant\n%q", tsv, want)
+	}
+}
+
+func TestAdviseCancelAuctionMove(t *testing.T) {
+	// Blueprint: Anvil on 116, 2026-12-08: undercut by 1c, flagged to 110.
+	a := liveAuction{ID: 3, ItemID: 273086, Key: "273086", House: 116, Units: 1, Price: 22543, Deposit: 375, LeftH: 5}
+	p := cancelPosition{House: 116, AuctionID: 3, Kind: "auctions", Price: 22543, Quantity: 1, Cheapest: 22542, Below: 1}
+	mv := &Advice{Key: "273086", Action: "list", House: 110, Price: 8000}
+	if c := adviseCancel(a, p, mv, MarketRow{}, 0); c == nil || c.Action != "keep" || !strings.Contains(c.Why, "waits for it to expire") {
+		t.Errorf("auction move: %+v", c)
 	}
 }
