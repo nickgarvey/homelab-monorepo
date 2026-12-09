@@ -762,22 +762,28 @@ rule), so they need not be tested again on this data:
   6% per decision on 110 and 9% on 116; buying only stray units in front of
   a holding floor on 110 made about 0.5-1g a day, half of it on items that
   pay more carried to 116.
-- **High-end gear resale on 110, or carried from 116** (measured
-  2026-12-08 on the gear model's `auctions` table, 2026-12-04 to 12-09,
-  strict sales). The market is large: on 110, 626 strict sales of
-  level-55+ epics (242k g, median 290g, 33 keys), 1,162 of level 40-54
-  epics (125k g, median 61g) and 1,275 of level-55+ rares (87k g, median
-  36g) in five days. It is efficiently priced. At nine 8h decisions from
-  12-04 18:00 to 12-07 10:00 Pacific, among 981 key-decisions with 3+
-  strict sales in the 72h before, the cheapest copy on 110 was at or above
-  0.85 × the median sale in 90% and at or under 0.7 × in 23, most of whose
-  median was over the 8% item cap (48g on a 604g bankroll). Buying under
-  0.7 × the median, listing at the sales' p25 capped 1c under the next copy,
-  35s net and the deposit rule left one trade (16g, +7%). On 116 no copy of
-  those keys was under 0.7 × 110's median, and 250 of 263 were above it.
-  Nothing to build; the gear model's levelling-only candidates
-  (`--max-price` 50g, CheapUpgrades' top picks) were not the reason the
-  highend method found nothing.
+- **High-end gear bought under its sales median** (resold on 110, or
+  carried from 116; measured 2026-12-08 on the gear model's `auctions`
+  table, 2026-12-04 to 12-09, strict sales and its sale labels). The
+  market is large: on 110, 626 strict sales of level-55+ epics (242k g,
+  median 290g, 33 keys), 1,162 of level 40-54 epics (125k g, median 61g)
+  and 1,275 of level-55+ rares (87k g, median 36g) in five days. Copies
+  well under a key's recent sales are listed often: from 12-05 to 12-09,
+  423 new listings on 110 were at or under 0.7 × the median of the key's
+  strict sales in the 72h before (about 29k g; 55 at or under 0.5 ×). But
+  few sold: the sale labels say 15-17% of them did,
+  against 9% of listings over 0.85 ×, and most ended at SHORT or MEDIUM time
+  left (expired, not sniped). A few sales of a dear item overstate its
+  value: Staff of Hale Magefire had a 30g median on 6 sales while one
+  seller relisted it at 17-20g for days without a sale, and its peer price
+  is 17g 10s; The Needler's median was 18g 70s, its peer price 8g 60s.
+  So the sales median is no buy signal here. The bargain table already
+  prices these keys by their peer price (60 epic and 58 rare high-end keys
+  on 110 → 110 on 2026-12-08) and lists copies at half of it. On 116 no
+  copy of those keys was under 0.7 × 110's median in nine 8h snapshots
+  (250 of 263 were over it). The gear model's levelling-only candidates
+  (`--max-price` 50g, CheapUpgrades' top picks) are why the highend method
+  saw only 16 candidates on 2026-12-08, 15 of them routed to 116.
 
 ## Crafting
 
