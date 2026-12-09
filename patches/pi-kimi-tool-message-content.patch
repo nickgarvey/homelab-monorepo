@@ -1,0 +1,38 @@
+Upstream:      pi (github.com/earendil-works/pi): packages/ai/src/api/openai-completions.ts,
+               the Kimi-style tool system message in convertMessages
+Upstreamable:  yes
+How:           An issue and PR on earendil-works/pi adding `content: ""` to the
+               message.
+Written:       2026-12-09, against pi 1.8.0
+Last checked:  2026-12-09
+Remove when:   pi sends content with the tools system message, or pi's catalog
+               stops setting supportsMidConvoToolAdditions on Fireworks' Kimi models
+Applied by:    modules/llms/pi.nix (the build fails if the patch stops applying)
+
+For models whose compat sets supportsMidConvoSystemMessages and
+supportsMidConvoToolAdditions (pi's catalog sets both on every Fireworks Kimi
+model), tools that tool_search loads mid-session are sent in place as
+{"role":"system","tools":[...]}, with no content. Fireworks rejects that with
+400 "system message content is required", so any session that has loaded a
+deferred tool (the browser MCP) fails on Fireworks Kimi. The same message with
+content "" is accepted (tested 2026-12-09 on kimi-k3p1-pro). Moonshot's own API,
+which also takes this path, was not tested.
+
+--- a/packages/ai/src/api/openai-completions.ts
++++ b/packages/ai/src/api/openai-completions.ts
+@@ -183,6 +183,7 @@
+ 
+ type KimiToolSystemMessageParam = {
+ 	role: "system";
++	content: string;
+ 	tools: OpenAI.Chat.Completions.ChatCompletionTool[];
+ };
+ 
+@@ -1172,6 +1173,7 @@
+ 			if (addedTools.length > 0) {
+ 				const kimiToolMessage: KimiToolSystemMessageParam = {
+ 					role: "system",
++					content: "",
+ 					tools: convertTools(addedTools, compat),
+ 				};
+ 				params.push(kimiToolMessage as unknown as ChatCompletionMessageParam);

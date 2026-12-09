@@ -48,6 +48,22 @@ let
   hostModels = models // {
     providers = lib.filterAttrs (name: _: name != "ninfer" || cfg.ninfer.enable) models.providers;
   };
+
+  # pi from the pi.nix flake, its sources patched. pi.nix's package takes
+  # `patch`, a script its build runs in the pi source tree (pi.nix's own
+  # patch.nix); ours runs that one, then applies our patches.
+  pi = inputs.pi-nix.packages.${pkgs.stdenv.hostPlatform.system}.coding-agent.override (prev: {
+    patch = pkgs.writeShellApplication {
+      name = "pi-patch";
+      runtimeInputs = [ pkgs.patch ];
+      text = ''
+        ${lib.getExe' prev.patch "pi-patch"}
+        # Fireworks rejects the tools-only system message pi sends Kimi models
+        # when tool_search loads a tool mid-session.
+        patch -p1 --forward < ${../../patches/pi-kimi-tool-message-content.patch}
+      '';
+    };
+  });
 in
 {
   options.homelab.pi = {
@@ -105,6 +121,7 @@ in
 
     home-manager.users.ngarvey.programs.pi.coding-agent = {
       enable = true;
+      package = pi;
 
       environment.DEEPSEEK_API_KEY.file = config.sops.secrets.deepseek-api-key.path;
       environment.FIREWORKS_API_KEY.file = config.sops.secrets.fireworks-api-key.path;
