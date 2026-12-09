@@ -85,7 +85,7 @@
             "off": "none",
             "minimal": null,
             "low": "low",
-            "medium": "medium",
+            "medium": "low",
             "high": "xhigh",
             "xhigh": null,
             "max": null
