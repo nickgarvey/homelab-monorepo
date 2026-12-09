@@ -31,7 +31,8 @@ so `nix run .#deploy` and `nix build .#<pkg>` work from anywhere in the repo.
 
 - `nix develop` gives the default shell: deploy, go, python, kubectl, helm, skopeo,
   jq. The `openshell` CLI is left out (a from-source Rust build that no binary
-  cache has); get it with `nix shell .#openshell`.
+  cache has); talos has it installed, elsewhere get it with
+  `nix shell .#openshell`.
   The only other shells are `.#esp32` (ESP-IDF; needed for anything in
   `firmware/`), `.#pcb` (SKiDL, KiCad, Freerouting; needed for anything in
   `hardware/`) and `.#makernexus`.

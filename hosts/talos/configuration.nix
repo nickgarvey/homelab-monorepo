@@ -120,6 +120,8 @@
 
   users.users.ngarvey.packages = with pkgs; [
     rsync
+    # OpenShell CLI for the k3s gateway (packages/openshell/outputs.nix).
+    inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.openshell
     # Discord 1.0.171 loads its modules only when build_info.json sets
     # disableUpdater and localModulesRoot; without them it exits with "Cannot
     # find module 'discord_desktop_core'" (nixpkgs #587050).
