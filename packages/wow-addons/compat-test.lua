@@ -4,8 +4,10 @@
 -- too, it checks the deposit columns in Auctionator's own Cancelling tab.
 -- Given BuyList.lua too, it checks the buy list becomes a shopping list
 -- through Auctionator's own API and search strings.
+-- Given Cancel.lua too, it checks the cancel advice's column and row tint
+-- in Auctionator's own Cancelling tab and row.
 --
---   lua compat-test.lua <Auctionator folder> <AuctionatorNeutralHouse/NeutralHouse.lua> [<.../Deposits.lua> [<.../BuyList.lua>]]
+--   lua compat-test.lua <Auctionator folder> <AuctionatorNeutralHouse/NeutralHouse.lua> [<.../Deposits.lua> [<.../BuyList.lua> [<.../Cancel.lua>]]]
 --
 -- Loaded from the Auctionator folder: Source/Database/Mixin.lua,
 -- Source_ModernAH/IncrementalScan/Mixins/Frame.lua,
@@ -14,7 +16,7 @@
 -- Source/Utilities/Sorting.lua and Source_ModernAH/Tabs/DataProviders/Cancelling.lua.
 -- Exits non-zero after the checks if any failed, naming them.
 
-local auctionatorDir, companionFile, depositsFile, buyListFile = arg[1], arg[2], arg[3], arg[4]
+local auctionatorDir, companionFile, depositsFile, buyListFile, cancelFile = arg[1], arg[2], arg[3], arg[4], arg[5]
 assert(auctionatorDir and companionFile, "usage: compat-test.lua AUCTIONATOR_DIR NEUTRALHOUSE_LUA [DEPOSITS_LUA]")
 
 local failures = 0
@@ -292,6 +294,11 @@ Auctionator.AH.QueryOwnedAuctions = function() end
 load("Source/Components/DataProviders/DataProvider.lua")
 load("Source/Utilities/Sorting.lua")
 load("Source_ModernAH/Tabs/DataProviders/Cancelling.lua")
+-- The Cancelling tab's row, on a stand-in for the shared row mixin.
+AuctionatorResultsRowTemplateMixin = AuctionatorResultsRowTemplateMixin or {
+  Populate = function(self, rowData, dataIndex) self.rowData, self.dataIndex = rowData, dataIndex end,
+}
+load("Source_ModernAH/Tabs/ResultsListing/Mixins/CancellingListResultsRow.lua")
 local cancellingLayout = AuctionatorCancellingDataProviderMixin.GetTableLayout()
 
 function Auctionator.Variables.InitializeDatabase()
@@ -302,6 +309,9 @@ Auctionator.Variables.InitializeDatabase()
 dofile(companionFile)
 if depositsFile then
   dofile(depositsFile)
+end
+if cancelFile then
+  dofile(cancelFile)
 end
 
 for _, m in ipairs(messages) do
@@ -536,7 +546,8 @@ if depositsFile then
   local function slot(bag) return {GetBagAndSlot = function() return bag, 1 end} end
 
   local layout = tab:GetTableLayout()
-  check(#layout == #cancellingLayout + 1 and layout[#layout].headerText == "Deposit",
+  local depositColumn = layout[#cancellingLayout + 1]
+  check(#layout == #cancellingLayout + 1 + (cancelFile and 1 or 0) and depositColumn and depositColumn.headerText == "Deposit",
     "cancelling: Deposit column added")
 
   local start = time()
@@ -557,10 +568,60 @@ if depositsFile then
   check(rows[81] and rows[81].depositText == "920 (96%)", "cancelling: Deposit text (" .. tostring(rows[81] and rows[81].depositText) .. ")")
   check(rows[83] and rows[83].depositLost == nil, "cancelling: unrecorded auction with no item data left blank")
 
-  tab:Sort(layout[#layout].headerParameters[1], Auctionator.Constants.SORT.DESCENDING)
+  tab:Sort(depositColumn.headerParameters[1], Auctionator.Constants.SORT.DESCENDING)
   check(tab.results[1].id == 81 and tab.results[2].id == 82, "cancelling: sorts by Deposit")
   tab:Sort("quantity", Auctionator.Constants.SORT.ASCENDING)
   check(tab.results[#tab.results].id == 81, "cancelling: Auctionator's own columns still sort")
+end
+
+-- 10. The cancel advice in the Cancelling tab and its rows, as Auctionator
+-- builds them.
+if cancelFile then
+  local tab = Mixin(CreateFrame(), AuctionatorCancellingDataProviderMixin)
+  tab:OnLoad()
+  tab.GetParent = function() return {IsAuctionShown = function() return true end} end
+  local layout = tab:GetTableLayout()
+  local column = layout[#layout]
+  check(column.headerText == "Cancel?" and column.cellParameters[1] == "nhCancelText", "cancelling: Cancel? column added")
+
+  AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = {generated = time(), items = {}, cancel = {
+    [91] = {item = 7001, action = "reprice", house = 110, price = 850, gain = 5000, why = "test"},
+  }}
+  owned = {
+    {auctionID = 91, itemKey = {itemID = 7001}, quantity = 4, buyoutAmount = 900, status = 0, timeLeftSeconds = 20000},
+    {auctionID = 92, itemKey = {itemID = 7002}, quantity = 1, buyoutAmount = 5000, status = 0, timeLeftSeconds = 20000},
+  }
+  tab:NoQueryRefresh()
+  tab:CheckForEntriesToProcess()
+  local byID = {}
+  for _, r in ipairs(tab.results or {}) do byID[r.id] = r end
+  check(byID[91] and byID[91].nhCancelText == "Reprice 850", "cancelling: advised auction labelled (" .. tostring(byID[91] and byID[91].nhCancelText) .. ")")
+  check(byID[92] and byID[92].nhCancelText == nil, "cancelling: other auction not labelled")
+
+  local function rowFrame()
+    local f = CreateFrame()
+    local function tex()
+      local t = {}
+      function t:SetShown(s) self.shown = s end
+      function t:SetAllPoints() end
+      function t:SetColorTexture(r, g, b, a) self.rgba = {r, g, b, a} end
+      return t
+    end
+    f.SelectedHighlight, f.BidderHighlight = tex(), tex()
+    f.CreateTexture = function() return tex() end
+    f.SetAlpha = function() end
+    return Mixin(f, AuctionatorCancellingListResultsRowMixin)
+  end
+  local ok, err = pcall(function()
+    local row = rowFrame()
+    row:Populate(byID[91], 1)
+    check(row.nhCancelHighlight and row.nhCancelHighlight.shown, "cancelling: advised row tinted")
+    local other = rowFrame()
+    other:Populate(byID[92], 2)
+    check(not (other.nhCancelHighlight and other.nhCancelHighlight.shown), "cancelling: other row not tinted")
+  end)
+  check(ok, "cancelling: rows populate (" .. tostring(err) .. ")")
+  AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = nil
 end
 
 ---------------------------------------------------------------------------

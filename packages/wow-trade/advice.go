@@ -82,6 +82,9 @@ type AdviceReport struct {
 	PostBudget int      `json:"post_budget"`
 	Notes      []string `json:"notes"`
 	TSV        string   `json:"tsv,omitempty"` // the file written for the addon
+	// Cancels: the live auctions to cancel and post again (cancel.go), then
+	// the ones left as they are and why.
+	Cancels []CancelAdvice `json:"cancels"`
 }
 
 // planRecord is a plan record as writePlan writes it.
@@ -497,6 +500,14 @@ func runAdvice(now time.Time, intervalH int) (*AdviceReport, error) {
 	}
 	r.PostBudget = PostBudget
 	r.Items, r.Posts = advise(items, fr.Flags, posts, planEntries(recs, now), model, intervalH, PostBudget)
+	if hs, _, err := readHoldings(); err != nil {
+		r.Notes = append(r.Notes, "no cancel advice: "+err.Error())
+	} else if cs, notes, err := adviseCancels(now, hs, items, r.Items); err != nil {
+		r.Notes = append(r.Notes, "no cancel advice: "+err.Error())
+	} else {
+		r.Cancels = cs
+		r.Notes = append(r.Notes, notes...)
+	}
 	return r, nil
 }
 
@@ -535,7 +546,11 @@ func writeAdvice(r *AdviceReport) error {
 		return err
 	}
 	r.TSV = path
-	cmd := exec.Command("wow-addons", "advice", path, "--interval", strconv.Itoa(r.IntervalH))
+	cancels := filepath.Join(filepath.Dir(path), "cancel.tsv")
+	if err := os.WriteFile(cancels, []byte(cancelTSV(r.Cancels)), 0o644); err != nil {
+		return err
+	}
+	cmd := exec.Command("wow-addons", "advice", path, "--interval", strconv.Itoa(r.IntervalH), "--cancel", cancels)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("wow-addons advice: %v", err)
@@ -586,4 +601,55 @@ func writeAdviceMarkdown(w io.Writer, r *AdviceReport) {
 			a.Name, a.Key, a.Action, house, cell(a.Price), a.Expiries, cell(a.Start), cell(a.Target), a.Why)
 	}
 	fmt.Fprintln(w)
+}
+
+// writeCancelMarkdown is the cancel advice: what the Cancelling tab highlights,
+// then the live auctions left as they are and why.
+func writeCancelMarkdown(w io.Writer, cs []CancelAdvice) {
+	fmt.Fprintln(w, "## Cancel and post again")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Highlighted in Auctionator's Cancelling tab (/reload to load it); a click on the row cancels. A cancel forfeits the deposit, as an expiry does, so it costs only in the chance the listing would have sold where it stands.")
+	fmt.Fprintln(w)
+	var n int
+	for _, c := range cs {
+		if c.Action != "keep" {
+			n++
+		}
+	}
+	if n == 0 {
+		fmt.Fprintln(w, "Nothing to cancel.")
+		fmt.Fprintln(w)
+	}
+	for _, keep := range []bool{false, true} {
+		header := false
+		for _, c := range cs {
+			if (c.Action == "keep") != keep {
+				continue
+			}
+			if !header {
+				if keep {
+					fmt.Fprintln(w, "Left as they are:")
+					fmt.Fprintln(w)
+				}
+				fmt.Fprintln(w, "| Item | House | Units | Our price | Left | Action | New price | Gain | Why |")
+				fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|")
+				header = true
+			}
+			newPrice, gain := "-", "-"
+			if c.NewPrice > 0 {
+				newPrice = money(c.NewPrice)
+				if c.NewHouse != c.House {
+					newPrice += fmt.Sprintf(" on %d", c.NewHouse)
+				}
+			}
+			if c.Gain != 0 {
+				gain = money(c.Gain)
+			}
+			fmt.Fprintf(w, "| %s (%s) | %d | %d | %s | %.1fh | %s | %s | %s | %s |\n",
+				c.Name, c.Key, c.House, c.Units, money(c.Price), c.LeftH, c.Action, newPrice, gain, c.Why)
+		}
+		if header {
+			fmt.Fprintln(w)
+		}
+	}
 }

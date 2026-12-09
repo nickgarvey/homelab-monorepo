@@ -20,9 +20,10 @@
 #                          AuctionatorNeutralHouse_BuyList addon; /reload to load it
 #   buy-list status [DIR]  the current buy list
 #   buy-list clear [DIR]   remove it
-#   advice FILE.tsv [--interval H] [--out DIR]  write the advice (id, name,
-#                          action list|stop, house, price, expiries, target,
-#                          vendor; tab-separated, copper; from wow-trade advice)
+#   advice FILE.tsv [--interval H] [--cancel FILE.tsv] [--out DIR]  write the
+#                          advice (id, name, action list|stop, house, price,
+#                          expiries, target, vendor; tab-separated, copper;
+#                          from wow-trade advice), and the auctions to cancel,
 #                          as the AuctionatorNeutralHouse_Advice addon
 #   advice status [DIR]    the current advice
 #   advice clear [DIR]     remove it
@@ -169,7 +170,10 @@ check() {
   tripwire "$sale" '\[12\] = 1,' "the Selling tab's duration values are 12, 24, 48"
   tripwire Source_ModernAH/Tabs/Selling/Frames/SaleItem.xml 'mixin="AuctionatorSaleItemMixin"' "the Selling tab's item frame uses AuctionatorSaleItemMixin"
   tripwire Source_ModernAH/Tabs/Selling/Frames/SaleItem.xml 'parentKey="TitleArea"' "the Selling tab's item frame has a TitleArea"
-  lua "$share/compat-test.lua" "$dir" "$share/$companion/NeutralHouse.lua" "$share/$companion/Deposits.lua" "$share/$companion/BuyList.lua" || failed=1
+  # The Cancelling tab's rows and list (Cancel.lua).
+  tripwire Source_ModernAH/Tabs/ResultsListing/Mixins/CancellingListResultsRow.lua '^function AuctionatorCancellingListResultsRowMixin:Populate\(' "the Cancelling tab's rows have Populate"
+  tripwire Source_ModernAH/Tabs/DataProviders/Cancelling.lua 'self:AppendEntries\(results, true\)' "the Cancelling tab lists all auctions in one AppendEntries"
+  lua "$share/compat-test.lua" "$dir" "$share/$companion/NeutralHouse.lua" "$share/$companion/Deposits.lua" "$share/$companion/BuyList.lua" "$share/$companion/Cancel.lua" || failed=1
   if [[ $failed == 1 ]]; then
     echo "check FAILED"
     return 1
@@ -391,16 +395,20 @@ buy_list() {
 # key's bonus ids (comma-separated; empty for none), which tell suffixes apart,
 # and optionally probe (1: a probe still learning its sell-through). Lines starting with #
 # are skipped. --interval is the agreed check interval in hours.
+# --cancel is `wow-trade advice`'s cancel advice, which Cancel.lua highlights
+# in the Cancelling tab: one live auction per line: auction id, item id, action
+# (reprice, repost, move or stop), the house to post it on, the price to post
+# at (0: none), the gain over leaving it (copper) and why.
 advice_addon="AuctionatorNeutralHouse_Advice"
 
 advice() {
-  local out="$addons/$advice_addon" file="" interval=8
+  local out="$addons/$advice_addon" file="" interval=8 cancel=""
   case "${1:-}" in
   status)
     local f="${2:-$out}/Advice.lua" gen
     [[ -f "$f" ]] || { echo "no advice at $f"; return; }
     gen=$(sed -n 's/^  generated = \([0-9]*\),$/\1/p' "$f")
-    echo "advice: $(grep -c '^    {id = ' "$f") items ($(grep -c 'action = "stop"' "$f") stop, $(grep -c 'action = "hold"' "$f") hold), made $(( ($(date +%s) - gen) / 60 )) min ago"
+    echo "advice: $(grep -c "^    {id = " "$f") items ($(grep -c "action = \"stop\"" "$f") stop, $(grep -c "action = \"hold\"" "$f") hold), $(grep -c "^    \[" "$f") auctions to cancel, made $(( ($(date +%s) - gen) / 60 )) min ago"
     return ;;
   clear)
     rm -rf "${2:-$out}"
@@ -410,11 +418,13 @@ advice() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
     --interval) interval="${2:?--interval H}"; shift 2 ;;
+    --cancel) cancel="${2:?--cancel FILE.tsv}"; shift 2 ;;
     --out) out="${2:?--out DIR}"; shift 2 ;;
     *) file="$1"; shift ;;
     esac
   done
-  [[ -n "$file" && -f "$file" ]] || die "usage: advice FILE.tsv [--interval H] [--out DIR]"
+  [[ -n "$file" && -f "$file" ]] || die "usage: advice FILE.tsv [--interval H] [--cancel FILE.tsv] [--out DIR]"
+  [[ -z "$cancel" || -f "$cancel" ]] || die "no cancel advice at $cancel"
   [[ "$interval" =~ ^(2|8|24)$ ]] || die "--interval must be 2, 8 or 24 (hours)"
 
   mkdir -p "$out"
@@ -442,8 +452,24 @@ advice() {
     END {
       if (bad) exit 1
       print "  },"
-      print "}"
     }' "$file" > "$out/Advice.lua.new" || { rm -f "$out/Advice.lua.new"; die "advice not written"; }
+  # The cancel advice: the live auctions the Cancelling tab highlights.
+  if [[ -n "$cancel" ]]; then
+    awk -F'\t' '
+      function fail(msg) { print "cancel line " NR ": " msg > "/dev/stderr"; bad = 1; exit 1 }
+      BEGIN { print "  cancel = {" }
+      /^#/ || /^[[:space:]]*$/ { next }
+      {
+        if (NF != 7) fail("want 7 tab-separated fields, got " NF)
+        if ($1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/) fail("auction id, item id, price and gain must be whole numbers")
+        if ($3 != "reprice" && $3 != "repost" && $3 != "move" && $3 != "stop") fail("the action must be reprice, repost, move or stop")
+        if ($4 !~ /^(0|110|116)$/) fail("the house must be 110, 116 or 0")
+        if ($7 ~ /["\\]/) fail("the reason can'"'"'t hold \" or \\")
+        printf "    [%d] = {item = %d, action = \"%s\", house = %d, price = %d, gain = %d, why = \"%s\"},\n", $1, $2, $3, $4, $5, $6, $7
+      }
+      END { if (bad) exit 1; print "  }," }' "$cancel" >> "$out/Advice.lua.new" || { rm -f "$out/Advice.lua.new"; die "advice not written"; }
+  fi
+  echo "}" >> "$out/Advice.lua.new"
   mv "$out/Advice.lua.new" "$out/Advice.lua"
   if [[ ! -f "$out/$advice_addon.toc" ]]; then
     printf '%s\n' "## Interface: 16001" "## Title: Auctionator Neutral House Advice" \

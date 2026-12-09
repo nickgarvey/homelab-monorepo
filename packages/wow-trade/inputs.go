@@ -31,6 +31,7 @@ type Holding struct {
 	UnitBuyout *int64   `json:"unit_buyout"`
 	Status     *string  `json:"status"`
 	TimeLeftS  *float64 `json:"time_left_s"`
+	AuctionID  *int64   `json:"auction_id"`
 	Deposit    *int64   `json:"deposit"`
 	Gold       *int64   `json:"gold"`
 	MailMoney  *int64   `json:"mail_money"`

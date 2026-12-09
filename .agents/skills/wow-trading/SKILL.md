@@ -106,7 +106,11 @@ interval without asking.
    post check carry this. When the user says a suffixed price looks far
    over the market, check the suffix note before the price:
    `plan` and `flags` refresh the advice (`wow-trade advice --md` shows it),
-   and the user `/reload`s to see it.
+   and the user `/reload`s to see it. At a check, they open the
+   Cancelling tab: its highlighted rows are the auctions to cancel and post
+   again, and its "Cancel?" column says how (doc: "When to cancel and
+   reprice"); `wow-trade advice --md` lists them first, and why the others
+   stay.
 9. **Gear outcomes** come from the plan records: `journalator ledger` tags
    each gear buy with its plan, so read the result there at the next check.
 

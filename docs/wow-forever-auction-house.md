@@ -1152,6 +1152,62 @@ the game reads it at login or `/reload`.
   under half the advice price, while no copy of its own suffix is listed
   under half the advice.
 
+### When to cancel and reprice
+
+`wow-trade advice` also judges each of the bank alt's live auctions against
+the collector's latest snapshot (`packages/wow-trade/cancel.go`), and the
+addon highlights the ones to cancel in Auctionator's Cancelling tab, with a
+"Cancel?" column saying what to post after: "Reprice <price>", "Repost" (the
+same price), "Move to <house>" or "Stop". A click on the row cancels it. The
+advice refreshes with the advice (hourly, and after `plan` and `flags`), and
+the addon hides it once over 3 hours old. Cancel at a check, not between.
+
+- **A cancel costs little.** It forfeits the deposit, but so does an expiry:
+  it costs the deposit only in the chance the listing would have sold where
+  it stands, and for a buried or undercut listing that chance is small. The
+  user's 366 cancels of 2026-12-03 to 12-06 (Journalator) lost 17.4g of
+  deposits, 38% of all deposits lost; the median came 2h after posting and
+  reposted at the same price, so most bought a place in the queue, not a
+  lower price.
+- **Commodities sell only from the front of the queue** (cheapest first,
+  then newest at a price). Measured on 110 and 116 from 2026-12-04 to 12-08,
+  by the units ahead of a listing in hours of the item's real buys, the
+  share of listings partly bought in the next hour:
+
+  | Units ahead | 110 | 116 |
+  |---|---|---|
+  | none (the front) | 7.1% | 7.7% |
+  | under 1h of buys | 2.8% | 3.5% |
+  | 1-3h | 1.7% | 1.9% |
+  | 3-8h | 0.9% | 0.7% |
+  | 8-24h | 0.3% | 0.2% |
+  | 24h+ | 0.07% | 0.06% |
+
+  Partial fills only, so the rates are low for all; the order is what
+  counts. The front doesn't last: of listings at the front, 29% on 116 were
+  still there an hour later and 14% after 3 hours (110: 16% and 6%), so a
+  repost buys about 1.5 hours there (`CancelFrontH`).
+- **An undercut auction hardly sells.** Copies of one key (item and bonus
+  lists) of 20s or more, same window, vanished at LONG or VERY_LONG time left
+  with no repost of the key within ±15% in the next snapshot, per hour: the
+  cheapest copy 6.3% on 110 and 3.6% on 116; within 10% over the cheapest
+  1.4% and 0.9%; 50% or more over 0.95% and 0.6%, about the rate of cancels.
+  Less that cancel rate, the cheapest sells about 5.4% an hour on 110 and
+  2.9% on 116, an undercut copy about a tenth of that (`CancelHazard`).
+- **The rule.** A commodity with 2h or more left is reposted when the units
+  ahead of it take longer to buy than its time left: at the cheapest other
+  seller's price, or at its own price when that is the floor (newest first),
+  never more than 3% under the advice's price, and only if what sells in its
+  1.5 hours at the front nets the 35s click-worth minimum. An auction with 4h
+  or more left, undercut by another seller's copy of the same key, is
+  repriced 1c under it when that is at or above the advice's price and the
+  gain, p(cheapest) × net − p(as it is) × (net + deposit) over its time
+  left, is 35s or more; a cheaper copy under the advice's price is left to
+  sell first, and then ours is the cheapest. An item the advice stops or
+  moves to the other house is cancelled when it is stuck where it is (a
+  stop, whenever 4h or more are left).
+
+
 ## Arbitrage method
 
 `wow-trade plan`'s carry screen checks every commodity for carries from 110

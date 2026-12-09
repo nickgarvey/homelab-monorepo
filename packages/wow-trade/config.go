@@ -244,3 +244,33 @@ const DefaultPostBudget = 40
 // sell-through nor the market can judge the item (an auction with too few
 // sales of its key): about what the gear model expects of a pick.
 const UnknownPostP = 0.25
+
+// The cancel advice (cancel.go; docs/wow-forever-auction-house.md, "When to
+// cancel and reprice"; measured 2026-12-08 on 110 and 116 over Dec 4-8).
+// A cancel forfeits the deposit, but so does an expiry: it costs only in the
+// chance the listing would have sold where it stands.
+const (
+	// A listing with less time left than this is left to expire and relisted
+	// at the check: a repost would barely run before it.
+	CancelMinLeftCommodityH = 2.0
+	CancelMinLeftAuctionH   = 4.0
+	// CancelFrontH is how long a commodity reposted at the floor stays at
+	// the front: on 116, 29% of front listings were still there an hour
+	// later and 14% after 3 (110: 16% and 6%).
+	CancelFrontH = 1.5
+	// CancelFloorSlack: a commodity is not repriced to a floor more than 3%
+	// under the advice's price (a dump or reset is not chased).
+	CancelFloorSlack = 0.97
+	// MinCancelGain is what a cancel must add over leaving the listing: the
+	// click-worth minimum per line.
+	MinCancelGain int64 = 3500
+)
+
+// CancelHazard is the hourly chance an auction copy sells, by house, when it
+// is the cheapest copy of its key and when another seller's copy undercuts
+// it: copies of 20s+ that vanished at LONG or VERY_LONG time left with no
+// repost, less the rate copies 50%+ over the cheapest vanish at (cancels).
+var CancelHazard = map[int][2]float64{
+	HouseAlliance:   {0.054, 0.005},
+	HouseBlackwater: {0.029, 0.0025},
+}

@@ -1,8 +1,9 @@
 # wow-addons: snapshots of talos's WoW Forever addons, our AuctionatorNeutralHouse
-# addon (neutral-house prices, a Deposit column in the Cancelling tab, buy lists
-# as Auctionator shopping lists), its compatibility check against an Auctionator
-# version (`nix run .#wow-addons -- check`), the collector-price data addon its
-# tooltips read (`collector-data`, hourly from modules/desktop/wow/addon-data.nix),
+# addon (neutral-house prices, a Deposit column and the cancel advice in the
+# Cancelling tab, buy lists as Auctionator shopping lists), its compatibility
+# check against an Auctionator version (`nix run .#wow-addons -- check`), the
+# collector-price data addon its tooltips read
+# (`collector-data`, hourly from modules/desktop/wow/addon-data.nix),
 # the buy-list data addon (`buy-list`, written from the wow-trading skill), the
 # advice data addon (`advice`, written by wow-trade advice), the bargain table
 # (`values`, written by wow-trade values) and the bargain lists read back
@@ -22,6 +23,7 @@ let
       ./compat-test.lua
       ./unit-test.lua
       ./deposit-test.lua
+      ./cancel-test.lua
       ./buylist-test.lua
       ./bargains-test.lua
       ./advice-test.lua
@@ -51,6 +53,8 @@ in
     for v in "" missing no-created-event; do
       lua ${share}/deposit-test.lua ${share}/AuctionatorNeutralHouse/Deposits.lua $v
     done
+    lua ${share}/cancel-test.lua ${share}/AuctionatorNeutralHouse/Cancel.lua
+    lua ${share}/cancel-test.lua ${share}/AuctionatorNeutralHouse/Cancel.lua missing
     lua ${share}/buylist-test.lua ${share}/AuctionatorNeutralHouse/BuyList.lua
     lua ${share}/bargains-test.lua ${share}/AuctionatorNeutralHouse/Bargains.lua
     lua ${share}/advice-test.lua ${share}/AuctionatorNeutralHouse/Advice.lua

@@ -56,6 +56,12 @@ func sqlValue(v any) string {
 			parts[i] = strconv.Itoa(n)
 		}
 		return "[" + strings.Join(parts, ",") + "]::INTEGER[]"
+	case []int64:
+		parts := make([]string, len(x))
+		for i, n := range x {
+			parts[i] = strconv.FormatInt(n, 10)
+		}
+		return "[" + strings.Join(parts, ",") + "]::BIGINT[]"
 	}
 	panic(fmt.Sprintf("sqlValue: unsupported %T", v))
 }

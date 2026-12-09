@@ -263,6 +263,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 			}
 		}
 		if *asMD {
+			writeCancelMarkdown(w, r.Cancels)
 			writeAdviceMarkdown(w, r)
 			return 0, nil
 		}
