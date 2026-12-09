@@ -78,10 +78,10 @@ spec:
             # The models tasks may run on, the first the default. Each must
             # be in agents/browser/models.json and allowed by the browser
             # type's litellm key (pi-box's: manifests/litellm/README.md,
-            # "Keys"). browser-driver, the default, is Qwen4 on wabbajack, as is
-            # qwen4-35b-a3b-wabbajack; the qwen models run on wabbajack and
-            # talos and are only there while those serve them.
-            - "--model=browser-driver=Qwen4 35B-A3B (local, wabbajack; the default): also sees images, may be offline"
+            # "Keys"). browser-driver, the default, is Amazon Ergo on Bedrock;
+            # the qwen models run on wabbajack and talos and are only there
+            # while those serve them.
+            - "--model=browser-driver=Amazon Ergo 1.0 (Bedrock, paid; the default): text only, no images"
             - "--model=qwen4-35b-a3b-wabbajack=Qwen4 35B-A3B (local, wabbajack): also sees images, may be offline"
             - "--model=qwen4-35b-a3b=Qwen4 35B-A3B (local, talos): also sees images, may be offline"
           ports:

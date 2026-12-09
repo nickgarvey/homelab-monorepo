@@ -10,28 +10,27 @@
       "models": [
         {
           "id": "browser-driver",
-          "name": "Qwen4 35B-A3B (litellm browser-driver, llama.cpp on wabbajack)",
+          "name": "Amazon Ergo 1.0 (litellm browser-driver, Bedrock)",
           "reasoning": true,
           "input": [
-            "text",
-            "image"
+            "text"
           ],
-          "contextWindow": 262144,
+          "contextWindow": 1048576,
           "maxTokens": 32768,
           "cost": {
-            "input": 0,
-            "output": 0,
+            "input": 1.1,
+            "output": 3.3,
             "cacheRead": 0,
             "cacheWrite": 0
           },
           "thinkingLevelMap": {
-            "off": "none",
+            "off": null,
             "minimal": null,
             "low": "low",
-            "medium": "low",
-            "high": "xhigh",
-            "xhigh": null,
-            "max": null
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": "max"
           }
         },
         {

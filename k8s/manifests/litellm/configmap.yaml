@@ -27,14 +27,19 @@ data:
           model: openai/qwen4-35b-a3b
           api_base: http://talos.home.garvey.sh:8080/v1
           api_key: os.environ/NINFER_API_KEY
-      # The browser agent's model (browse tasks), also offered to pi-box, under
-      # its own name so it can move on its own: the same llama.cpp server
-      # on wabbajack as qwen4-35b-a3b-wabbajack.
-      - model_name: browser-driver
+      # Amazon Ergo 1.0 on Bedrock (text only), through Bedrock's
+      # OpenAI-compatible endpoint with a Bedrock API key in
+      # AWS_BEARER_TOKEN_BEDROCK (README.md, "Bedrock"). The us inference
+      # profile, since the base id amazon.ergo-1.0 takes no on-demand calls.
+      # Prices are given so virtual-key spend is counted.
+      - model_name: ergo
         litellm_params:
-          model: openai/qwen4-35b-a3b-wabbajack
-          api_base: http://wabbajack.home.garvey.sh:8080/v1
-          api_key: sk-unused
+          model: openai/us.amazon.ergo-1.0
+          api_base: https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1
+          api_key: os.environ/AWS_BEARER_TOKEN_BEDROCK
+        model_info:
+          input_cost_per_token: 0.0000011
+          output_cost_per_token: 0.0000033
       # GPT-6.1 Sol, for the habit-helper agent, with the key in
       # OPENAI_API_KEY (from OpenBao). Through OpenAI's Responses API: on Chat
       # Completions the model refuses function tools while it reasons.
@@ -61,6 +66,13 @@ data:
           input_cost_per_token: 0.000002
           output_cost_per_token: 0.00001
           cache_read_input_token_cost: 0.0000001
+    router_settings:
+      # Names that stand for another model. browser-driver is the browser
+      # agent's model (browse tasks), also offered to pi-box, under its own
+      # name so it can move on its own. A key allowed the alias may call it
+      # without being allowed the model behind it.
+      model_group_alias:
+        browser-driver: ergo
     litellm_settings:
       drop_params: true
     general_settings:
