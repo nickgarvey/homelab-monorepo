@@ -277,11 +277,14 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 			here, other = b, a
 		}
 	}
-	if it.Here != 0 && here.Known && here.Expected < 0 && it.ListPrice > 0 && it.Market[it.Here].Kind == "auction" {
-		// An auction listed above what sells is judged at what sells: a
-		// high first price is the user's call, and the step-down (advice.go)
-		// relists it under the expected sale after each expiry. Only the price is wrong, so
-		// it is neither stop nor move.
+	if it.Here != 0 && here.Known && it.ListPrice > 0 && it.Market[it.Here].Kind == "auction" {
+		// An auction listed above what sells is judged at what sells, as the
+		// other house is: a high first price is the user's call, and the
+		// step-down (advice.go) relists it under the expected sale after each
+		// expiry. Only the price is wrong, so it is neither stop nor move.
+		// Judged at its listing alone, Plans: Mithril Spurs, listed on 116 at
+		// 4g 88s (8%), was set against 110's 1g 98s median and flagged to
+		// move under its 2g 50s cost (2026-12-08).
 		at := it
 		at.Here = 0
 		if it.Stepping {

@@ -983,7 +983,12 @@ is lower; a week's median lags a market that moves. A house with no copy
 listed is priced at that median even where the user's own sell-through
 sets P: on 2026-12-06 Herb Pouch, 3 of 3 sold on 116 and none left listed
 there, read as "no price on 116" and was flagged to move to 110 at 11s 53c
-against 116's 95s 88c. Our own listing is priced as listed. Plans: Thorium Bracers on 2026-12-04, held after a 7g 99s
+against 116's 95s 88c. Our own listing is priced as listed, and an auction of ours is also judged at
+what sells on its house (the price the other house is judged at), the
+better of the two counting, so both houses are compared at what sells: on
+2026-12-08 Plans: Mithril Spurs, listed on 116 at 4g 88s (8%), was set
+against 110's 1g 98s median and flagged to move under its 2g 50s cost,
+though we had sold one on 116 at 3g 99s. Plans: Thorium Bracers on 2026-12-04, held after a 7g 99s
 listing on 116 expired: 116 was priced at its 7g 99s ask, not its 4g-5g
 sales, and the flags said move to 110 at the week's 99s median.
 The recipes screen takes its p the same way, from the sales at or above

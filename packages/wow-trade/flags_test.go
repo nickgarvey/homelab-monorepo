@@ -513,3 +513,24 @@ func TestWithOwnSales(t *testing.T) {
 		t.Errorf("no hours: %+v", c)
 	}
 }
+
+// Plans: Mithril Spurs on 116, 2026-12-08: listed at 4g 88s 50c over its
+// sales (one of ours at 3g 99s), expecting a little there; 110's median
+// 1g 98s. Judged at what sells on 116, as 110 is, it stays.
+func TestFlagAuctionJudgedAtWhatSells(t *testing.T) {
+	oneListing(t)
+	it := FlagItem{Key: "7989", ItemID: 7989, Name: "Spurs", Units: 1, Listed: 1, UnitCost: 25000,
+		Here: 116, ListPrice: 48850, VendorSell: 2500,
+		Market: map[int]MarketRow{
+			116: {Kind: "auction", Floor: 48848, Ladder: []Level{{48848, 4}, {48850, 1}}, Sales: 8, Buys: 8, Hours: 168,
+				SaleMedian: 39900, SalePrices: []int64{35000, 38000, 39900, 39900, 40000, 42000, 49000, 50000},
+				RecentPrices: []int64{38000, 39900, 40000}},
+			110: {Kind: "auction", Floor: 22000, Ladder: []Level{{22000, 3}}, Sales: 12, Buys: 12, Hours: 168,
+				SaleMedian: 19799, SalePrices: prices(6, 19000, 6, 21000), RecentPrices: []int64{19500, 19799, 20000}},
+		},
+		Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{}}
+	f := flagItem(it, 8)
+	if f != nil && strings.Contains(strings.Join(f.Flags, ","), "move") {
+		t.Errorf("judged at its listing only: %v (%s); outlook %+v", f.Flags, f.Action, f.Outlook)
+	}
+}
