@@ -1158,9 +1158,13 @@ the game reads it at login or `/reload`.
 the collector's latest snapshot (`packages/wow-trade/cancel.go`), and the
 addon highlights the ones to cancel in Auctionator's Cancelling tab, with a
 "Cancel?" column saying what to post after: "Reprice <price>", "Repost" (the
-same price), "Move to <house>" or "Stop". A click on the row cancels it. The
-advice refreshes with the advice (hourly, and after `plan` and `flags`), and
-the addon hides it once over 3 hours old. Cancel at a check, not between.
+same price), "To <house>" (move it) or "Stop". A click on the row cancels
+it. The advice refreshes with the advice (hourly, and after `plan` and
+`flags`), and the addon hides it once over 3 hours old. Cancel at a check,
+not between. The tab's width is fixed and item names get what the columns
+leave, so the addon hides Auctionator's "Undercut?" and "Items Ahead"
+columns once (filled only by its Undercut Scan, which this replaces); a
+right-click on the header shows them again.
 
 - **A cancel costs little.** It forfeits the deposit, but so does an expiry:
   it costs the deposit only in the chance the listing would have sold where

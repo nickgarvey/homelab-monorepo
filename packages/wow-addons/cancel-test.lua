@@ -18,12 +18,15 @@ function GetCoinTextureString(c)
 end
 
 local BASE_LAYOUT = {{headerText = "Name"}}
+local hideStates = {["Undercut?"] = false, ["Items Ahead"] = false, Name = false}
+AUCTIONATOR_L_IS_UNDERCUT, AUCTIONATOR_L_ITEMS_AHEAD = "Undercut?", "Items Ahead"
 local sortedBy
 AuctionatorCancellingDataProviderMixin = {
   GetTableLayout = function() return BASE_LAYOUT end,
   AppendEntries = function(self, entries) self.results = entries end,
   Sort = function(_, field) sortedBy = field end,
   SetDirty = function() end,
+  GetColumnHideStates = function() return hideStates end,
 }
 local populated
 AuctionatorCancellingListResultsRowMixin = {
@@ -75,7 +78,7 @@ AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = {
 local function show(rows) P:AppendEntries(rows, true); return rows end
 local rows = show({{id = 11}, {id = 12}, {id = 13}, {id = 14}, {id = 99}})
 assert(rows[1].nhCancelText == "Reprice 19s 59c", tostring(rows[1].nhCancelText))
-assert(rows[2].nhCancelText == "Repost" and rows[3].nhCancelText == "Move to Stormwind" and rows[4].nhCancelText == "Stop")
+assert(rows[2].nhCancelText == "Repost" and rows[3].nhCancelText == "To Stormwind" and rows[4].nhCancelText == "Stop")
 assert(rows[5].nhCancelText == nil and rows[5].nhCancel == nil, "an auction with no advice has no text")
 assert(#messages == 1 and messages[1]:find("4 auctions to cancel") and messages[1]:find("2g 7s 51c"), messages[1])
 show({{id = 11}, {id = 12}, {id = 13}, {id = 14}})
@@ -117,6 +120,14 @@ assert(not r.nhCancelHighlight.shown, "cancelled: no tint")
 local plain = frame()
 plain:Populate(byID[99])
 assert(plain.nhCancelHighlight == nil, "no texture made for rows never advised")
+
+-- The undercut-scan columns are hidden once; the user's choice after stays.
+AUCTIONATOR_NEUTRAL_HOUSE_CANCEL = nil
+local states = P:GetColumnHideStates()
+assert(states["Undercut?"] == true and states["Items Ahead"] == true and states.Name == false, "undercut columns hidden")
+assert(AUCTIONATOR_NEUTRAL_HOUSE_CANCEL.hidUndercutColumns, "remembered")
+states["Undercut?"] = false
+assert(P:GetColumnHideStates()["Undercut?"] == false, "shown again by the user: stays shown")
 
 -- Stale advice is not shown.
 AUCTIONATOR_NEUTRAL_HOUSE_ADVICE.generated = now - 4 * 3600

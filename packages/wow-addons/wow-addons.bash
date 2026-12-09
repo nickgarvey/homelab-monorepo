@@ -173,6 +173,8 @@ check() {
   # The Cancelling tab's rows and list (Cancel.lua).
   tripwire Source_ModernAH/Tabs/ResultsListing/Mixins/CancellingListResultsRow.lua '^function AuctionatorCancellingListResultsRowMixin:Populate\(' "the Cancelling tab's rows have Populate"
   tripwire Source_ModernAH/Tabs/DataProviders/Cancelling.lua 'self:AppendEntries\(results, true\)' "the Cancelling tab lists all auctions in one AppendEntries"
+  tripwire Source_ModernAH/Tabs/DataProviders/Cancelling.lua 'headerText = AUCTIONATOR_L_IS_UNDERCUT,' "the Cancelling tab's Undercut? column is AUCTIONATOR_L_IS_UNDERCUT"
+  tripwire Source_ModernAH/Tabs/DataProviders/Cancelling.lua 'headerText = AUCTIONATOR_L_ITEMS_AHEAD,' "the Cancelling tab's Items Ahead column is AUCTIONATOR_L_ITEMS_AHEAD"
   lua "$share/compat-test.lua" "$dir" "$share/$companion/NeutralHouse.lua" "$share/$companion/Deposits.lua" "$share/$companion/BuyList.lua" "$share/$companion/Cancel.lua" || failed=1
   if [[ $failed == 1 ]]; then
     echo "check FAILED"

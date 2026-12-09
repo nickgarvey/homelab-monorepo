@@ -2,7 +2,7 @@
 -- highlights the rows of the auctions the homelab says to cancel now and
 -- post again, and adds a "Cancel?" column saying what to do after: "Reprice
 -- <price>" (post again under ours), "Repost" (post again at our price: the
--- newest listing at a price sells first), "Move to <house>" or "Stop". A
+-- newest listing at a price sells first), "To <house>" (move it) or "Stop". A
 -- click on a highlighted row cancels it, as on any row.
 --
 -- The advice comes from `wow-trade advice` (packages/wow-trade/cancel.go):
@@ -13,6 +13,12 @@
 -- as AUCTIONATOR_NEUTRAL_HOUSE_ADVICE.cancel, keyed by auction id. A new post
 -- gets a new auction id, so a reposted auction is never highlighted again.
 -- Advice over MAX_AGE old is not shown: the market it judged has moved.
+--
+-- The tab's width is fixed, and the name column gets what the others leave,
+-- so the first time it adds its column it hides Auctionator's "Undercut?" and
+-- "Items Ahead" columns (filled only by Auctionator's Undercut Scan, which
+-- this advice replaces); a right-click on the header shows them again, and
+-- that choice stays (AUCTIONATOR_NEUTRAL_HOUSE_CANCEL.hidUndercutColumns).
 
 if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForever) then
   return
@@ -63,7 +69,7 @@ local function Text(c)
   elseif c.action == "repost" then
     return "Repost"
   elseif c.action == "move" then
-    return "Move to " .. (HOUSE_NAMES[c.house] or tostring(c.house))
+    return "To " .. (HOUSE_NAMES[c.house] or tostring(c.house))
   elseif c.action == "stop" then
     return "Stop"
   end
@@ -144,6 +150,29 @@ local function Hook()
       self.nhCancelCount, self.nhCancelGain = 0, 0
     end
     return unpack(r)
+  end
+
+  -- Once: hide the undercut-scan columns to give the names room.
+  local getColumnHideStates = provider.GetColumnHideStates
+  if getColumnHideStates then
+    function provider:GetColumnHideStates(...)
+      local states = getColumnHideStates(self, ...)
+      if type(states) == "table" then
+        if type(AUCTIONATOR_NEUTRAL_HOUSE_CANCEL) ~= "table" then
+          AUCTIONATOR_NEUTRAL_HOUSE_CANCEL = {}
+        end
+        local saved = AUCTIONATOR_NEUTRAL_HOUSE_CANCEL
+        if not saved.hidUndercutColumns then
+          for _, header in ipairs({AUCTIONATOR_L_IS_UNDERCUT, AUCTIONATOR_L_ITEMS_AHEAD}) do
+            if header then
+              states[header] = true
+            end
+          end
+          saved.hidUndercutColumns = true
+        end
+      end
+      return states
+    end
   end
 
   local sort = provider.Sort
