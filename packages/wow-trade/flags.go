@@ -314,12 +314,9 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 		}
 		actions = append(actions, fmt.Sprintf("stop listing: %s (%s here over %dh, relisted every %dh); %s",
 			what, money(here.Expected), max(HorizonH, intervalH), intervalH, stopAlt(it)))
-	case it.Here != 0 && other.Known && other.Expected > 0 && other.Expected > here.Expected:
+	case it.Here != 0 && other.Known && other.Expected > 0 && moveGain(here, other) >= MinMoveGain:
 		f.Flags = append(f.Flags, "move")
-		f.GainIfMoved = other.Expected - here.Expected
-		if !here.Known {
-			f.GainIfMoved = other.Expected
-		}
+		f.GainIfMoved = moveGain(here, other)
 		move := fmt.Sprintf("move to %d: list at %s (expects %s over %dh vs %s on %d)",
 			other.House, money(other.Price), money(other.Expected), max(HorizonH, intervalH), money(here.Expected), it.Here)
 		if other.Note != "" {
@@ -480,6 +477,10 @@ type postInfo struct {
 	// runs is the current price run at each house: the posts since the
 	// item last sold there (the step-down rule, advice.go).
 	runs map[int]*priceRun
+	// ownSales are the bank alt's sales at each house over the lookback, from
+	// its seller invoices: certain sales, which the market's auction rule
+	// misses about half of (withOwnSales).
+	ownSales map[int][]ownSale
 }
 
 // priceRun is an item's posts at one house since it last sold there: the
@@ -525,6 +526,7 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 		Time      int64  `json:"time"`
 		// InvoiceType is "seller" on a sale's invoice, "buyer" on a buy's.
 		InvoiceType string `json:"invoiceType"`
+		Value       int64  `json:"value"` // an invoice's gross amount, all units
 	}
 	var es []entry
 	sc := bufio.NewScanner(r)
@@ -557,7 +559,7 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 		}
 		p := out[k]
 		if p == nil {
-			p = &postInfo{drain: map[int]int64{}, firstPost: map[int]int64{}, lastPost: map[int]int64{}, runs: map[int]*priceRun{}}
+			p = &postInfo{drain: map[int]int64{}, firstPost: map[int]int64{}, lastPost: map[int]int64{}, runs: map[int]*priceRun{}, ownSales: map[int][]ownSale{}}
 			out[k] = p
 			lastDep[k] = map[int]float64{}
 		}
@@ -605,6 +607,9 @@ func parsePosts(r io.Reader, now time.Time) (map[string]*postInfo, error) {
 		case "Invoices":
 			if e.InvoiceType == "seller" && e.House != nil {
 				delete(p.runs, *e.House)
+			}
+			if e.InvoiceType == "seller" && e.House != nil && e.Value > 0 && e.Time >= now.Add(-Lookback).Unix() {
+				p.ownSales[*e.House] = append(p.ownSales[*e.House], ownSale{unit: e.Value / e.Count, t: e.Time})
 			}
 			if e.InvoiceType == "seller" {
 				p.unsoldSince = 0
@@ -709,6 +714,11 @@ func flagItems(ledger *Ledger, hs []Holding, mkt Market, posts map[string]*postI
 			}
 			if it.VendorSell == 0 {
 				it.VendorSell = r.VendorSell
+			}
+		}
+		if p := posts[k]; p != nil {
+			for h, r := range it.Market {
+				it.Market[h] = withOwnSales(r, p.ownSales[h], now)
 			}
 		}
 		if p := posts[k]; p != nil {
@@ -851,4 +861,76 @@ func salesAtOrAbove(prices []int64, price int64) int {
 // or below it, at most AuctionMaxP.
 func auctionP(salesPerInterval float64, copies int64) float64 {
 	return math.Min(AuctionMaxP, salesPerInterval/float64(copies+1))
+}
+
+// ownSale is one of the bank alt's sales: the unit price and when.
+type ownSale struct {
+	unit int64
+	t    int64
+}
+
+// withOwnSales adds the bank alt's own sales of an auction key at a house to
+// its market sales: certain sales, where the market's rule (a cheapest copy
+// vanishing unreplaced) catches about half of ours (the doc's "How sales
+// were counted"). A market sale at the same price is taken to be ours and
+// not added again. Before, a key needed 3 of our sales there before our
+// record counted at all: on 2026-12-08 Blueprint: Anvil, sold on 116 that
+// day at its listed 2g 25s 43c, was judged on 116 at a 7% market chance and
+// flagged to move. Commodities are left alone: their demand is the market's
+// partial fills, which our sales are part of.
+func withOwnSales(r MarketRow, sales []ownSale, now time.Time) MarketRow {
+	if r.Kind != "auction" || len(sales) == 0 || r.Hours <= 0 {
+		return r
+	}
+	all := append([]int64(nil), r.SalePrices...)
+	recent := append([]int64(nil), r.RecentPrices...)
+	matched := map[int64]int{} // market sales at a price already taken as ours
+	matchedR := map[int64]int{}
+	count := func(ps []int64, v int64) int {
+		n := 0
+		for _, p := range ps {
+			if p == v {
+				n++
+			}
+		}
+		return n
+	}
+	recentSince := now.Add(-BargainRecentH * time.Hour).Unix()
+	var prices []int64
+	for _, s := range sales {
+		if s.unit <= 0 {
+			continue
+		}
+		if matched[s.unit] < count(r.SalePrices, s.unit) {
+			matched[s.unit]++
+		} else {
+			all = append(all, s.unit)
+			r.Sales++
+			r.Buys++
+			prices = append(prices, s.unit)
+		}
+		if s.t >= recentSince {
+			if matchedR[s.unit] < count(r.RecentPrices, s.unit) {
+				matchedR[s.unit]++
+			} else {
+				recent = append(recent, s.unit)
+			}
+		}
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i] < all[j] })
+	sort.Slice(recent, func(i, j int) bool { return recent[i] < recent[j] })
+	r.SalePrices, r.RecentPrices = all, recent
+	if len(prices) > 0 {
+		r.SaleMedian = medianOf(all)
+	}
+	return r
+}
+
+// moveGain is what listing on the other house expects over the horizon
+// beyond listing here (all of it when here can't be judged).
+func moveGain(here, other HouseOutlook) int64 {
+	if !here.Known {
+		return other.Expected
+	}
+	return other.Expected - here.Expected
 }

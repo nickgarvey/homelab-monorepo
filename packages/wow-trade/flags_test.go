@@ -144,8 +144,17 @@ func TestFlagAuctionListedHigh(t *testing.T) {
 		t.Errorf("listed high but sells at the median: flagged %v (%s); outlook %+v", f.Flags, f.Action, f.Outlook)
 	}
 	// With the user's own history saying it doesn't sell on 116, 110's 1g 4s
-	// median beats holding it: the 1g 55s paid is spent either way.
+	// median beats holding it, but by about 14s over the horizon (1 sale at
+	// or above it in a week): under the 35s a move must gain, no flag.
 	it.OwnST[116] = OwnSellThrough{Listings: 3, Expired: 3}
+	if f := flagItem(it, 8); f != nil && strings.Contains(strings.Join(f.Flags, ","), "move") {
+		t.Errorf("a move gaining under 35s: %+v", f)
+	}
+	// Where 110 sells it often at that price, the move pays: the 1g 55s paid
+	// is spent either way.
+	m := it.Market[110]
+	m.SalePrices, m.Sales, m.Buys = prices(2, 10000, 10, 42000), 12, 12
+	it.Market[110] = m
 	if f := flagItem(it, 8); f == nil || strings.Join(f.Flags, ",") != "move" || !strings.Contains(f.Action, "move to 110") {
 		t.Errorf("own history of 0 sold: want move, got %+v", f)
 	}
@@ -477,5 +486,30 @@ func TestPostRuleOverADay(t *testing.T) {
 	day = dayValue(0.14, 1, 17938, 212, 24)
 	if postShortfall(0.14, day) == "" {
 		t.Errorf("one 24h listing: expects %s, want a stop", money(day))
+	}
+}
+
+// Blueprint: Anvil on 116, 2026-12-08: sold by us at 2g 25s 43c, which the
+// market's rule didn't count. Our sale joins the market's; one at the same
+// price as a market sale is taken to be that one.
+func TestWithOwnSales(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	m := MarketRow{Kind: "auction", Sales: 2, Buys: 2, Hours: 168, SalePrices: []int64{9000, 20000}, RecentPrices: []int64{20000}, SaleMedian: 14500}
+	r := withOwnSales(m, []ownSale{{unit: 22543, t: now.Unix() - 3600}, {unit: 20000, t: now.Unix() - 7200}, {unit: 30000, t: now.Unix() - 4*86400}}, now)
+	if r.Sales != 4 || r.Buys != 4 || len(r.SalePrices) != 4 || r.SalePrices[3] != 30000 || r.SalePrices[2] != 22543 {
+		t.Errorf("sales: %+v", r)
+	}
+	if len(r.RecentPrices) != 2 || r.RecentPrices[1] != 22543 {
+		t.Errorf("recent: %v", r.RecentPrices)
+	}
+	if r.SaleMedian != 21271 {
+		t.Errorf("median %d", r.SaleMedian)
+	}
+	// Commodities and keys with no market hours are left alone.
+	if c := withOwnSales(MarketRow{Kind: "commodity", Hours: 10}, []ownSale{{unit: 5, t: now.Unix()}}, now); c.Sales != 0 {
+		t.Errorf("commodity: %+v", c)
+	}
+	if c := withOwnSales(MarketRow{Kind: "auction"}, []ownSale{{unit: 5, t: now.Unix()}}, now); c.Sales != 0 {
+		t.Errorf("no hours: %+v", c)
 	}
 }

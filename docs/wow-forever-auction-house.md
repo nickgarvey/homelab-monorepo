@@ -971,6 +971,12 @@ fewer than 3 sales. Only sales at or above the price count: a buyer who
 paid 75s would not have paid our 3g. Counting every sale put p at the 60%
 cap for nearly every recipe on 116 (Formula: Enchant Gloves - Mining
 listed at 3.15g with 25 sales at 75s-2.99g in a week: 60%, now 0%).
+The key's sales on a house include the bank alt's own sales there over the
+lookback (its seller invoices): certain sales, of which the market's rule
+catches about half (2026-12-08). A market sale at the same price is taken
+to be ours. Before, our record counted only from 3 resolved units, and
+Blueprint: Anvil, sold by us on 116 that day at its listed 2g 25s 43c, was
+judged there at a 7% market chance and flagged to move.
 An auction not listed by us now is priced at the cheapest copy, or at the
 median of its recent sales (the last 48h, at least the latest 3) when that
 is lower; a week's median lags a market that moves. A house with no copy
@@ -983,7 +989,10 @@ sales, and the flags said move to 110 at the week's 99s median.
 The recipes screen takes its p the same way, from the sales at or above
 its list price.
 
-- **move:** the other house expects more over the horizon.
+- **move:** the other house expects at least 35s more over the horizon
+  (`MinMoveGain`, the user's rule, 2026-12-08: the click-worth minimum).
+  Under it the houses are within the estimates' noise: that day 12 of 21
+  moves gained under 35s, Blueprint: Anvil 1s 61c.
 - **stop:** listing expects less than not listing on both houses: vendor
   where a merchant buys it, else hold.
 - **draining:** deposits lost on the item exceed its net so far (at least

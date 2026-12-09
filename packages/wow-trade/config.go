@@ -274,3 +274,9 @@ var CancelHazard = map[int][2]float64{
 	HouseAlliance:   {0.054, 0.005},
 	HouseBlackwater: {0.029, 0.0025},
 }
+
+// MinMoveGain is the least a move flag must gain over the selling horizon
+// (the user's rule, 2026-12-08: the click-worth minimum). Under it the two
+// houses are within the estimates' noise: on 2026-12-08 12 of 21 moves
+// gained under 35s, Blueprint: Anvil 1s 61c.
+var MinMoveGain int64 = 3500
