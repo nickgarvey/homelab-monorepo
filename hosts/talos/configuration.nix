@@ -1,12 +1,14 @@
-{ config, pkgs, ... }:
+{ config, inputs, lib, pkgs, ... }:
 
 {
   imports = [
     ./hardware-configuration.nix
     ../../modules/desktop/common-workstation.nix
-    ../../modules/desktop/niri.nix
+    ../../modules/desktop/umbriel.nix
+    ../../modules/desktop/umbriel-hang-watch.nix
     ../../modules/desktop/openscad.nix
     ../../modules/desktop/openbao-ssh-cert.nix
+    ../../modules/desktop/wow/addons.nix
     ../../modules/llms/thinkrail.nix
     ../../modules/services/repo-backup.nix
     ../../modules/services/netconsole.nix
@@ -37,7 +39,9 @@
     powerManagement.finegrained = false;
     open = true;
     nvidiaSettings = true;
-    package = config.boot.kernelPackages.nvidiaPackages.stable;
+    # ninfer calls cudaStreamGetDevice while capturing CUDA graphs, which the
+    # 595 (stable) driver rejects; upstream runs a 617 driver.
+    package = config.boot.kernelPackages.nvidiaPackages.latest;
   };
 
   # Exposes the GPU to containers as the CDI device `nvidia.com/gpu=all`
@@ -45,13 +49,18 @@
   # the NixOS module wires CDI only, it installs no nvidia OCI runtime.
   hardware.nvidia-container-toolkit.enable = true;
 
-  # The RTX 5090 drives the display. xserver itself stays off (niri is a
+  # The RTX 5090 drives the display. xserver itself stays off (Umbriel is a
   # Wayland compositor) — this only selects the DRM driver.
   services.xserver.videoDrivers = [ "nvidia" ];
 
-  # The local ninfer llama server runs here (RTX 5090), so pi is given its
-  # provider and can be pointed at it. DeepSeek stays the default model.
+  # The ninfer container runs here (RTX 5090; packages/ninfer/outputs.nix), so
+  # pi is given its provider and can be pointed at it. DeepSeek stays the
+  # default model.
   homelab.pi.ninfer.enable = true;
+
+  # ninfer, for litellm in k3s (k8s/manifests/litellm/README.md, "ninfer").
+  # It answers only calls with its API key.
+  networking.firewall.allowedTCPPorts = [ 8080 ];
 
   # ThinkRail (modules/llms/thinkrail.nix), the pi IDE served to the browser.
   homelab.thinkrail.enable = true;
@@ -59,13 +68,13 @@
   # ~/local-drive on CephFS (modules/services/cephfs-mount.nix).
   homelab.cephfs.enable = true;
 
-  homelab.niri.outputs = ''
-    output "ASUSTek COMPUTER INC XG27UQDMS W3LMAV000673" {
-        mode "3840x2160@240.000"
-        scale 1.5
-        position x=0 y=0
-        variable-refresh-rate
-    }
+  homelab.umbriel.outputs = ''
+    [output."ASUSTek COMPUTER INC XG27UQDMS W3LMAV000673"]
+    mode = "3840x2160@240"
+    scale = 1.5
+    position = [0, 0]
+    # VRR while a window is fullscreen, or whenever a window rule asks for it.
+    vrr = "fullscreen"
   '';
 
   # talos builds every host's closure, some from source (ceph, vector). With
@@ -112,6 +121,9 @@
 
   users.users.ngarvey.packages = with pkgs; [
     rsync
+    # OpenShell CLI for the k3s gateway (packages/openshell/outputs.nix).
+    inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.openshell
+    discord
   ];
 
   system.stateVersion = "25.11";
