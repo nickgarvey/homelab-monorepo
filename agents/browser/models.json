@@ -9,8 +9,8 @@
       },
       "models": [
         {
-          "id": "pi",
-          "name": "DeepSeek V4 Flash (litellm)",
+          "id": "browser-driver",
+          "name": "DeepSeek V4.1 Flash 1017 (litellm)",
           "reasoning": true,
           "input": [
             "text"

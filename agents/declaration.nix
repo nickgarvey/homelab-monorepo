@@ -6,7 +6,7 @@
   gateway = "k8s";
   workspace = "agents";
 
-  profiles.litellm = profiles.piLitellm;
+  profiles.litellm = profiles.litellm;
   providers.litellm.profile = "litellm";
 
   # Habit Helper's data through PostgREST; only habit-helper sandboxes get
@@ -29,12 +29,6 @@
   # (grants pi-browser-mcp and browser-browser-mcp).
   profiles.browser-mcp = profiles.browserMcp;
   providers.browser-mcp.profile = "browser-mcp";
-
-  types.pi = {
-    image = images.pi;
-    policy = ./pi/policy.yaml;
-    providers = [ "litellm" ];
-  };
 
   # Browse tasks (epic nix-4mZOl): one sandbox per task, made and deleted by
   # the BrowseTask workflow (packages/agents/internal/browse), never by a

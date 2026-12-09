@@ -21,14 +21,16 @@ data:
       # litellm to its models. Static keys: expiresIn only sets how long a
       # supervisor caches one (less 30s); revoking a key in litellm takes
       # effect at once.
+      # pi-box sandboxes (agents/pi-box), which pi-box-create labels with type
+      # pi.
       - name: pi-litellm
         path: /agent/pi/
         audience: litellm
         static:
           file: /etc/agent-token/credentials/litellm-pi
           expiresIn: 1h
-      # The browser agent (browse tasks) shares pi's key and so its models
-      # (pi, qwen4-35b-a3b-wabbajack, qwen4-35b-a3b).
+      # The browser agent (browse tasks) shares pi-box's key and so its models
+      # (browser-driver, qwen4-35b-a3b-wabbajack, qwen4-35b-a3b).
       - name: browser-litellm
         path: /agent/browser/
         audience: litellm
@@ -84,7 +86,7 @@ data:
       # client_credentials grant as client pi-box-browser
       # (manifests/authelia/configmap.yaml); the client secret,
       # authelia/pi-box-browser in secrets/openbao/agents/agent-token.yaml, never
-      # leaves this pod. Every pi sandbox could ask, but only one with the
+      # leaves this pod. Every pi-box sandbox could ask, but only one with the
       # browser-mcp provider attached does.
       - name: pi-browser-mcp
         path: /agent/pi/

@@ -27,11 +27,12 @@ data:
           model: openai/qwen4-35b-a3b
           api_base: http://talos.home.garvey.sh:8080/v1
           api_key: os.environ/NINFER_API_KEY
-      # DeepSeek V4 Flash, for the pi agent, under its own name so it can move
-      # to a local model (or elsewhere) on its own.
-      - model_name: pi
+      # DeepSeek V4.1 Flash 1017 (DeepSeek's `deepseek-flash`), for the browser
+      # agent (browse tasks) and pi-box, under its own name so it can move on
+      # its own.
+      - model_name: browser-driver
         litellm_params:
-          model: deepseek/deepseek-v4-flash
+          model: deepseek/deepseek-flash
           api_key: os.environ/DEEPSEEK_API_KEY
       # GPT-6.1 Sol, for the habit-helper agent, with the key in
       # OPENAI_API_KEY (from OpenBao). Through OpenAI's Responses API: on Chat
@@ -41,7 +42,7 @@ data:
           model: openai/responses/gpt-6.1-sol
           api_key: os.environ/OPENAI_API_KEY
       # DeepSeek V4 Flash again, for the habit-admin agent, under its own name
-      # so it and pi can each move on their own.
+      # so it and browser-driver can each move on their own.
       - model_name: habit-admin
         litellm_params:
           model: deepseek/deepseek-v4-flash

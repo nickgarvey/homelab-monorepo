@@ -1,6 +1,6 @@
 {
   "defaultProvider": "litellm",
-  "defaultModel": "pi",
+  "defaultModel": "browser-driver",
   "defaultThinkingLevel": "medium",
   "theme": "dark"
 }

@@ -13,7 +13,7 @@ let
 
   # piNodeProfile <name> <template>: a provider profile whose binaries entry is
   # the exe that opens the connection: the node that pi's wrapper execs,
-  # resolved past symlinks (the pi and browser agent types and pi-box all run
+  # resolved past symlinks (the browser agent type and pi-box both run
   # pkgs.pi-coding-agent). Fails the build if pi stops running under
   # pkgs.nodejs.
   piNodeProfile = name: template: pkgs.runCommand name { } ''
@@ -21,7 +21,7 @@ let
     node=$(readlink -f ${pkgs.nodejs}/bin/node)
     substitute ${template} $out --replace-fail @node@ "$node"
   '';
-  piLitellmProfile = piNodeProfile "pi-agent-litellm-profile.yaml" ./pi/litellm-profile.yaml;
+  litellmProfile = piNodeProfile "litellm-profile.yaml" ./litellm-profile.yaml;
   piBoxBrowserMcpProfile = piNodeProfile "pi-box-browser-mcp-profile.yaml" ./pi-box/browser-mcp-profile.yaml;
 
   # The habit CLI, Habit Helper's only way to its data; its build runs the
@@ -63,11 +63,13 @@ let
   '';
   piBoxBin = pkgs.writeShellApplication {
     name = "pi-box";
-    runtimeInputs = [ self.packages.${system}.openshell piBoxCreate pkgs.skopeo pkgs.git pkgs.gnutar ];
+    runtimeInputs = [ self.packages.${system}.openshell piBoxCreate pkgs.skopeo pkgs.git pkgs.gnutar pkgs.jq ];
     text = ''
       PI_BOX_IMAGE=${piBoxImageRef}
       PI_BOX_IMAGE_ARCHIVE=${piBoxImage}
       PI_BOX_POLICY=${piBoxPolicy}
+      PI_BOX_MODELS=${./pi-box/models.json}
+      PI_BOX_SETTINGS=${./pi-box/settings.json}
     '' + builtins.readFile ./pi-box/pi-box.sh;
   };
   # The command and its bash completion.
@@ -81,11 +83,10 @@ let
   };
 
   # What a declaration can refer to.
-  images.pi = import ./pi/image.nix { inherit pkgs; };
   images.browser = import ./browser/image.nix { inherit pkgs; };
   images.habitHelper = import ./habit-helper/image.nix { inherit pkgs; habit = habitCli; };
   images.habitAdmin = import ./habit-admin/image.nix { inherit pkgs; habitAdmin = habitAdminCli; };
-  profiles.piLitellm = piLitellmProfile;
+  profiles.litellm = litellmProfile;
   profiles.habitData = habitDataProfile;
   profiles.habitAdminApi = habitAdminApiProfile;
   profiles.alpinePackages = ./pi-box/alpine-profile.yaml;
@@ -149,10 +150,9 @@ let
 in
 {
   packages.${system} = {
-    pi-agent-image = images.pi;
     browser-agent-image = images.browser;
     habit-helper-image = images.habitHelper;
-    pi-agent-litellm-profile = piLitellmProfile;
+    litellm-profile = litellmProfile;
     agents-desired-state = desiredState ./declaration.nix;
     agents-apply = agentsApply;
     agents-worker-image = agentsWorkerImage;

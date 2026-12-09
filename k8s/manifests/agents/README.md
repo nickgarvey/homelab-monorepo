@@ -70,8 +70,8 @@ To send a message by hand, from the Temporal break-glass path ("Ports" in
 ```sh
 temporal workflow execute-update-with-start --address 127.0.0.1:7236 \
   --namespace agents --task-queue agents --type ChatSession \
-  --workflow-id chat/pi/<conversation> --id-conflict-policy UseExisting \
-  --input '{"Type":"pi","Conversation":"<conversation>"}' \
+  --workflow-id chat/habit-admin/<conversation> --id-conflict-policy UseExisting \
+  --input '{"Type":"habit-admin","Conversation":"<conversation>"}' \
   --update-name message --update-input '{"Text":"hello"}'
 ```
 
@@ -207,7 +207,7 @@ The committed grants:
 
 | Grant | SPIFFE IDs | Audience | Credential |
 |---|---|---|---|
-| `pi-litellm` | `/agent/pi/` | `litellm` | `litellm-pi` (alias `pi`: `pi`, `qwen4-35b-a3b-wabbajack`, `qwen4-35b-a3b`) |
+| `pi-litellm` | `/agent/pi/` (pi-box) | `litellm` | `litellm-pi` (alias `pi`: `browser-driver`, `qwen4-35b-a3b-wabbajack`, `qwen4-35b-a3b`) |
 | `habit-helper-litellm` | `/agent/habit-helper/` | `litellm` | `litellm-habit-helper` (alias `habit-helper`: `habit-helper`) |
 | `habit-data` | `/agent/habit-helper/` | `habit-data` | JWT with `role: habit_agent` |
 | `habit-admin` | `/ns/agents/sa/agents-matrix` (the bridge's pod) | `habit-data` | JWT with `role: habit_admin` |

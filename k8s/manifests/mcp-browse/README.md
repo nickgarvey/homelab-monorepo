@@ -38,9 +38,9 @@ one it leaves open ends after the browser server's 30-minute idle timeout.
 
 ## Credentials
 
-The browser sandboxes reuse pi's: agent-token grants `browser-litellm` (pi's
-litellm key, so pi's models) and `browser-browser-mcp` (Authelia client
-`pi-box-browser`), both for SPIFFE path `/agent/browser/`
+The browser sandboxes reuse pi-box's: agent-token grants `browser-litellm`
+(pi-box's litellm key, so its models) and `browser-browser-mcp` (Authelia
+client `pi-box-browser`), both for SPIFFE path `/agent/browser/`
 (`manifests/agents/agent-token-configmap.yaml`). The models offered are the
 `--model` flags in `deployment.yaml`; each must be in
 `agents/browser/models.json` and allowed by that key.

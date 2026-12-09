@@ -1,9 +1,10 @@
 # pi-box: interactive pi sessions in OpenShell sandboxes on the k3s gateway,
 # away from this machine's keys. Packaged by agents/outputs.nix, which sets
 # PI_BOX_IMAGE (the image's registry reference), PI_BOX_IMAGE_ARCHIVE (the
-# image to push when the registry lacks it) and PI_BOX_POLICY (the sandbox
-# policy as JSON), and puts openshell, pi-box-create, skopeo, git and tar on
-# PATH.
+# image to push when the registry lacks it), PI_BOX_POLICY (the sandbox policy
+# as JSON), PI_BOX_MODELS (every model a box may be given, as pi's models.json)
+# and PI_BOX_SETTINGS (pi's settings.json, without a model), and puts
+# openshell, pi-box-create, skopeo, git, tar and jq on PATH.
 # See agents/README.md, "pi-box".
 
 workspace=agents
@@ -13,16 +14,19 @@ usage() {
   cat >&2 <<'EOF'
 usage: pi-box <command> [args]
 
-  new [--browser] NAME [DIR]
-                   make a box, copy DIR (default .) into /sandbox/work and
-                   open pi there. A git repository is copied as its committed
-                   history (a clone), anything else as plain files.
+  new --model MODEL [--browser] NAME [DIR]
+                   make a box for MODEL, copy DIR (default .) into
+                   /sandbox/work and open pi there. The box's pi knows only
+                   MODEL, for the box's whole life. A git repository is copied
+                   as its committed history (a clone), anything else as plain
+                   files.
                    --browser: as `browser on` (below), from the start.
   open NAME [ARGS] run pi in the box's /sandbox/work (ARGS go to pi)
   shell NAME       a shell in the box
   pull NAME        fetch the box's branches into this repository, as
                    refs/remotes/pi-box/NAME/*
   ls [--names]     list boxes (--names: only their names, one per line)
+  models           the models a box may be given, one per line
   stop NAME        stop a box, keeping /sandbox (apk installs are lost)
   start NAME       start a stopped box
   rm NAME          delete a box and its volume
@@ -31,10 +35,27 @@ usage: pi-box <command> [args]
                    away. Each browser session it starts is a Linode, billed
                    while it lasts.
 EOF
+  echo "  MODEL is one of: $(model_ids | tr '\n' ' ')" >&2
   exit 2
 }
 
 os() { openshell --workspace "$workspace" "$@"; }
+
+model_ids() { jq -r '.providers.litellm.models[].id' "$PI_BOX_MODELS"; }
+
+# write_model BOX MODEL: the box's models.json lists only MODEL, and its
+# settings.json makes it the default, so pi in the box has no other model to
+# pick. (The litellm key would allow the others: this is pi's config only.)
+write_model() {
+  local models settings
+  models=$(jq --arg m "$2" '.providers.litellm.models |= map(select(.id == $m))' "$PI_BOX_MODELS")
+  settings=$(jq --arg m "$2" '.defaultModel = $m' "$PI_BOX_SETTINGS")
+  # $1 and $2 inside the quotes are the box's sh's, the JSON passed after them.
+  # shellcheck disable=SC2016
+  os sandbox exec --no-tty "$1" -- sh -c \
+    'printf "%s\n" "$1" > /sandbox/.pi/agent/models.json && printf "%s\n" "$2" > /sandbox/.pi/agent/settings.json' \
+    sh "$models" "$settings"
+}
 
 ensure_image() {
   if ! skopeo inspect --raw "docker://$PI_BOX_IMAGE" >/dev/null 2>&1; then
@@ -76,11 +97,18 @@ cmd_open() {
 }
 
 cmd_new() {
-  local browser=
-  if [ "${1-}" = --browser ]; then
-    browser=1
-    shift
-  fi
+  local browser='' model=''
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --browser) browser=1; shift ;;
+      --model) [ $# -ge 2 ] || usage; model=$2; shift 2 ;;
+      --model=*) model=${1#--model=}; shift ;;
+      -*) usage ;;
+      *) break ;;
+    esac
+  done
+  [ -n "$model" ] || { echo "pi-box: new needs --model MODEL" >&2; usage; }
+  model_ids | grep -qxF -- "$model" || { echo "pi-box: no model $model" >&2; usage; }
   [ $# -ge 1 ] && [ $# -le 2 ] || usage
   local name=$1 dir=${2:-.}
   [ -d "$dir" ] || { echo "pi-box: $dir is not a directory" >&2; exit 1; }
@@ -89,6 +117,7 @@ cmd_new() {
   for p in "${providers[@]}"; do args+=(-provider "$p"); done
   [ -z "$browser" ] || args+=(-provider browser-mcp)
   pi-box-create "${args[@]}" "$name"
+  write_model "$name" "$model"
 
   # Each way uploads one file: `sandbox upload` of a directory would nest it
   # under its own name inside /sandbox/work.
@@ -142,6 +171,7 @@ case "$command" in
       *) usage ;;
     esac
     ;;
+  models) [ $# -eq 0 ] || usage; model_ids ;;
   stop | start) [ $# -eq 1 ] || usage; os sandbox "$command" "$1" ;;
   rm) [ $# -eq 1 ] || usage; os sandbox delete "$1" ;;
   browser) [ $# -eq 2 ] || usage; cmd_browser "$1" "$2" ;;

@@ -77,10 +77,11 @@ spec:
             - --temporal-ca=/run/spiffe/bundle.pem
             # The models tasks may run on, the first the default. Each must
             # be in agents/browser/models.json and allowed by the browser
-            # type's litellm key (pi's: manifests/litellm/README.md, "Keys").
-            # pi, the default, is DeepSeek's hosted API; the qwen models run
-            # on wabbajack and talos and are only there while those serve them.
-            - "--model=pi=DeepSeek V4 Flash (hosted): text only"
+            # type's litellm key (pi-box's: manifests/litellm/README.md,
+            # "Keys"). browser-driver, the default, is DeepSeek's hosted API;
+            # the qwen models run on wabbajack and talos and are only there
+            # while those serve them.
+            - "--model=browser-driver=DeepSeek V4.1 Flash 1017 (hosted): text only"
             - "--model=qwen4-35b-a3b-wabbajack=Qwen4 35B-A3B (local, wabbajack): also sees images, may be offline"
             - "--model=qwen4-35b-a3b=Qwen4 35B-A3B (local, talos): also sees images, may be offline"
           ports:

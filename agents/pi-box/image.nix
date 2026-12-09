@@ -75,8 +75,6 @@ pkgs.dockerTools.buildLayeredImage {
     echo 'sandbox:x:${uid}:${uid}::/sandbox:/usr/local/bin/bash' >> alpine/etc/passwd
     echo 'sandbox:x:${uid}:' >> alpine/etc/group
 
-    cp ${../pi/models.json} sandbox/.pi/agent/models.json
-    cp ${../pi/settings.json} sandbox/.pi/agent/settings.json
     cp ${./instructions.md} sandbox/.pi/agent/AGENTS.md
 
     chmod 1777 tmp

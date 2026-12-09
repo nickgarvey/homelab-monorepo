@@ -68,7 +68,7 @@ spec:
                 echo "$1: $path, models $2${3:+, $3}"
               }
 
-              register pi '["pi", "qwen4-35b-a3b-wabbajack", "qwen4-35b-a3b"]'
+              register pi '["browser-driver", "qwen4-35b-a3b-wabbajack", "qwen4-35b-a3b"]'
               register habit-helper '["habit-helper"]'
               register habit-admin '["habit-admin"]'
               # The flake-bot's fixer (ait nix-b77Zn): $20 per 30 days, after
