@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"homelab/browser-sessions/internal/downloads"
 	"homelab/browser-sessions/internal/incusvm"
 	"homelab/browser-sessions/internal/linode"
 	"homelab/browser-sessions/internal/mcpserver"
@@ -83,6 +84,25 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	// Downloads are kept in RGW when RGW_ENDPOINT is set; credentials come from
+	// the AWS SDK's environment (a web identity: the pod's JWT-SVID and a role).
+	var store downloads.Store
+	downloadsAt := ""
+	if endpoint := env("RGW_ENDPOINT", ""); endpoint != "" {
+		bucket := env("DOWNLOADS_BUCKET", "browser-downloads")
+		s3, err := downloads.NewS3(context.Background(), endpoint, bucket)
+		if err != nil {
+			return fmt.Errorf("RGW: %w", err)
+		}
+		ectx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		err = s3.Ensure(ectx, 30)
+		cancel()
+		if err != nil {
+			return err
+		}
+		store, downloadsAt = s3, "s3://"+bucket+" on "+endpoint
+	}
+
 	vms, err := incusvm.Connect(env("INCUS_URL", "https://incus.home.garvey.sh:8443"), cert, key,
 		env("INCUS_PROJECT", "browser-sessions"))
 	if err != nil {
@@ -101,6 +121,8 @@ func run(log *slog.Logger) error {
 			"playwright": {"/run/current-system/sw/bin/browser-mcp-playwright"},
 			"computer":   {"/run/current-system/sw/bin/browser-mcp-computer"},
 		},
+		Downloads:    store,
+		DownloadsDir: "/home/claude/Downloads",
 	}, log)
 	for server := range fwd {
 		if server != "playwright" && server != "computer" {
@@ -108,7 +130,7 @@ func run(log *slog.Logger) error {
 		}
 	}
 
-	srv, err := mcpserver.New(mgr, fwd)
+	srv, err := mcpserver.New(mgr, fwd, downloadsAt)
 	if err != nil {
 		return err
 	}

@@ -1,8 +1,9 @@
 # The server has no authentication of its own (the gateway checks tokens), so
 # only the gateway may reach it. It reaches the Linode API, Incus on lydia,
-# and DNS; the browsers' own traffic never passes through it. The namespace
-# is excluded from manifests/cilium/pod-ingress-default-deny.yaml, whose
-# allow-from-cluster would otherwise widen this.
+# RGW (sessions' downloads) and DNS; the browsers' own traffic never passes
+# through it. The namespace is excluded from
+# manifests/cilium/pod-ingress-default-deny.yaml, whose allow-from-cluster
+# would otherwise widen this.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -11,7 +12,7 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: ngarvey-homelab
 spec:
-  description: "MCP server: ingress from the MCP gateway only; egress to the Linode API, Incus on lydia and DNS only"
+  description: "MCP server: ingress from the MCP gateway only; egress to the Linode API, Incus on lydia, RGW and DNS only"
   endpointSelector:
     matchLabels:
       app: browser-sessions
@@ -31,7 +32,19 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+            - port: "8081"
+              protocol: TCP
   egress:
+    # https://rgw.home.garvey.sh (S3 and STS), for sessions' downloads: RGW
+    # runs on joor, zah and frul, which are k3s nodes, so Cilium sees them as
+    # host / remote-node rather than by address.
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
     # DNS through Cilium's DNS proxy, which is what lets toFQDNs below learn
     # the addresses api.linode.com resolves to.
     - toEndpoints:

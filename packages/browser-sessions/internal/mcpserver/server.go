@@ -34,8 +34,8 @@ The browser tools are those of two MCP servers inside the session's VM:
   desktop (1280x800) by pixel coordinates: use them for anything outside the page.
 
 End a session with end_session when done: each one costs money while it runs. Idle sessions end on
-their own after a while (ends_if_idle_until in list_sessions). Nothing in a session is kept after it
-ends: no cookies, no logins, no downloads.`
+their own after a while (ends_if_idle_until in list_sessions). Nothing else in a session is kept after
+it ends: no cookies, no logins.`
 
 // Forwarded holds the tools of each MCP server in the session VM, keyed by
 // server name, as tools/list returned them.
@@ -105,6 +105,8 @@ func stillStarting(in session.Info) string {
 
 type EndOut struct {
 	Ended string `json:"ended"`
+	// Downloads is where the session's downloads are being stored.
+	Downloads string `json:"downloads,omitempty"`
 }
 
 func boolPtr(b bool) *bool { return &b }
@@ -115,9 +117,16 @@ func boolPtr(b bool) *bool { return &b }
 const startWait = 50 * time.Second
 
 // New builds the server.
-func New(s Sessions, fwd Forwarded) (*mcp.Server, error) {
+// downloadsAt, if not empty, is the bucket URL session downloads are kept
+// under, as <downloadsAt>/<session>/.
+func New(s Sessions, fwd Forwarded, downloadsAt string) (*mcp.Server, error) {
+	instr := instructions
+	if downloadsAt != "" {
+		instr += "\n\nFiles the browser downloads (to /home/claude/Downloads in the VM, where Playwright's downloads go too)\n" +
+			"are kept when the session ends, at " + downloadsAt + "/<session id>/, for 30 days; end_session says where."
+	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "browser-sessions", Version: "1"},
-		&mcp.ServerOptions{Instructions: instructions})
+		&mcp.ServerOptions{Instructions: instr})
 
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)}
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_regions", Annotations: ro,
@@ -150,9 +159,13 @@ func New(s Sessions, fwd Forwarded) (*mcp.Server, error) {
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "end_session",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(false)},
-		Description: "End a session: delete its browser VM and its Linode. Nothing in it is kept."},
+		Description: "End a session: delete its browser VM and its Linode. Its downloads are kept (see downloads in the result); nothing else is."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in SessionIn) (*mcp.CallToolResult, EndOut, error) {
-			return nil, EndOut{Ended: in.Session}, s.End(in.Session)
+			out := EndOut{Ended: in.Session}
+			if downloadsAt != "" {
+				out.Downloads = downloadsAt + "/" + in.Session + "/ (stored in the next minute or so; nothing there if nothing was downloaded)"
+			}
+			return nil, out, s.End(in.Session)
 		})
 
 	own := map[string]bool{"list_regions": true, "start_session": true, "wait_session": true, "list_sessions": true, "end_session": true}

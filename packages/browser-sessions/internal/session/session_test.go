@@ -1,11 +1,14 @@
 package session
 
 import (
+	"archive/tar"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -97,7 +100,10 @@ func (f *fakeLinode) count() int {
 }
 
 type fakeVMs struct {
-	mu      sync.Mutex
+	mu sync.Mutex
+	// files is the download folder tar sends; tarErr breaks the stream.
+	files   map[string]string
+	tarErr  bool
 	vms     map[string]incusvm.VM
 	exitIP  func(config map[string]string) string
 	started map[string]int
@@ -153,6 +159,9 @@ func (f *fakeVMs) Run(_ context.Context, name string, command []string) (string,
 // Start serves an in-memory MCP server with one tool, echo, in place of the
 // VM's stdio server.
 func (f *fakeVMs) Start(name string, command []string, _ io.Writer) (*incusvm.Process, error) {
+	if command[0] == "/bin/sh" {
+		return f.tar()
+	}
 	f.mu.Lock()
 	f.started[command[0]]++
 	f.mu.Unlock()
@@ -523,5 +532,109 @@ func TestWait(t *testing.T) {
 	}
 	if _, err := m.Wait(context.Background(), "nope", time.Millisecond); err == nil {
 		t.Error("waited on a session that does not exist")
+	}
+}
+
+// tar plays the export's tar of the download folder.
+func (f *fakeVMs) tar() (*incusvm.Process, error) {
+	f.mu.Lock()
+	files, broken := f.files, f.tarErr
+	f.mu.Unlock()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer inR.Close()
+		tw := tar.NewWriter(outW)
+		names := make([]string, 0, len(files))
+		for n := range files {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			_ = tw.WriteHeader(&tar.Header{Name: "./" + n, Mode: 0o644, Size: int64(len(files[n])), Typeflag: tar.TypeReg})
+			_, _ = tw.Write([]byte(files[n]))
+		}
+		if broken {
+			outW.CloseWithError(errors.New("exec failed"))
+			return
+		}
+		_ = tw.Close()
+		outW.Close()
+	}()
+	return &incusvm.Process{Stdout: outR, Stdin: inW, Done: done}, nil
+}
+
+type fakeStore struct {
+	mu   sync.Mutex
+	objs map[string]string
+}
+
+func (s *fakeStore) Put(_ context.Context, key string, body io.Reader) error {
+	b, err := io.ReadAll(body)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.objs[key] = string(b)
+	return nil
+}
+
+func (s *fakeStore) keys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for k := range s.objs {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestEndKeepsDownloads(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		ln, vms := newFakeLinode(), newFakeVMs()
+		vms.files = map[string]string{"report.csv": "a,b\n", "sub/data.bin": "xyz", "big.zip.crdownload": "partial"}
+		vms.tarErr = broken
+		st := &fakeStore{objs: map[string]string{}}
+		m := testManager(ln, vms)
+		m.cfg.Downloads, m.cfg.DownloadsDir = st, "/home/claude/Downloads"
+		info, err := m.Start(context.Background(), "de-fra-2", 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.End(info.ID); err != nil {
+			t.Fatal(err)
+		}
+		if ln.count() != 0 {
+			t.Error("the Linode outlived End")
+		}
+		waitFor(t, "VM deleted", func() bool { return vms.count() == 0 })
+		want := []string{info.ID + "/report.csv", info.ID + "/sub/data.bin"}
+		got := st.keys()
+		if !broken && fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("stored %v, want %v", got, want)
+		}
+		if !broken && st.objs[info.ID+"/report.csv"] != "a,b\n" {
+			t.Errorf("report.csv = %q", st.objs[info.ID+"/report.csv"])
+		}
+	}
+}
+
+func TestOrphanVMKeepsDownloads(t *testing.T) {
+	ln, vms := newFakeLinode(), newFakeVMs()
+	vms.files = map[string]string{"x.txt": "x"}
+	st := &fakeStore{objs: map[string]string{}}
+	_ = vms.Launch(context.Background(), "bs-orphan1", map[string]string{})
+	m := testManager(ln, vms)
+	m.cfg.Downloads, m.cfg.DownloadsDir = st, "/d"
+	if err := m.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "orphan VM deleted", func() bool { return vms.count() == 0 })
+	if got := st.keys(); fmt.Sprint(got) != "[orphan1/x.txt]" {
+		t.Errorf("stored %v", got)
 	}
 }

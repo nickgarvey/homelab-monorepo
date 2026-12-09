@@ -103,6 +103,9 @@ in
             type = "disk";
             path = "/";
             pool = "default";
+            # Room for downloads, kept when the session ends
+            # (packages/browser-sessions); btrfs allocates only what is used.
+            size = "20GiB";
           };
           eth0 = {
             type = "nic";

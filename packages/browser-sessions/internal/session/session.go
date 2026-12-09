@@ -3,7 +3,9 @@
 // image in the region asked for, and an ephemeral Incus VM on lydia whose
 // only way out is a WireGuard tunnel to that exit. Both are named bs-<id>.
 //
-// Nothing is stored outside the two machines. On start and every minute,
+// When a session ends its Linode goes at once; its VM goes once the files in
+// its download folder have been stored (Config.Downloads), in the background.
+// Nothing else is kept outside the two machines. On start and every minute,
 // Reconcile rebuilds the session list from the Linodes and the VMs:
 //   - A pair it does not know (the service restarted) is adopted as starting
 //     and checked like a new session before it counts as ready. Its idle clock
@@ -18,6 +20,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -33,6 +36,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"homelab/browser-sessions/internal/downloads"
 	"homelab/browser-sessions/internal/incusvm"
 	"homelab/browser-sessions/internal/linode"
 	"homelab/browser-sessions/internal/wg"
@@ -79,6 +83,10 @@ type Config struct {
 	IPCheckURL string
 	// Servers maps an MCP server name to its command in the VM.
 	Servers map[string][]string
+	// Downloads, if set, keeps each session's downloads (DownloadsDir in
+	// the VM) as <session>/... before its VM is deleted.
+	Downloads    downloads.Store
+	DownloadsDir string
 }
 
 type State string
@@ -154,10 +162,14 @@ type Manager struct {
 	// without waiting out OrphanGrace: a new pod has nothing in flight.
 	reconciled bool
 	sessions   map[string]*Session
+	// retiring holds the VMs being exported and deleted, so Reconcile does
+	// not start on them again.
+	retiring map[string]bool
 }
 
 func NewManager(ln Linode, vms VMs, cfg Config, log *slog.Logger) *Manager {
-	return &Manager{ln: ln, vms: vms, cfg: cfg, log: log, now: time.Now, sessions: map[string]*Session{}}
+	return &Manager{ln: ln, vms: vms, cfg: cfg, log: log, now: time.Now, sessions: map[string]*Session{},
+		retiring: map[string]bool{}}
 }
 
 func (m *Manager) info(s *Session) Info {
@@ -262,6 +274,13 @@ func (m *Manager) Start(ctx context.Context, region string, wait time.Duration) 
 		cancel()
 		return Info{}, fmt.Errorf("already %d sessions, the most allowed: end one first", len(m.sessions))
 	}
+	// An ended session's VM counts against lydia's project limit until its
+	// downloads are stored.
+	if len(m.sessions)+len(m.retiring) >= m.cfg.MaxSessions {
+		m.mu.Unlock()
+		cancel()
+		return Info{}, fmt.Errorf("an ended session is still saving its downloads; try again in a minute")
+	}
 	m.sessions[id] = s
 	m.mu.Unlock()
 
@@ -332,7 +351,7 @@ func (m *Manager) bringUp(ctx context.Context, s *Session, touch bool, work func
 	}
 	m.mu.Unlock()
 	log.Warn("session not started", "err", err)
-	if cerr := m.teardown(s); cerr != nil {
+	if cerr := m.teardown(s, false); cerr != nil {
 		log.Error("cleaning up session", "err", cerr)
 	}
 	close(s.ready)
@@ -416,8 +435,10 @@ func (m *Manager) awaitTunnel(ctx context.Context, name, ip string) error {
 	}
 }
 
-// teardown deletes both halves of a session and its MCP connections.
-func (m *Manager) teardown(s *Session) error {
+// teardown ends a session: its MCP connections, then its Linode, then its
+// VM. With keep, the VM goes in the background after its downloads are
+// stored (retire); without (a session that never started), at once.
+func (m *Manager) teardown(s *Session, keep bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	s.mu.Lock()
@@ -427,15 +448,87 @@ func (m *Manager) teardown(s *Session) error {
 	}
 	s.mu.Unlock()
 	var errs []error
-	if err := m.vms.Delete(ctx, s.name()); err != nil {
-		errs = append(errs, fmt.Errorf("deleting VM %s: %w", s.name(), err))
-	}
+	// The Linode first: it is billed, and the export needs no network.
 	if s.LinodeID != 0 {
 		if err := m.ln.Delete(ctx, s.LinodeID); err != nil {
 			errs = append(errs, fmt.Errorf("deleting Linode %d: %w", s.LinodeID, err))
 		}
 	}
+	if keep && m.cfg.Downloads != nil {
+		if m.claim(s.name()) {
+			go m.retire(s.name())
+		}
+	} else if err := m.vms.Delete(ctx, s.name()); err != nil {
+		errs = append(errs, fmt.Errorf("deleting VM %s: %w", s.name(), err))
+	}
 	return errors.Join(errs...)
+}
+
+// claim marks a VM as being retired; false if it already is.
+func (m *Manager) claim(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.retiring[name] {
+		return false
+	}
+	m.retiring[name] = true
+	return true
+}
+
+// retire stores the VM's downloads and then deletes it, whether or not the
+// export worked. The caller has claimed it.
+func (m *Manager) retire(name string) {
+	defer func() {
+		m.mu.Lock()
+		delete(m.retiring, name)
+		m.mu.Unlock()
+	}()
+	log := m.log.With("vm", name)
+	id := strings.TrimPrefix(name, namePrefix)
+	sum, err := m.export(name, id)
+	if err != nil {
+		log.Error("keeping the session's downloads", "err", err, "files", sum.Files)
+	} else if sum.Files > 0 {
+		log.Info("kept the session's downloads", "files", sum.Files, "bytes", sum.Bytes, "prefix", id+"/")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if err := m.vms.Delete(ctx, name); err != nil {
+		log.Error("deleting VM", "err", err)
+	}
+}
+
+func (m *Manager) export(name, id string) (downloads.Summary, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), downloads.Timeout)
+	defer cancel()
+	var stderr bytes.Buffer
+	p, err := m.vms.Start(name, []string{"/bin/sh", "-c",
+		`[ -d "$1" ] || exit 0; cd "$1" && exec /run/current-system/sw/bin/tar -cf - .`,
+		"sh", m.cfg.DownloadsDir}, &limitedWriter{w: &stderr, n: 4096})
+	if err != nil {
+		return downloads.Summary{}, fmt.Errorf("starting tar: %w", err)
+	}
+	defer p.Stdin.Close()
+	sum, err := downloads.Export(ctx, m.cfg.Downloads, id, p.Stdout)
+	if err != nil {
+		return sum, fmt.Errorf("%w (tar: %s)", err, strings.TrimSpace(stderr.String()))
+	}
+	return sum, nil
+}
+
+// limitedWriter keeps the first n bytes written to it.
+type limitedWriter struct {
+	w io.Writer
+	n int
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	if l.n > 0 {
+		k := min(len(p), l.n)
+		l.n -= k
+		_, _ = l.w.Write(p[:k])
+	}
+	return len(p), nil
 }
 
 // End ends a session. One still starting stops where it is, and bringUp
@@ -470,7 +563,7 @@ func (m *Manager) End(id string) error {
 	}
 	delete(m.sessions, id)
 	m.mu.Unlock()
-	return m.teardown(s)
+	return m.teardown(s, true)
 }
 
 // List returns every session, oldest first.
@@ -548,7 +641,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		}
 	}
 	for id, v := range vmByID {
-		if _, known := m.sessions[id]; !known && now.Sub(v.Created) > grace {
+		if _, known := m.sessions[id]; !known && !m.retiring[v.Name] && now.Sub(v.Created) > grace {
 			orphanVMs = append(orphanVMs, v.Name)
 		}
 	}
@@ -579,7 +672,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 
 	var errs []error
 	for _, s := range end {
-		errs = append(errs, m.teardown(s))
+		errs = append(errs, m.teardown(s, true))
 	}
 	for _, l := range orphanLinodes {
 		m.log.Warn("deleting orphan Linode", "linode", l.ID, "label", l.Label)
@@ -587,6 +680,14 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	}
 	for _, name := range orphanVMs {
 		m.log.Warn("deleting orphan VM", "vm", name)
+		// It may hold downloads: a pod that restarted while a session ended,
+		// or a session whose Linode went.
+		if m.cfg.Downloads != nil {
+			if m.claim(name) {
+				go m.retire(name)
+			}
+			continue
+		}
 		errs = append(errs, m.vms.Delete(ctx, name))
 	}
 	return errors.Join(errs...)
