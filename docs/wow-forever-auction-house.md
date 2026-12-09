@@ -819,6 +819,42 @@ rule), so they need not be tested again on this data:
   on 116, and the broad rules that deploy about 100g a check lost 2-10%
   per 24h. The sellers bought out are the ones who gain: selling held
   stock into a reset's decay pays, and the 1.35x jump guard stays.
+- **Buying commodity dips under the 48h median** (classicwowforever.com's
+  "price drops" signal; measured 2026-12-09 on 160 trade goods, 2026-11-30
+  to 12-09). Their method reproduces on our data: on 110, 58 dips of 15%+
+  under the 48h median (33 items) were above cost after the cut at 24h 56%
+  of the time against 31% in an ordinary hour, +8.3% by their scoring. It
+  assumes the whole post sells at the median, weighs every dip equally and
+  pays no deposits. Scored with fills only against measured buys while our
+  units are cheapest, the cut, deposits and leftovers at the later floor
+  less 10%, every variant loses: relisting on 110 at the floor about -5%
+  (the floor is still the dip), at the median -7% gold-weighted (about 60%
+  of units sell in 24h), on 116 -15% to -71% (deposits on trade goods are
+  20-80% of cost). Dips in goods worth 5g+ keep falling (-14%), so
+  gold-weighting alone turns +2.3% into -1.3%. Late November and early
+  December come out the same.
+- **Carries from 116 to 110** (the carry rules run in reverse: buy on
+  116's book, sell at 110's 24h floor, sized to 30% of 110's buys, 72h
+  hold; measured 2026-12-09 over 2026-11-29 to 12-09). At 8h checks: 3.7
+  picks and 13g a day, 2.9g a day realised with every unit sold, about
+  1.5g a day allowing for the 43% of gaps still there an hour later. The
+  gaps are one-off cheap posts on a house that usually runs about 1.24x
+  over 110 (68 of 91 items passed on one day; median gap 1 hour); only Blue
+  Pearl recurred. The reversed recipes screen made about 1g a day, pets and
+  writs lost.
+
+Which rules leave the bankroll idle (measured 2026-12-09 on the 07:20 UTC
+dry run at 8h, by loosening one rule at a time in a copy of wow-trade): the
+screens find little, not the rules. 245g was deployable and the plan spent
+34g; every pick at full size came to about 70g. Carry sizing is the one
+binding rule (29 profitable items sat at the 30% cap): 50% of the buys
+would add 111g and 32g expected, 75% 200g and 64g, a 72h horizon 205g and
+81g over 72h. Over half of that extra goes to items with under 10 own sales
+or to over 3 days of stock at our own rate, so those are upper bounds;
+carry lots at 30% sold 98-99% within 72h. The item cap at 12% adds one 34g
+item, removing the 35s and 1.5s minimums 23g (+9g, 62 more posts), the
+posting rule, peer check and gear price limit under 10g each. Sizing stays
+at 30% (the user's call, 2026-12-09); re-measure after the raids open.
 
 ## Crafting
 
