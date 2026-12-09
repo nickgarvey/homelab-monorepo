@@ -16,9 +16,9 @@
   services.avahi = {
     enable = true;
     nssmdns4 = true;
-    publish = {
-      enable = true;
-      workstation = true;
+    settings.publish = {
+      disable-publishing = false;
+      publish-workstation = true;
     };
   };
   services.ipp-usb.enable = true;
