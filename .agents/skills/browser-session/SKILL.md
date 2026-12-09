@@ -1,6 +1,6 @@
 ---
 name: browser-session
-description: Browse the web from another country or region in a disposable Chromium whose traffic exits through a Linode there (the browser-sessions MCP server). Use when asked to open, check or screenshot a site as seen from somewhere else (another country, a datacenter IP, a region-locked page), to find what IP or location a site sees, or for a throwaway browser that keeps nothing.
+description: Browse the web from another country or region in a disposable Chromium whose traffic exits through a Linode there (the browser-sessions MCP server). Use when asked to open, check or screenshot a site as seen from somewhere else (another country, a datacenter IP, a region-locked page), to find what IP or location a site sees, for a throwaway browser that keeps nothing but its downloads, or to download files (gigabytes included) through such a browser.
 ---
 
 # Browser sessions
@@ -13,8 +13,12 @@ A **session** is two throwaway machines that live and die together:
 - a Linode Nanode in the chosen region, which is the only way out;
 - an Incus VM on lydia with XFCE and Chromium.
 
-When the session ends, both are deleted, and nothing is kept: no cookies, no
-logins, no downloads.
+When the session ends, both are deleted. Only the browser's downloads are
+kept (Chromium's and Playwright's both land in `/home/claude/Downloads`):
+they go to `s3://browser-downloads/<session id>/` on
+`https://rgw.home.garvey.sh` (the user's LAN) within a minute, for 30 days;
+`end_session` says where. Let a download finish before ending the session.
+No cookies or logins are kept.
 
 ## Reaching the tools
 

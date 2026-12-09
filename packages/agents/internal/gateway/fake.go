@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -176,3 +178,25 @@ func (f *Fake) SetPhase(name, phase string) {
 	defer f.mu.Unlock()
 	f.Sandboxes[name].Phase = phase
 }
+
+// ExecStream answers like Exec, from ExecFunc, streaming the result's
+// stdout.
+func (f *Fake) ExecStream(ctx context.Context, name string, argv []string) (ExecReader, error) {
+	res, err := f.Exec(ctx, name, argv)
+	if err != nil {
+		return nil, err
+	}
+	return &fakeReader{Reader: bytes.NewReader(res.Stdout), res: res}, nil
+}
+
+type fakeReader struct {
+	*bytes.Reader
+	res ExecResult
+}
+
+func (r *fakeReader) Wait() (int, []byte, error) {
+	_, _ = io.Copy(io.Discard, r)
+	return r.res.ExitCode, r.res.Stderr, nil
+}
+
+func (r *fakeReader) Close() error { return nil }

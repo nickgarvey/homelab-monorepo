@@ -23,9 +23,28 @@ A session is two disposable machines, both named `bs-<id>`:
 
 The server forwards the browser tools to a session's VM over Incus exec. Each
 forwarded tool takes a `session` argument. Sessions end on `end_session`, or
-after 30 minutes without a tool call. Nothing is stored: after a restart, the
-server adopts the `bs-*` pairs it finds and deletes halves left without their
-other half.
+after 30 minutes without a tool call. After a restart, the server adopts the
+`bs-*` pairs it finds and deletes halves left without their other half.
+
+## Downloads
+
+What a session's browser downloads is kept: Chromium and the Playwright MCP
+(`--output-dir`) both save to `/home/claude/Downloads` in the VM. When a
+session ends (`end_session`, idle, or a lost half), in the background:
+
+1. the server waits up to 10 minutes for downloads under way to finish
+   (no `*.crdownload`, and the folder has stopped growing);
+2. deletes the Linode;
+3. streams a tar of the folder out over Incus exec and uploads each file to
+   `s3://browser-downloads/<session id>/` on `https://rgw.home.garvey.sh`;
+4. deletes the VM, also when the upload failed (logged).
+
+An orphan VM (a restart mid-export, a lost Linode) is exported the same way.
+The bucket's objects expire after 30 days (set by the server at start). The
+server reaches RGW as role `browser-sessions`
+(`modules/services/rgw-roles.nix`) with its JWT-SVID (spiffe-helper,
+`spiffe-helper-configmap.yaml`). VMs have a 20 GiB root. To fetch: see
+`manifests/mcp-browse/README.md`, "Fetching files".
 
 To watch a session or take it over, open its VM in the Incus web UI
 (`https://incus.home.garvey.sh:8443`, project `browser-sessions`).
@@ -35,7 +54,8 @@ To watch a session or take it over, open its VM in the Incus web UI
 | `deployment.yaml` | The server; config by env |
 | `service.yaml` | ClusterIP :8000, reached only by the gateway |
 | `secret-provider-class.yaml` | ServiceAccount `browser-sessions` and its OpenBao mount of the Linode token and the Incus client key |
-| `network-policy.yaml` | Ingress from the gateway only; egress to `api.linode.com`, Incus on lydia (:8443) and DNS |
+| `network-policy.yaml` | Ingress from the gateway only; egress to `api.linode.com`, Incus on lydia (:8443), RGW and DNS |
+| `spiffe-helper-configmap.yaml` | The JWT-SVID for RGW (STS) |
 
 ## Secrets
 

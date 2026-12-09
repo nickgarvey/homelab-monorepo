@@ -117,13 +117,14 @@ func boolPtr(b bool) *bool { return &b }
 const startWait = 50 * time.Second
 
 // New builds the server.
-// downloadsAt, if not empty, is the bucket URL session downloads are kept
-// under, as <downloadsAt>/<session>/.
-func New(s Sessions, fwd Forwarded, downloadsAt string) (*mcp.Server, error) {
+// downloadsAt, if not empty, is the bucket session downloads are kept in, as
+// <downloadsAt>/<session>/, on the S3 endpoint downloadsOn.
+func New(s Sessions, fwd Forwarded, downloadsAt, downloadsOn string) (*mcp.Server, error) {
 	instr := instructions
 	if downloadsAt != "" {
 		instr += "\n\nFiles the browser downloads (to /home/claude/Downloads in the VM, where Playwright's downloads go too)\n" +
-			"are kept when the session ends, at " + downloadsAt + "/<session id>/, for 30 days; end_session says where."
+			"are kept when the session ends, at " + downloadsAt + "/<session id>/ (S3 at " + downloadsOn + ", on the user's LAN),\n" +
+			"for 30 days; end_session says where."
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "browser-sessions", Version: "1"},
 		&mcp.ServerOptions{Instructions: instr})
@@ -163,7 +164,8 @@ func New(s Sessions, fwd Forwarded, downloadsAt string) (*mcp.Server, error) {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in SessionIn) (*mcp.CallToolResult, EndOut, error) {
 			out := EndOut{Ended: in.Session}
 			if downloadsAt != "" {
-				out.Downloads = downloadsAt + "/" + in.Session + "/ (stored in the next minute or so; nothing there if nothing was downloaded)"
+				out.Downloads = downloadsAt + "/" + in.Session + "/ on " + downloadsOn +
+					" (stored within a minute or so; nothing there if nothing was downloaded)"
 			}
 			return nil, out, s.End(in.Session)
 		})

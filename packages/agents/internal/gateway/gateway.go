@@ -6,6 +6,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"io"
 )
 
 // Phases a sandbox reports, besides Provisioning and Unknown.
@@ -54,6 +55,15 @@ type Sandbox struct {
 	Labels map[string]string
 }
 
+// ExecReader is a running command's standard output.
+type ExecReader interface {
+	io.Reader
+	// Wait reads what is left of the output and returns the exit code and
+	// the start of standard error.
+	Wait() (exitCode int, stderr []byte, err error)
+	Close() error
+}
+
 type ExecResult struct {
 	Stdout   []byte
 	Stderr   []byte
@@ -79,4 +89,8 @@ type Gateway interface {
 	// a result, not an error. It returns ErrNotFound, ErrLost or ErrNotReady
 	// when the sandbox is gone or not ready.
 	Exec(ctx context.Context, name string, argv []string) (ExecResult, error)
+	// ExecStream runs argv in the sandbox with stdin closed and streams its
+	// standard output, for output too large to hold. Wait gives the exit
+	// code once the output is read.
+	ExecStream(ctx context.Context, name string, argv []string) (ExecReader, error)
 }

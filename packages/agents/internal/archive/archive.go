@@ -7,10 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
+	"path"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 )
@@ -18,6 +22,9 @@ import (
 type Archive interface {
 	// Put writes the object, replacing any with the same key.
 	Put(ctx context.Context, key string, body []byte) error
+	// PutStream writes the object from body, read to its end, without
+	// holding it whole: for large files.
+	PutStream(ctx context.Context, key string, body io.Reader) error
 }
 
 // S3 puts objects in one bucket, creating it on the first put that finds it
@@ -42,6 +49,8 @@ func NewS3(ctx context.Context, endpoint, bucket string) (*S3, error) {
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(endpoint)
 		o.UsePathStyle = true
+		// No trailing checksums on streamed uploads: only when S3 requires one.
+		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 	})
 	return &S3{Client: client, Bucket: bucket}, nil
 }
@@ -96,4 +105,32 @@ func (f *Fake) Put(_ context.Context, key string, body []byte) error {
 	}
 	f.Objects[key] = append([]byte(nil), body...)
 	return nil
+}
+
+// PutStream uploads body in 16 MiB parts, two at a time, so at most 32 MiB is
+// held. The bucket must exist: Put creates it.
+func (a *S3) PutStream(ctx context.Context, key string, body io.Reader) error {
+	ct := mime.TypeByExtension(path.Ext(key))
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	up := manager.NewUploader(a.Client, func(u *manager.Uploader) {
+		u.PartSize = 16 << 20
+		u.Concurrency = 2
+	})
+	_, err := up.Upload(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(a.Bucket),
+		Key:         aws.String(key),
+		Body:        body,
+		ContentType: aws.String(ct),
+	})
+	return err
+}
+
+func (f *Fake) PutStream(ctx context.Context, key string, body io.Reader) error {
+	b, err := io.ReadAll(body)
+	if err != nil {
+		return err
+	}
+	return f.Put(ctx, key, b)
 }

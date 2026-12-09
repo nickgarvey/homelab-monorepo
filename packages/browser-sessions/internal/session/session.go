@@ -435,31 +435,38 @@ func (m *Manager) awaitTunnel(ctx context.Context, name, ip string) error {
 	}
 }
 
-// teardown ends a session: its MCP connections, then its Linode, then its
-// VM. With keep, the VM goes in the background after its downloads are
-// stored (retire); without (a session that never started), at once.
+// teardown ends a session: its MCP connections, its Linode and its VM. With
+// keep (and Config.Downloads), that happens in the background (retire):
+// downloads under way finish, then the Linode goes, then the downloads are
+// stored, then the VM goes. Without (a session that never started), at
+// once.
 func (m *Manager) teardown(s *Session, keep bool) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
 	s.mu.Lock()
 	for name, c := range s.clients {
 		c.cs.Close()
 		delete(s.clients, name)
 	}
 	s.mu.Unlock()
-	var errs []error
-	// The Linode first: it is billed, and the export needs no network.
-	if s.LinodeID != 0 {
-		if err := m.ln.Delete(ctx, s.LinodeID); err != nil {
-			errs = append(errs, fmt.Errorf("deleting Linode %d: %w", s.LinodeID, err))
-		}
-	}
 	if keep && m.cfg.Downloads != nil {
 		if m.claim(s.name()) {
-			go m.retire(s.name())
+			go m.retire(s.name(), s.LinodeID)
 		}
-	} else if err := m.vms.Delete(ctx, s.name()); err != nil {
-		errs = append(errs, fmt.Errorf("deleting VM %s: %w", s.name(), err))
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	return m.deleteHalves(ctx, s.name(), s.LinodeID)
+}
+
+func (m *Manager) deleteHalves(ctx context.Context, vm string, linodeID int) error {
+	var errs []error
+	if linodeID != 0 {
+		if err := m.ln.Delete(ctx, linodeID); err != nil {
+			errs = append(errs, fmt.Errorf("deleting Linode %d: %w", linodeID, err))
+		}
+	}
+	if err := m.vms.Delete(ctx, vm); err != nil {
+		errs = append(errs, fmt.Errorf("deleting VM %s: %w", vm, err))
 	}
 	return errors.Join(errs...)
 }
@@ -475,9 +482,10 @@ func (m *Manager) claim(name string) bool {
 	return true
 }
 
-// retire stores the VM's downloads and then deletes it, whether or not the
-// export worked. The caller has claimed it.
-func (m *Manager) retire(name string) {
+// retire waits for downloads under way in the VM, deletes its Linode (0:
+// none), stores the downloads and deletes the VM, whether or not the export
+// worked. The caller has claimed it.
+func (m *Manager) retire(name string, linodeID int) {
 	defer func() {
 		m.mu.Lock()
 		delete(m.retiring, name)
@@ -485,6 +493,15 @@ func (m *Manager) retire(name string) {
 	}()
 	log := m.log.With("vm", name)
 	id := strings.TrimPrefix(name, namePrefix)
+	if linodeID != 0 {
+		m.settle(name, log)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		err := m.ln.Delete(ctx, linodeID)
+		cancel()
+		if err != nil {
+			log.Error("deleting Linode", "linode", linodeID, "err", err)
+		}
+	}
 	sum, err := m.export(name, id)
 	if err != nil {
 		log.Error("keeping the session's downloads", "err", err, "files", sum.Files)
@@ -616,7 +633,9 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		m.reconciled = true
 	}
 	for id, l := range linByID {
-		if _, known := m.sessions[id]; known {
+		// A session being retired still has its Linode until its downloads
+		// have finished; it is not to be adopted.
+		if _, known := m.sessions[id]; known || m.retiring[namePrefix+id] {
 			continue
 		}
 		if v, ok := vmByID[id]; ok {
@@ -684,7 +703,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		// or a session whose Linode went.
 		if m.cfg.Downloads != nil {
 			if m.claim(name) {
-				go m.retire(name)
+				go m.retire(name, 0)
 			}
 			continue
 		}
@@ -858,4 +877,32 @@ func (m *Manager) launch(ctx context.Context, name string, config map[string]str
 		}
 	}
 	return fmt.Errorf("no free address on the bridge")
+}
+
+// settleScript waits, up to 10 minutes, until no Chromium download is under
+// way (*.crdownload) in the download folder and it and Playwright's
+// in-progress downloads (/tmp/playwright-artifacts-*) have stopped growing
+// for 10 s. The Linode, which the downloads come through, goes after it.
+const settleScript = `d=$1; prev=-1; same=0
+for _ in $(seq 120); do
+  if ! ls "$d"/*.crdownload >/dev/null 2>&1; then
+    now=$(du -sb "$d" /tmp/playwright-artifacts-* 2>/dev/null | awk '{s += $1} END {print s + 0}')
+    if [ "$now" = "$prev" ]; then same=$((same + 1)); else same=0; fi
+    [ "$same" -ge 2 ] && exit 0
+    prev=$now
+  fi
+  sleep 5
+done
+echo "downloads still under way after 10 minutes" >&2
+exit 1`
+
+// settle lets downloads under way in the VM finish (settleScript). Errors
+// are logged: the session ends anyway.
+func (m *Manager) settle(name string, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), 11*time.Minute)
+	defer cancel()
+	if _, err := m.vms.Run(ctx, name, []string{"/bin/sh", "-c",
+		"PATH=/run/current-system/sw/bin\n" + settleScript, "sh", m.cfg.DownloadsDir}); err != nil {
+		log.Warn("waiting for downloads to finish", "err", err)
+	}
 }

@@ -608,10 +608,7 @@ func TestEndKeepsDownloads(t *testing.T) {
 		if err := m.End(info.ID); err != nil {
 			t.Fatal(err)
 		}
-		if ln.count() != 0 {
-			t.Error("the Linode outlived End")
-		}
-		waitFor(t, "VM deleted", func() bool { return vms.count() == 0 })
+		waitFor(t, "Linode and VM deleted", func() bool { return ln.count() == 0 && vms.count() == 0 })
 		want := []string{info.ID + "/report.csv", info.ID + "/sub/data.bin"}
 		got := st.keys()
 		if !broken && fmt.Sprint(got) != fmt.Sprint(want) {
@@ -636,5 +633,25 @@ func TestOrphanVMKeepsDownloads(t *testing.T) {
 	waitFor(t, "orphan VM deleted", func() bool { return vms.count() == 0 })
 	if got := st.keys(); fmt.Sprint(got) != "[orphan1/x.txt]" {
 		t.Errorf("stored %v", got)
+	}
+}
+
+func TestRetiringPairNotAdopted(t *testing.T) {
+	ln, vms := newFakeLinode(), newFakeVMs()
+	m := testManager(ln, vms)
+	info, err := m.Start(context.Background(), "de-fra-2", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As while retire waits for downloads: out of the list, both halves left.
+	m.mu.Lock()
+	delete(m.sessions, info.ID)
+	m.retiring["bs-"+info.ID] = true
+	m.mu.Unlock()
+	if err := m.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.List()) != 0 || ln.count() != 1 || vms.count() != 1 {
+		t.Errorf("reconcile touched a retiring pair: %d sessions, %d linodes, %d vms", len(m.List()), ln.count(), vms.count())
 	}
 }

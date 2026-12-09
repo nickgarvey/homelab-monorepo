@@ -46,7 +46,7 @@ const toolsJSON = `{
 
 func connect(t *testing.T, s Sessions, fwd Forwarded) *mcp.ClientSession {
 	t.Helper()
-	srv, err := New(s, fwd, "")
+	srv, err := New(s, fwd, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestForwardedTools(t *testing.T) {
 
 func TestDuplicateToolRefused(t *testing.T) {
 	fwd := Forwarded{"computer": {{Name: "start_session", InputSchema: map[string]any{"type": "object"}}}}
-	if _, err := New(&fakeSessions{}, fwd, ""); err == nil {
+	if _, err := New(&fakeSessions{}, fwd, "", ""); err == nil {
 		t.Error("a forwarded tool shadowed start_session")
 	}
 }

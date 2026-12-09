@@ -57,8 +57,8 @@ func BrowseTask(ctx workflow.Context, in Input) (res Result, err error) {
 		TaskQueue:              RunQueue,
 		ScheduleToStartTimeout: queueWait,
 		// Creating the sandbox (up to its ready timeout, 5 min), pi, and
-		// reading and archiving what it left.
-		StartToCloseTimeout: in.Timeout() + 10*time.Minute,
+		// uploading what it left (a gigabyte or two over the LAN).
+		StartToCloseTimeout: in.Timeout() + 40*time.Minute,
 		HeartbeatTimeout:    time.Minute,
 		WaitForCancellation: true,
 		RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 2,

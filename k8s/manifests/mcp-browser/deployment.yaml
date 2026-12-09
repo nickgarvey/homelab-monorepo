@@ -73,7 +73,7 @@ spec:
       containers:
         - name: mcp
           # packages/browser-sessions: the tag is the store hash of the image's contents.
-          image: oci.garvey.sh/browser-sessions:1rf1dfyvg09y9wwjb2llcnqax78nlssm
+          image: oci.garvey.sh/browser-sessions:3hrvjlzxcr9v37abgcs84q994m83vb9y
           ports:
             - containerPort: 8000
               name: http

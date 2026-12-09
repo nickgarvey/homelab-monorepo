@@ -21,9 +21,14 @@ disposable browser and answers. Epic nix-4mZOl.
    worker runs `pi -p --model litellm/<model>` once, under `timeout`, with
    the caller's instructions appended to the system prompt
    (`/sandbox/task-instructions.md`).
-4. pi's stdout is the answer; text files it left in `/sandbox/outbox/` come
-   back as artifacts. The session log, the answer and the outbox are stored
-   in the `agent-sessions` bucket under `browser/<task id>/`.
+4. pi's stdout is the answer. Files it left in `/sandbox/outbox/` are
+   streamed out (tar over exec) to `s3://agent-sessions/browser/<task id>/outbox/`,
+   with no size limit but the sandbox's 2 GiB volume (OpenShell has no
+   per-sandbox size). The session log and the answer are stored next to it.
+   The browser sessions the agent started (from pi's log) keep their own
+   downloads in `s3://browser-downloads/<session id>/`
+   (`manifests/mcp-browser/README.md`, "Downloads"). The result lists the
+   files and sessions and gives the `fetch` commands for both.
 5. The workflow deletes the sandbox however the task ends, cancellation
    included. `SandboxReaper` (hourly) deletes any `browse-task` sandbox whose
    workflow is no longer running.
@@ -70,3 +75,50 @@ kubectl apply -f manifests/authelia/configmap.yaml && kubectl -n authelia rollou
 
 Then add the connector on claude.ai with the URL
 `https://mcp.home.garvey.sh/browse/mcp`.
+
+## Fetching files
+
+Files never pass through MCP. A finished task's `fetch` lists commands like
+
+```sh
+aws --profile rgw-browse --endpoint-url https://rgw.home.garvey.sh s3 sync s3://agent-sessions/browser/<task>/outbox/ ./browse-<task>/outbox/
+aws --profile rgw-browse --endpoint-url https://rgw.home.garvey.sh s3 sync s3://browser-downloads/<session>/ ./browse-<task>/downloads-<session>/
+```
+
+run on the LAN (RGW is not reachable from outside). Browser downloads arrive
+within a minute of their session ending; one the agent left open ends when
+idle, up to 30 minutes later. `browser-downloads` expires objects after 30
+days; the outbox stays with the task's archive.
+
+The profile `rgw-browse` is a read-only RGW user, `browse-fetch`, in the `k8s`
+account, made once by hand like `pages-upload` (`manifests/pages/README.md`):
+`radosgw-admin` cannot set inline user policies, so the policy is put with a
+temporary account-root user. On joor:
+
+```sh
+A=RGW77873637642885287
+sudo radosgw-admin user create --uid=browse-fetch --display-name="browse tasks: fetch files (read-only)" --account-id=$A
+sudo radosgw-admin user create --uid=tmp-root --display-name="temporary account root" --account-id=$A --account-root \
+  | jq -r '.keys[0] | "export AWS_ACCESS_KEY_ID=\(.access_key) AWS_SECRET_ACCESS_KEY=\(.secret_key)"' > /tmp/tmp-root.env
+cat > /tmp/browse-read.json <<'JSON'
+{"Version": "2012-10-17", "Statement": [
+  {"Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"],
+   "Resource": ["arn:aws:s3:::browser-downloads", "arn:aws:s3:::browser-downloads/*"]},
+  {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::agent-sessions/browser/*"},
+  {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::agent-sessions",
+   "Condition": {"StringLike": {"s3:prefix": "browser/*"}}}
+]}
+JSON
+(. /tmp/tmp-root.env; nix run nixpkgs#awscli2 -- --endpoint-url https://rgw.home.garvey.sh --region default \
+  iam put-user-policy --user-name browse-fetch --policy-name browse-read --policy-document file:///tmp/browse-read.json)
+sudo radosgw-admin user rm --uid=tmp-root; rm /tmp/tmp-root.env /tmp/browse-read.json
+sudo radosgw-admin key create --uid=browse-fetch --key-type=s3 --gen-access-key --gen-secret | jq '.keys[0]'
+```
+
+Put that key in `~/.aws/credentials` on the workstation as `[rgw-browse]`
+(`aws_access_key_id`, `aws_secret_access_key`), and in `~/.aws/config`:
+
+```ini
+[profile rgw-browse]
+region = default
+```

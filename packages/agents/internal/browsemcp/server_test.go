@@ -78,9 +78,10 @@ func TestStartAndWait(t *testing.T) {
 	}
 
 	f.status = Status{State: Done, Result: &browse.Result{Answer: "$3", Model: "pi",
-		Artifacts: []browse.Artifact{{Name: "prices.csv", Size: 4, Content: "a,b\n"}}}}
+		Files: []browse.File{{Name: "prices.csv", Size: 4}},
+		Fetch: []string{"aws s3 sync s3://x/ ./"}}}
 	out, res = call(t, cs, "wait_browse_task", map[string]any{"task_id": id})
-	if res.IsError || out["state"] != Done || out["answer"] != "$3" || !strings.Contains(out["next"].(string), "artifacts") {
+	if res.IsError || out["state"] != Done || out["answer"] != "$3" || !strings.Contains(out["next"].(string), "fetch commands") || len(out["fetch"].([]any)) != 1 {
 		t.Errorf("wait out %v", out)
 	}
 }

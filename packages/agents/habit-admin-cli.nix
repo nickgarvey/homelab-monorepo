@@ -8,7 +8,7 @@ buildGoModule {
   pname = "habit-admin-cli";
   version = "0.1.0";
   src = ./.;
-  vendorHash = "sha256-eK9d8tUgAOBDErDATaf0uQxBCsL9/1QY+BfDcus2HPo=";
+  vendorHash = "sha256-oFrr83kDmEMIX6jo8czPOSTZEbwW8LGysrabRosS1IQ=";
   subPackages = [ "cmd/habit-admin" ];
   ldflags = [ "-s" "-w" ];
   env.CGO_ENABLED = "0";

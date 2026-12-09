@@ -59,6 +59,10 @@ const instructions = `Runs browsing tasks for you: a separate agent, on a model 
 disposable Chromium (traffic exits through a Linode), does the task, and answers. Use it to
 hand off browsing that would take many steps.
 
+Files are not returned through MCP: what the agent writes and what its browser downloads (any
+size, gigabytes included) go to the user's S3 on their LAN, and a finished task gives the
+"fetch" commands that copy them. Show those to the user.
+
 start_browse_task(task) starts one; it takes a few minutes, usually 2 to 10. If it returns
 with state "running" or "queued", call wait_browse_task with its task_id, again each time it
 returns still running, until the state is "done" (or "failed"); each call waits up to 50 s.
@@ -78,15 +82,17 @@ type TaskIn struct {
 }
 
 type TaskOut struct {
-	TaskID    string            `json:"task_id"`
-	State     string            `json:"state"`
-	Started   time.Time         `json:"started,omitzero"`
-	Model     string            `json:"model,omitempty"`
-	Answer    string            `json:"answer,omitempty"`
-	Artifacts []browse.Artifact `json:"artifacts,omitempty"`
-	Archive   string            `json:"archive,omitempty"`
-	Error     string            `json:"error,omitempty"`
-	Next      string            `json:"next"`
+	TaskID   string                  `json:"task_id"`
+	State    string                  `json:"state"`
+	Started  time.Time               `json:"started,omitzero"`
+	Model    string                  `json:"model,omitempty"`
+	Answer   string                  `json:"answer,omitempty"`
+	Files    []browse.File           `json:"files,omitempty"`
+	Sessions []browse.BrowserSession `json:"browser_sessions,omitempty"`
+	Fetch    []string                `json:"fetch,omitempty"`
+	Archive  string                  `json:"archive,omitempty"`
+	Error    string                  `json:"error,omitempty"`
+	Next     string                  `json:"next"`
 }
 
 type ModelsOut struct {
@@ -181,7 +187,8 @@ func New(t Tasks, models []Model) (*mcp.Server, error) {
 func taskOut(id string, st Status) TaskOut {
 	out := TaskOut{TaskID: id, State: st.State, Started: st.Started, Error: st.Error}
 	if r := st.Result; r != nil {
-		out.Model, out.Answer, out.Artifacts, out.Archive = r.Model, r.Answer, r.Artifacts, r.Archive
+		out.Model, out.Answer, out.Archive = r.Model, r.Answer, r.Archive
+		out.Files, out.Sessions, out.Fetch = r.Files, r.Sessions, r.Fetch
 	}
 	elapsed := ""
 	if !st.Started.IsZero() {
@@ -192,10 +199,13 @@ func taskOut(id string, st Status) TaskOut {
 	switch st.State {
 	case Done:
 		out.Next = "Done: the result is in answer"
-		if len(out.Artifacts) > 0 {
-			out.Next += ", and the files the agent wrote are in artifacts"
+		if len(out.Fetch) > 0 {
+			out.Next += ". The files (what the agent wrote, and what its browser downloaded) are not in this result: " +
+				"show the user the fetch commands, which copy them on their LAN. Browser downloads land within a minute " +
+				"of the browser session ending; one the agent left open (ended false) ends when idle, up to 30 minutes later."
+		} else {
+			out.Next += "."
 		}
-		out.Next += "."
 	case Queued:
 		out.Next = fmt.Sprintf("Task %s is waiting for a free browser%s: at most %d tasks run at once.", id, elapsed, browse.MaxRunning) + wait
 	case Running:

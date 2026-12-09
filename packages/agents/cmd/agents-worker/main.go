@@ -142,7 +142,7 @@ func run(tc *temporalconn.Config, gw *gateway.Client, pgTLS *store.TLSFiles, pos
 		os.Exit(1)
 	}()
 
-	browseActs := &browse.Activities{Session: acts.Session, Client: c}
+	browseActs := &browse.Activities{Session: acts.Session, Client: c, Bucket: bucket}
 	// BrowseRun has its own queue, so that no more than browse.MaxRunning
 	// tasks drive browsers at once.
 	runWorker := worker.New(c, browse.RunQueue, worker.Options{

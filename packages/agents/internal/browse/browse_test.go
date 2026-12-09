@@ -1,8 +1,11 @@
 package browse
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -48,19 +51,12 @@ func sandbox(t *testing.T, piArgv *[]string, answer string, exit int) func(strin
 		case argv[0] == "timeout":
 			*piArgv = argv
 			return gateway.ExecResult{Stdout: []byte(answer + "\n"), ExitCode: exit}, nil
-		case argv[0] == "head":
-			switch argv[len(argv)-1] {
-			case OutboxDir + "/results.csv":
-				return gateway.ExecResult{Stdout: []byte("a,b\n")}, nil
-			case OutboxDir + "/shot.bin":
-				return gateway.ExecResult{Stdout: []byte{0xff, 0xfe, 0x00}}, nil
-			}
-		case argv[0] == "sh" && strings.Contains(argv[2], "find ."):
-			return gateway.ExecResult{Stdout: []byte("4\tresults.csv\n3\tshot.bin\n")}, nil
+		case argv[0] == "sh" && strings.Contains(argv[2], "tar -cf"):
+			return gateway.ExecResult{Stdout: outboxTar(t)}, nil
 		case argv[0] == "sh" && strings.Contains(argv[2], "printf"):
 			return gateway.ExecResult{}, nil
 		case argv[0] == "sh" && strings.Contains(argv[2], "session file"):
-			return gateway.ExecResult{Stdout: []byte(`{"type":"session"}` + "\n")}, nil
+			return gateway.ExecResult{Stdout: []byte(piLog)}, nil
 		}
 		t.Errorf("unexpected exec %q", argv)
 		return gateway.ExecResult{ExitCode: 1}, nil
@@ -86,11 +82,25 @@ func TestBrowseRun(t *testing.T) {
 	if !slices.Equal(pi, want) {
 		t.Errorf("pi argv %q, want %q", pi, want)
 	}
-	if len(res.Artifacts) != 2 || res.Artifacts[0].Content != "a,b\n" || res.Artifacts[1].Omitted == "" {
-		t.Errorf("artifacts %+v", res.Artifacts)
+	if fmt.Sprint(res.Files) != "[{results.csv 4} {sub/shot.bin 3}]" {
+		t.Errorf("files %+v", res.Files)
+	}
+	if fmt.Sprint(res.Sessions) != "[{h24js6 true} {open22 false}]" {
+		t.Errorf("sessions %+v", res.Sessions)
+	}
+	wantFetch := []string{
+		"aws --profile rgw-browse --endpoint-url https://rgw.home.garvey.sh s3 sync s3://agent-sessions/browser/" + id + "/outbox/ ./browse-" + id + "/outbox/",
+		"aws --profile rgw-browse --endpoint-url https://rgw.home.garvey.sh s3 sync s3://browser-downloads/h24js6/ ./browse-" + id + "/downloads-h24js6/",
+		"aws --profile rgw-browse --endpoint-url https://rgw.home.garvey.sh s3 sync s3://browser-downloads/open22/ ./browse-" + id + "/downloads-open22/",
+	}
+	if !slices.Equal(res.Fetch, wantFetch) {
+		t.Errorf("fetch %q", res.Fetch)
+	}
+	if string(arc.Objects["browser/"+id+"/outbox/sub/shot.bin"]) != "\xff\xfe\x00" {
+		t.Errorf("shot.bin = %q", arc.Objects["browser/"+id+"/outbox/sub/shot.bin"])
 	}
 	for _, key := range []string{"browser/" + id + "/browse-" + id + "-1.jsonl", "browser/" + id + "/answer.md",
-		"browser/" + id + "/outbox/results.csv", "browser/" + id + "/outbox/shot.bin"} {
+		"browser/" + id + "/outbox/results.csv", "browser/" + id + "/outbox/sub/shot.bin"} {
 		if _, ok := arc.Objects[key]; !ok {
 			t.Errorf("not archived: %s (have %v)", key, arc.Objects)
 		}
@@ -223,3 +233,28 @@ func TestBrowseOrphans(t *testing.T) {
 		t.Error("deleted a chat sandbox")
 	}
 }
+
+// outboxTar is the outbox tar streams: two files, one in a subfolder.
+func outboxTar(t *testing.T) []byte {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, f := range []struct{ name, body string }{{"./results.csv", "a,b\n"}, {"./sub/shot.bin", "\xff\xfe\x00"}} {
+		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: 0o644, Size: int64(len(f.body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write([]byte(f.body))
+	}
+	_ = tw.Close()
+	return buf.Bytes()
+}
+
+// piLog is a session log with two browser sessions, the first ended, and a
+// failed start.
+const piLog = `{"type":"session","id":"abcd1234"}
+{"type":"message","message":{"role":"toolResult","toolName":"mcp__browser__start_session","content":[{"type":"text","text":"{\"id\":\"h24js6\",\"state\":\"starting\"}"}]}}
+{"type":"message","message":{"role":"toolResult","toolName":"mcp__browser__wait_session","content":[{"type":"text","text":"{\"id\":\"h24js6\",\"state\":\"ready\"}"}]}}
+{"type":"message","message":{"role":"toolResult","toolName":"mcp__browser__start_session","isError":true,"content":[{"type":"text","text":"already 3 sessions"}]}}
+{"type":"message","message":{"role":"toolResult","toolName":"mcp__browser__end_session","content":[{"type":"text","text":"{\"ended\":\"h24js6\"}"}]}}
+{"type":"message","message":{"role":"toolResult","toolName":"mcp__browser__start_session","content":[{"type":"text","text":"{\"id\":\"open22\",\"state\":\"ready\"}"}]}}
+not json
+`

@@ -23,7 +23,7 @@ buildGoModule {
     filter = path: _type:
       !(builtins.elem (lib.removePrefix (toString ./. + "/") path) [ "cmd/habit" "cmd/habit-admin" "cmd/pi-box-create" "default.nix" "habit-cli.nix" "habit-admin-cli.nix" "pi-box-create.nix" ]);
   };
-  vendorHash = "sha256-TrB6QTNnACnOgOvDVBA+jHqKqCh/LgENme08XYcCW0k=";
+  vendorHash = "sha256-tgyCa4IvaBNH8cs9JaMI+Guu2PwUdREX0lJZRgnrGT4=";
 
   nativeCheckInputs = [ postgresql postgresqlTestHook ];
   # storetest gives each test package its own database.

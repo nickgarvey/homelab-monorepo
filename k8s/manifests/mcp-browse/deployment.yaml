@@ -69,7 +69,7 @@ spec:
       containers:
         # The agents-worker image, which holds every agents binary.
         - name: mcp
-          image: oci.garvey.sh/agents-worker:5z87wbx4jgfk461iagrmc0rsv76ynfaq
+          image: oci.garvey.sh/agents-worker:jbz117b4mghnmczzw85b374nmxgk8ps7
           command: ["/bin/browse-mcp"]
           args:
             - --temporal-cert=/run/spiffe/svid.pem

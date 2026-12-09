@@ -1,16 +1,23 @@
 // Package browse runs browse tasks: one-shot pi runs in a sandbox of the
 // browser agent type (agents/browser), which drives the browser-sessions MCP,
 // on a model the caller picks. BrowseTask (workflow.go) makes the sandbox,
-// runs pi once, collects its answer and the files it left in its outbox,
-// archives them with pi's session log, and deletes the sandbox whatever
-// happened. The browse MCP server (cmd/browse-mcp) starts and waits on it.
+// runs pi once, uploads the files it left in its outbox to RGW, archives
+// its answer and pi's session log, and deletes the sandbox whatever
+// happened. The browser sessions it used keep their own downloads (in
+// browser-sessions' bucket); the result says how to fetch both. The browse MCP server (cmd/browse-mcp) starts and waits on it.
 package browse
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -42,12 +49,9 @@ const (
 	// MaxInputBytes bounds the task and the instructions together, well
 	// under the gateway's limit on an exec's command line.
 	MaxInputBytes = 64 * 1024
-	// MaxAnswerBytes and MaxArtifactBytes bound what goes back in the
-	// result, which Temporal stores; the archive keeps everything.
-	MaxAnswerBytes   = 128 * 1024
-	MaxArtifactBytes = 256 * 1024
-	// MaxArtifacts is the most outbox files read.
-	MaxArtifacts = 50
+	// MaxAnswerBytes bounds the answer in the result, which Temporal
+	// stores; the archive keeps all of it.
+	MaxAnswerBytes = 128 * 1024
 )
 
 // Where things are in the sandbox.
@@ -126,25 +130,43 @@ func (in Input) Validate() error {
 	return nil
 }
 
-// Artifact is a file the agent left in its outbox.
-type Artifact struct {
+// File is a file the agent left in its outbox, now in the bucket.
+type File struct {
 	Name string
-	Size int
-	// Content is the file, if it is text and fits in what is left of
-	// MaxArtifactBytes; otherwise Omitted says why it is not here.
-	Content string `json:",omitempty"`
-	Omitted string `json:",omitempty"`
+	Size int64
+}
+
+// BrowserSession is a browser session the agent started. Its downloads are
+// kept in DownloadsBucket under its ID when it ends; Ended says whether the
+// agent ended it (otherwise it ends when idle, and its downloads arrive
+// then).
+type BrowserSession struct {
+	ID    string
+	Ended bool
 }
 
 // Result is what a task returns.
 type Result struct {
-	Answer    string
-	Model     string
-	Artifacts []Artifact `json:",omitempty"`
-	// Archive is where the session log and every outbox file were stored,
-	// or why they were not.
+	Answer   string
+	Model    string
+	Files    []File           `json:",omitempty"`
+	Sessions []BrowserSession `json:",omitempty"`
+	// Fetch are the commands that copy the outbox and each session's
+	// downloads to the current directory, on the LAN.
+	Fetch []string `json:",omitempty"`
+	// Archive is where the session log, the answer and the outbox were
+	// stored, or what failed.
 	Archive string
 }
+
+// Where files go, and how the user fetches them: the agent's outbox in the
+// worker's bucket, the browser's downloads in browser-sessions' (its
+// manifests/mcp-browser), both read with the aws profile FetchProfile.
+const (
+	FetchEndpoint   = "https://rgw.home.garvey.sh"
+	FetchProfile    = "rgw-browse"
+	DownloadsBucket = "browser-downloads"
+)
 
 type RunInput struct {
 	ID string
@@ -155,11 +177,13 @@ type RunInput struct {
 // archive, the desired state and sandbox readiness.
 type Activities struct {
 	Session *session.Activities
+	// Bucket is the archive's bucket, for the fetch commands.
+	Bucket string
 	// Client finds whether a task's workflow is still running, for
 	// BrowseOrphans.
 	Client client.Client
-	// HeartbeatInterval is how often BrowseRun heartbeats while pi runs;
-	// 10 s if zero.
+	// HeartbeatInterval is how often BrowseRun heartbeats while pi runs or
+	// the outbox uploads; 10 s if zero.
 	HeartbeatInterval time.Duration
 }
 
@@ -168,8 +192,9 @@ func invalid(err error) error {
 }
 
 // BrowseRun is one attempt at a task: it deletes any sandbox of an earlier
-// attempt, makes this attempt's, runs pi in it once, and returns the answer
-// and outbox, archived. It leaves the sandbox for BrowseCleanup.
+// attempt, makes this attempt's, runs pi in it once, uploads the outbox,
+// archives pi's log, and returns the answer and how to fetch the files. It
+// leaves the sandbox for BrowseCleanup.
 func (a *Activities) BrowseRun(ctx context.Context, in RunInput) (Result, error) {
 	if err := ValidID(in.ID); err != nil {
 		return Result{}, invalid(err)
@@ -214,7 +239,11 @@ func (a *Activities) BrowseRun(ctx context.Context, in RunInput) (Result, error)
 	}
 	argv = append(argv, session.PromptArg(in.Task))
 
-	res, err := a.execHeartbeating(ctx, name, argv)
+	var res gateway.ExecResult
+	err = a.heartbeating(ctx, func() (err error) {
+		res, err = g.Exec(ctx, name, argv)
+		return err
+	})
 	if err != nil {
 		return Result{}, err
 	}
@@ -232,104 +261,166 @@ func (a *Activities) BrowseRun(ctx context.Context, in RunInput) (Result, error)
 	if len(out.Answer) > MaxAnswerBytes {
 		out.Answer = truncate(out.Answer, MaxAnswerBytes) + "\n[… the answer is cut here; the whole of it is in the archive]"
 	}
-	files, err := a.readOutbox(ctx, name)
+	prefix := Type + "/" + in.ID + "/"
+	err = a.heartbeating(ctx, func() (err error) {
+		out.Files, err = a.uploadOutbox(ctx, name, prefix+"outbox/")
+		return err
+	})
 	if err != nil {
-		return Result{}, err
+		return Result{}, fmt.Errorf("uploading the outbox: %w", err)
 	}
-	out.Artifacts = artifacts(files)
-	out.Archive = a.archive(ctx, in.ID, name, res.Stdout, files)
+	log, logErr := a.sessionLog(ctx, in.ID, name)
+	out.Sessions = BrowserSessions(log)
+	out.Fetch = a.fetch(in.ID, prefix, out)
+	out.Archive = a.archive(ctx, prefix, name, res.Stdout, log, logErr)
 	return out, nil
 }
 
-// outboxFile is one file of the outbox as read.
-type outboxFile struct {
-	Name string
-	Size int
-	Body []byte
-}
-
-// readOutbox reads the files directly in OutboxDir, each up to
-// MaxArtifactBytes+1 bytes, at most MaxArtifacts of them.
-func (a *Activities) readOutbox(ctx context.Context, name string) ([]outboxFile, error) {
-	g := a.Session.Gateway
-	res, err := g.Exec(ctx, name, []string{"sh", "-c",
-		`cd "$1" 2>/dev/null || exit 0; find . -maxdepth 1 -type f -printf '%s\t%f\n' | sort -k2 | head -n "$2"`,
-		"sh", OutboxDir, strconv.Itoa(MaxArtifacts)})
+// uploadOutbox streams a tar of OutboxDir out of the sandbox and puts each
+// regular file in the archive under prefix.
+func (a *Activities) uploadOutbox(ctx context.Context, sandbox, prefix string) ([]File, error) {
+	r, err := a.Session.Gateway.ExecStream(ctx, sandbox, []string{"sh", "-c",
+		`[ -d "$1" ] || exit 0; cd "$1" && exec tar -cf - .`, "sh", OutboxDir})
 	if err != nil {
 		return nil, err
 	}
-	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("listing %s in %s: exit %d: %s", OutboxDir, name, res.ExitCode, tail(res.Stderr))
+	defer r.Close()
+	var files []File
+	tr := tar.NewReader(r)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return files, fmt.Errorf("reading the outbox: %w", err)
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		fname := path.Clean(strings.TrimPrefix(hdr.Name, "./"))
+		if fname == "." || strings.HasPrefix(fname, "../") || path.IsAbs(fname) {
+			continue
+		}
+		if err := a.Session.Archive.PutStream(ctx, prefix+fname, tr); err != nil {
+			return files, fmt.Errorf("storing %s: %w", fname, err)
+		}
+		files = append(files, File{Name: fname, Size: hdr.Size})
 	}
-	var files []outboxFile
-	for _, line := range strings.Split(strings.TrimSpace(string(res.Stdout)), "\n") {
-		size, file, ok := strings.Cut(line, "\t")
-		if !ok || file == "" {
-			continue
-		}
-		n, err := strconv.Atoi(size)
-		if err != nil {
-			continue
-		}
-		body, err := g.Exec(ctx, name, []string{"head", "-c", strconv.Itoa(MaxArtifactBytes + 1), OutboxDir + "/" + file})
-		if err != nil {
-			return nil, err
-		}
-		if body.ExitCode != 0 {
-			return nil, fmt.Errorf("reading %s in %s: exit %d: %s", file, name, body.ExitCode, tail(body.Stderr))
-		}
-		files = append(files, outboxFile{Name: file, Size: n, Body: body.Stdout})
+	code, stderr, err := r.Wait()
+	if err != nil {
+		return files, err
+	}
+	if code != 0 {
+		return files, fmt.Errorf("tar exited %d: %s", code, tail(stderr))
 	}
 	return files, nil
 }
 
-// artifacts are the files as returned: text inline while it fits in
-// MaxArtifactBytes in all, the rest named with why they are left out.
-func artifacts(files []outboxFile) []Artifact {
-	var out []Artifact
-	left := MaxArtifactBytes
-	for _, f := range files {
-		art := Artifact{Name: f.Name, Size: f.Size}
-		switch {
-		case f.Size > len(f.Body) || f.Size > left:
-			art.Omitted = "too large to return; it is in the archive"
-		case !utf8.Valid(f.Body):
-			art.Omitted = "not text; it is in the archive"
-		default:
-			art.Content = string(f.Body)
-			left -= f.Size
+// sessionLog reads pi's session file of the task.
+func (a *Activities) sessionLog(ctx context.Context, id, sandbox string) ([]byte, error) {
+	script := fmt.Sprintf(`set -- %s/*_%s.jsonl
+[ "$#" -eq 1 ] && [ -f "$1" ] || { echo "want one session file, found: $*" >&2; exit 3; }
+exec cat "$1"`, session.SessionDir, id)
+	res, err := a.Session.Gateway.Exec(ctx, sandbox, []string{"sh", "-c", script})
+	if err != nil {
+		return nil, err
+	}
+	if res.ExitCode != 0 {
+		return nil, fmt.Errorf("reading pi's session file: exit %d: %s", res.ExitCode, tail(res.Stderr))
+	}
+	return res.Stdout, nil
+}
+
+// BrowserSessions finds, in pi's session log, the browser sessions the agent
+// started (start_session results) and whether it ended each (end_session
+// results), in the order started.
+func BrowserSessions(log []byte) []BrowserSession {
+	var out []BrowserSession
+	ended := map[string]bool{}
+	for _, line := range bytes.Split(log, []byte("\n")) {
+		var entry struct {
+			Message struct {
+				Role     string `json:"role"`
+				ToolName string `json:"toolName"`
+				IsError  bool   `json:"isError"`
+				Content  []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"message"`
 		}
-		out = append(out, art)
+		if json.Unmarshal(line, &entry) != nil || entry.Message.Role != "toolResult" || entry.Message.IsError {
+			continue
+		}
+		var res struct {
+			ID    string `json:"id"`
+			Ended string `json:"ended"`
+		}
+		for _, c := range entry.Message.Content {
+			if c.Type == "text" && json.Unmarshal([]byte(c.Text), &res) == nil {
+				break
+			}
+		}
+		switch {
+		case strings.HasSuffix(entry.Message.ToolName, "start_session") && sessionIDRe.MatchString(res.ID):
+			if !slices.ContainsFunc(out, func(s BrowserSession) bool { return s.ID == res.ID }) {
+				out = append(out, BrowserSession{ID: res.ID})
+			}
+		case strings.HasSuffix(entry.Message.ToolName, "end_session") && res.Ended != "":
+			ended[res.Ended] = true
+		}
+	}
+	for i := range out {
+		out[i].Ended = ended[out[i].ID]
 	}
 	return out
 }
 
-// archive stores pi's session log, its whole answer and the outbox under
-// browser/<id>/. It returns where, or why not: an archive that fails does
-// not fail the task.
-func (a *Activities) archive(ctx context.Context, id, sandbox string, answer []byte, files []outboxFile) string {
-	prefix := Type + "/" + id + "/"
-	var errs []error
-	if err := a.Session.ArchiveSession(ctx, session.SandboxRef{
-		Conversation: session.Conversation{Type: Type, Conversation: id}, Sandbox: sandbox}); err != nil {
-		errs = append(errs, err)
+// sessionIDRe is a browser session ID (packages/browser-sessions): it goes
+// into an S3 key and a shell command.
+var sessionIDRe = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
+
+// fetch is the commands that copy the task's files into ./browse-<id>/.
+func (a *Activities) fetch(id, prefix string, r Result) []string {
+	aws := "aws --profile " + FetchProfile + " --endpoint-url " + FetchEndpoint + " s3 sync "
+	var out []string
+	if len(r.Files) > 0 {
+		out = append(out, aws+"s3://"+a.bucket()+"/"+prefix+"outbox/ ./browse-"+id+"/outbox/")
 	}
-	if err := a.Session.Archive.Put(ctx, prefix+"answer.md", answer); err != nil {
-		errs = append(errs, err)
+	for _, s := range r.Sessions {
+		out = append(out, aws+"s3://"+DownloadsBucket+"/"+s.ID+"/ ./browse-"+id+"/downloads-"+s.ID+"/")
 	}
-	for _, f := range files {
-		if err := a.Session.Archive.Put(ctx, prefix+"outbox/"+f.Name, f.Body); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if err := errors.Join(errs...); err != nil {
-		activity.GetLogger(ctx).Warn("Archiving a browse task failed", "task", id, "error", err)
-		return "not archived: " + err.Error()
-	}
-	return "agent-sessions bucket, " + prefix
+	return out
 }
 
-func (a *Activities) execHeartbeating(ctx context.Context, name string, argv []string) (gateway.ExecResult, error) {
+func (a *Activities) bucket() string {
+	if a.Bucket == "" {
+		return "agent-sessions"
+	}
+	return a.Bucket
+}
+
+// archive stores pi's session log and its whole answer under prefix. It
+// returns where, or what failed: an archive that fails does not fail the
+// task.
+func (a *Activities) archive(ctx context.Context, prefix, sandbox string, answer, log []byte, logErr error) string {
+	errs := []error{logErr}
+	if logErr == nil {
+		errs = append(errs, a.Session.Archive.Put(ctx, prefix+sandbox+".jsonl", log))
+	}
+	errs = append(errs, a.Session.Archive.Put(ctx, prefix+"answer.md", answer))
+	if err := errors.Join(errs...); err != nil {
+		if activity.IsActivity(ctx) {
+			activity.GetLogger(ctx).Warn("Archiving a browse task failed", "prefix", prefix, "error", err)
+		}
+		return "not all archived: " + err.Error()
+	}
+	return "s3://" + a.bucket() + "/" + prefix
+}
+
+// heartbeating runs fn, heartbeating every HeartbeatInterval meanwhile.
+func (a *Activities) heartbeating(ctx context.Context, fn func() error) error {
 	if activity.IsActivity(ctx) {
 		interval := a.HeartbeatInterval
 		if interval == 0 {
@@ -350,7 +441,7 @@ func (a *Activities) execHeartbeating(ctx context.Context, name string, argv []s
 			}
 		}()
 	}
-	return a.Session.Gateway.Exec(ctx, name, argv)
+	return fn()
 }
 
 // BrowseCleanup deletes every sandbox of task id, and returns their names.

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 	"time"
@@ -238,3 +239,65 @@ func notReady(name, phase string, cause error) error {
 	}
 	return fmt.Errorf("%s: phase %s: %w (%v)", name, phase, ErrNotReady, cause)
 }
+
+func (c *Client) ExecStream(ctx context.Context, name string, argv []string) (ExecReader, error) {
+	sdk, err := c.client()
+	if err != nil {
+		return nil, err
+	}
+	st, err := sdk.Exec().Stream(ctx, c.Workspace, name, argv)
+	if err != nil {
+		if openshell.IsNotFound(err) {
+			return nil, fmt.Errorf("%s: %w", name, ErrNotFound)
+		}
+		return nil, err
+	}
+	return &execReader{st: st}, nil
+}
+
+// execReader reads the stdout chunks of an SDK exec stream, keeping the
+// first maxStderr bytes of stderr.
+type execReader struct {
+	st     openshell.ExecStream
+	buf    []byte
+	stderr []byte
+	done   bool
+}
+
+const maxStderr = 4096
+
+func (r *execReader) Read(p []byte) (int, error) {
+	for len(r.buf) == 0 {
+		if r.done {
+			return 0, io.EOF
+		}
+		ch, err := r.st.Next()
+		if errors.Is(err, io.EOF) {
+			r.done = true
+			return 0, io.EOF
+		}
+		if err != nil {
+			return 0, err
+		}
+		if ch.Stream == openshell.StreamStderr {
+			if n := maxStderr - len(r.stderr); n > 0 {
+				r.stderr = append(r.stderr, ch.Data[:min(n, len(ch.Data))]...)
+			}
+			continue
+		}
+		r.buf = ch.Data
+	}
+	n := copy(p, r.buf)
+	r.buf = r.buf[n:]
+	return n, nil
+}
+
+func (r *execReader) Wait() (int, []byte, error) {
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		return -1, r.stderr, err
+	}
+	code, err := r.st.ExitCode()
+	return code, r.stderr, err
+}
+
+func (r *execReader) Close() error { return r.st.Close() }

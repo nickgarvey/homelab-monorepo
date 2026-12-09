@@ -10,7 +10,7 @@ buildGoModule {
   pname = "habit-cli";
   version = "0.1.0";
   src = ./.;
-  vendorHash = "sha256-eK9d8tUgAOBDErDATaf0uQxBCsL9/1QY+BfDcus2HPo=";
+  vendorHash = "sha256-oFrr83kDmEMIX6jo8czPOSTZEbwW8LGysrabRosS1IQ=";
   # internal/habitadmin, the admin chat, tests its store against the same
   # PostgREST.
   subPackages = [ "cmd/habit" "internal/habitadmin" ];

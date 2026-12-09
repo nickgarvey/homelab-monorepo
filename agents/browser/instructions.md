@@ -39,6 +39,14 @@ or submit forms with personal data unless the task asks for exactly that.
 
 ## Files
 
-To hand back something longer than the answer (a table, a list of results,
-raw data), write it to /sandbox/outbox/ as text, CSV or JSON, and name it in
-your answer. Files there are returned with the answer.
+Files are delivered to whoever asked, whatever their size; your answer only
+needs to name them.
+
+- What the browser downloads (a link to a file, an export button, a
+  dataset) is kept when the session ends, with nothing more to do: let the
+  download finish before you end the session. `browser_navigate` to a file
+  URL reports "Download is starting"; that is the download, not an error.
+  Wait a little for large files (`browser_wait_for`).
+- What you produce yourself (a table, scraped results, raw data) goes in
+  /sandbox/outbox/, as text, CSV, JSON or any other format. The sandbox has
+  about 1.5 GB of room.

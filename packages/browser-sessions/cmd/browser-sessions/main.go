@@ -87,7 +87,7 @@ func run(log *slog.Logger) error {
 	// Downloads are kept in RGW when RGW_ENDPOINT is set; credentials come from
 	// the AWS SDK's environment (a web identity: the pod's JWT-SVID and a role).
 	var store downloads.Store
-	downloadsAt := ""
+	downloadsAt, downloadsOn := "", ""
 	if endpoint := env("RGW_ENDPOINT", ""); endpoint != "" {
 		bucket := env("DOWNLOADS_BUCKET", "browser-downloads")
 		s3, err := downloads.NewS3(context.Background(), endpoint, bucket)
@@ -100,7 +100,8 @@ func run(log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		store, downloadsAt = s3, "s3://"+bucket+" on "+endpoint
+		store, downloadsAt = s3, "s3://"+bucket
+		downloadsOn = endpoint
 	}
 
 	vms, err := incusvm.Connect(env("INCUS_URL", "https://incus.home.garvey.sh:8443"), cert, key,
@@ -130,7 +131,7 @@ func run(log *slog.Logger) error {
 		}
 	}
 
-	srv, err := mcpserver.New(mgr, fwd, downloadsAt)
+	srv, err := mcpserver.New(mgr, fwd, downloadsAt, downloadsOn)
 	if err != nil {
 		return err
 	}
