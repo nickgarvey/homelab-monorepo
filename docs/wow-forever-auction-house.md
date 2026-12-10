@@ -842,6 +842,30 @@ rule), so they need not be tested again on this data:
   over 110 (68 of 91 items passed on one day; median gap 1 hour); only Blue
   Pearl recurred. The reversed recipes screen made about 1g a day, pets and
   writs lost.
+- **Buying raid reagents on a rising trend** (measured 2026-12-10 over
+  2026-11-29 to 12-10 04:53 UTC, walk-forward at 8h checks from 12-03).
+  The set is the 151 items that level-55+ rare and epic crafted gear, the
+  top enchants, raid flasks, elixirs, potions and food, oils, stones and
+  armour kits use, directly or through an intermediate (Arcanite Bar from
+  Arcane Crystal, the flasks from Black Lotus, Cured Rugged Hide from
+  Refined Deeprock Salt); 123 once vendor-sold items are left out. Rules:
+  every item; the 24h median floor 10% or 20% over its median 3-4 days
+  before; real buys in the last 48h 30% over the 48h before; both; and
+  the fallers. Bought on 110 by walking its listings, sized to 30% of the
+  sell house's real buys a day, then listed at the floor every 8h
+  (deposits paid) on 110 or 116, either at once for 24-72h or after
+  holding 24-72h, selling half the real buys in hours when the floor was
+  at or over our price, leftovers at the later floor less the cut and
+  10%. Every variant on 110 lost 5-18%: the best, holding 72h after a 20%
+  rise, -5.3% on 9 decisions. On 116 all lost 2-50% but one rule whose
+  whole profit was Light Feather (2c to 15-20c on thousands of units).
+  The signal fires after the step: Black Lotus (10g to 16-17g on 12-01
+  to 12-03, flat after), the flasks and Dark Iron Bar lost what the
+  steady climbers Living Essence (1g to 7g) and Pristine Scale (20s to
+  90s) made. Raid herbs rose 60-130% over the period (Blindweed,
+  Gromsblood, Wintersbite, Arthas' Tears) in steps no rule on past
+  prices caught, as with the elixirs above. A buy rule on these needs a
+  signal ahead of the step, such as a known raid or patch date.
 
 Which rules leave the bankroll idle (measured 2026-12-09 on the 07:20 UTC
 dry run at 8h, by loosening one rule at a time in a copy of wow-trade): the
