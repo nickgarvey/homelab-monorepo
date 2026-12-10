@@ -936,7 +936,8 @@ What a profession would earn, measured 2026-12-10 on 110 (inputs at the
 7-9 Dec median floors or a vendor price; gear at the gear model's
 sale-chance-weighted price and expected sales a day over 5-9 Dec;
 commodities at their floor and real buys over 3-9 Dec). Cooldowns are
-Classic's and not checked in Forever.
+forever-db's spell data: Mooncloth 95h, at a moonwell; Transmute: Arcanite
+and Legionite 47h, Undeath to Water 23h, on the shared transmute cooldown.
 
 | Craft | Profession | Mats | Sells | Margin | Sold a day on 110 | Gated by |
 |---|---|---|---|---|---|---|
@@ -958,6 +959,20 @@ The crafted raid epics sell in volume (Sageblade 5.5 a day at about
 690g) but on margins of 5-15% of their price, inside the noise of a
 week's sales; the gated commodities (Mooncloth, the transmutes) keep
 their margin every day.
+
+Getting there (forever-db trainer, recipe and skill data; route priced
+2026-12-10 at 110's 7-9 Dec floors, each point on the cheapest recipe per
+expected skill-up from trainers, vendor recipes (1g where the price is not
+recorded) and Classic's starter recipes, products credited at 60% of 110's
+floor where they sell 20+ a week, else at vendor): Artisan, the rank past
+225, needs skill 200 and, for Alchemy, character level 35 (forever-db gives
+no level for Artisan Tailoring). Tailoring to 230, where Pattern: Mooncloth
+(Qia and Evie Whirlbrew, Everlook) can be learned, cost about 65g in about
+520 crafts, mostly Bolt of Silk Cloth (450, 35g); to 250 about 92g.
+Alchemy to 275 for Recipe: Transmute Arcanite (Alchemist Pestlezugg,
+Gadgetzan) cost about 26g in about 400 crafts. Recipes that forever-db lists
+with no trainer or vendor at skill 1 (Discolored Healing Potion, Viridian
+Dye) would cut Alchemy to about 19g if they are known from the start.
 
 ## Methods and allocation
 
