@@ -162,6 +162,20 @@
       "GearQuestForever_WARRIOR"
     ]
   },
+  "gearscore-forever": {
+    "project": 1709249,
+    "file": 10047917,
+    "version": "Gearscore_Foreverv1.4.0.zip",
+    "fileName": "Gearscore_Foreverv1.4.0.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10047/917/Gearscore_Foreverv1.4.0.zip",
+    "hash": "sha256-kugW7NzY8MIrd8A13de0aUTUIU7riZlKa4dt8QL2V4M=",
+    "zipFolders": [
+      "Gearscore_Forever"
+    ],
+    "folders": [
+      "Gearscore_Forever"
+    ]
+  },
   "journalator": {
     "project": 453921,
     "file": 10124451,
