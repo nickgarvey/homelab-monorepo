@@ -885,6 +885,31 @@ rule), so they need not be tested again on this data:
   of the Timbermaw 33-83g (a reputation recipe) while Living Essence rose
   sixfold. Enchants sell as a service, not on the auction house, so their
   demand for shards and essences is not seen.
+- **Trading along crafting chains without crafting** (measured 2026-12-10
+  over 2026-11-29 to 12-10, walk-forward at 8h checks, buys walked
+  through the listings, deposits, the cut, sales only to real buys,
+  leftovers at the later floor less the cut and 10%). Three ideas, all
+  losing:
+  - Crafted commodities priced under their cheapest recipe's input cost
+    (inputs at their 24h median floor, or a vendor price). Daily medians
+    suggest a pull toward cost (on 110, outputs 10%+ under cost and near
+    their own 3-day median rose a median 17% over 3 days, against 8% at
+    cost and -1% over it, in both halves), but it can't be taken: listed
+    at the input cost, 25-40% sold within 72-120h, and the rules lost
+    21-46% on 110 (every crafted output bought: -17%). Listed at the floor
+    each check instead, a copy sells at once when the price holds or
+    rises and is relisted lower when it falls, so the realised price was
+    6% under cost though floors rose 3% in 24h and 10% in 72h on average.
+    On 116 every variant lost 40-80%, mostly deposits.
+  - An input-cost jump (10%+ in a day) with the output flat: on 110 the
+    output's next 3 days were no better than with flat input costs (median
+    +14% on 19 cases against +8% on 107, both in a rising week).
+  - Raid recipe items (plans, patterns and recipes for the gear, enchants
+    and consumables above) carried 110 to 116 with the recipes screen's
+    sale rule, the 10g cap lifted: -4% to -47% at every setting; over 10g,
+    0-50% sold. 116's 1.5-2.5x premium on these (Sageblade plans 55g
+    against 100g, Lionheart Helm 220g against 400g) rests on 3-9 sales a
+    week, and most of the big plans never had 2 sales on 2 days.
 
 Which rules leave the bankroll idle (measured 2026-12-09 on the 07:20 UTC
 dry run at 8h, by loosening one rule at a time in a copy of wow-trade): the
@@ -901,7 +926,38 @@ at 30% (the user's call, 2026-12-09); re-measure after the raids open.
 
 ## Crafting
 
-There is no crafts method: the user has no crafting professions.
+There is no crafts method: the user has no crafting professions. What
+the chains pay goes to crafters, where crafting is gated; where anyone
+can craft, outputs and inputs move together (Ideas tested and dropped,
+'Buying raid reagents on a rising trend' and 'Trading along crafting
+chains').
+
+What a profession would earn, measured 2026-12-10 on 110 (inputs at the
+7-9 Dec median floors or a vendor price; gear at the gear model's
+sale-chance-weighted price and expected sales a day over 5-9 Dec;
+commodities at their floor and real buys over 3-9 Dec). Cooldowns are
+Classic's and not checked in Forever.
+
+| Craft | Profession | Mats | Sells | Margin | Sold a day on 110 | Gated by |
+|---|---|---|---|---|---|---|
+| Mooncloth | Tailoring | 1.44g | 54.5g | 50g | 11 | 4-day cooldown |
+| Transmute: Arcanite | Alchemy | 11.5g | 33g | 20g | 13 | cooldown |
+| Transmute: Legionite | Alchemy | 19g | 41g | 20g | 4 | cooldown |
+| Transmute: Undeath to Water | Alchemy | 45s | 6.4g | 5.6g | 81 | cooldown |
+| Stronghold Gauntlets | Blacksmithing | 569g | 893g | 280g | 1.1 | plans (drop, 40g on 110) |
+| Belt of the Archmage | Tailoring | 542g | 655g | 80g | 2.9 | pattern (drop, 170g) |
+| Stalwart Helm | Blacksmithing | 516g | 625g | 78g | 2.9 | plans (drop, not listed) |
+| Gloves of Spell Mastery | Tailoring | 470g | 606g | 106g | 1.8 | pattern (drop, 29g) |
+| Mantle of the Timbermaw | Tailoring | 313g | 397g | 63g | 3.1 | Timbermaw vendor |
+| Sageblade | Blacksmithing | 618g | 691g | 39g | 5.5 | plans (drop, 55g) |
+| Mongoose Boots | Leatherworking | 58g | 95g | 32g | 4.4 | pattern (drop, not listed) |
+| Timbermaw Brawlers | Leatherworking | 91g | 123g | 26g | 6.0 | Timbermaw vendor |
+| Stormshroud Gloves | Leatherworking | 89g | 121g | 26g | 3.5 | pattern (drop, 108g) |
+
+The crafted raid epics sell in volume (Sageblade 5.5 a day at about
+690g) but on margins of 5-15% of their price, inside the noise of a
+week's sales; the gated commodities (Mooncloth, the transmutes) keep
+their margin every day.
 
 ## Methods and allocation
 
