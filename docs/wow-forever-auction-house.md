@@ -864,8 +864,15 @@ rule), so they need not be tested again on this data:
   steady climbers Living Essence (1g to 7g) and Pristine Scale (20s to
   90s) made. Raid herbs rose 60-130% over the period (Blindweed,
   Gromsblood, Wintersbite, Arthas' Tears) in steps no rule on past
-  prices caught, as with the elixirs above. A buy rule on these needs a
-  signal ahead of the step, such as a known raid or patch date.
+  prices caught, as with the elixirs above. Supply tells the two apart:
+  the climbers' listings fell (Living Essence 520 to 238 units, Pristine
+  Scale 1,272 to 852) while the stalled ones' grew (Black Lotus 250 to
+  752, Dark Iron Bar 458 to 1,094). A rise of 15%+ over two days with
+  listings up lost 7-19% on 110 at every horizon; daily medians up two
+  days running, 15%+ in all, with listings down, held 120h and sold on
+  110, made +25% (254g on 1,010g), but over only 6 decisions (12-02 to
+  12-04, none left to test it on) and mostly from Living Essence,
+  Blindweed and Pristine Scale; held 24-72h it lost 4-11%.
 
 Which rules leave the bankroll idle (measured 2026-12-09 on the 07:20 UTC
 dry run at 8h, by loosening one rule at a time in a copy of wow-trade): the
