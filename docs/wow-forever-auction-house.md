@@ -1018,6 +1018,15 @@ Measured 2026-12-10 over 2026-11-29 to 12-10 on 110 and 116 (commodities).
   cover lost 18-28% on 110 at every exit (controls with over 2 days lost
   13-19%), 52-89% on 116 (walk-forward 8h checks, buys capped at the units
   within 3% of the floor).
+- **Nor does it improve carry.** Replaying carry's rules (sale price,
+  jump guard, 4 fill hours, 30% sizing, net, ROI and break-even minimums)
+  at 15 checks from 12-02 to 12-07, listing at 116's floor for 72h: 665
+  picks, 1,670g, +31% (each half +23% and +37%); by 116's cover at the
+  buy +28%, +28%, +21%, +30% and +52% from under half a day to over 4
+  days, so dropping high cover gives up profit. The bank alt's 438 carry
+  lots agree: +34% to +45% on the cost of what sold in every cover band.
+  Sizing from reconstructed buys in place of partial fills spent 2,307g
+  for +572g (+25%): the extra 637g made 54g, about 8.5% over 72h.
 
 ## Methods and allocation
 
