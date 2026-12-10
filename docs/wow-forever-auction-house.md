@@ -873,6 +873,18 @@ rule), so they need not be tested again on this data:
   110, made +25% (254g on 1,010g), but over only 6 decisions (12-02 to
   12-04, none left to test it on) and mostly from Living Essence,
   Blindweed and Pristine Scale; held 24-72h it lost 4-11%.
+  Crafting margins don't lead these inputs either (2026-12-10, daily
+  110 medians, output × 0.95 less the reagents, every recipe whose output
+  and reagents are listed on 110): across 1,274-1,560 input-days the input's
+  price change over the next 1-3 days was the same whatever its best
+  recipe's margin. Where crafting is open to anyone the pipeline is in
+  step: the flasks made 1-4g a craft while Black Lotus went from 10g to
+  16g, and the elixirs and potions on Blindweed and Gromsblood made 0-0.7g.
+  Where it is gated the margin persists without moving the input:
+  Transmute: Arcanite made 19-22g a craft every day (a cooldown), Mantle
+  of the Timbermaw 33-83g (a reputation recipe) while Living Essence rose
+  sixfold. Enchants sell as a service, not on the auction house, so their
+  demand for shards and essences is not seen.
 
 Which rules leave the bankroll idle (measured 2026-12-09 on the 07:20 UTC
 dry run at 8h, by loosening one rule at a time in a copy of wow-trade): the
