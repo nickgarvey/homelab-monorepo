@@ -1026,7 +1026,13 @@ Measured 2026-12-10 over 2026-11-29 to 12-10 on 110 and 116 (commodities).
   days, so dropping high cover gives up profit. The bank alt's 438 carry
   lots agree: +34% to +45% on the cost of what sold in every cover band.
   Sizing from reconstructed buys in place of partial fills spent 2,307g
-  for +572g (+25%): the extra 637g made 54g, about 8.5% over 72h.
+  for +572g (+25%): the extra 637g made 54g, about 8.5% over 72h. The
+  replay leaves out the scan's buy check, own sell-through, faction-only
+  demand, the tier and item caps, bag slots and carry's budget, so it
+  picked about 3x what carry does: a median 107g and 42 lines a check,
+  against a median 32g (at the buy limits) in the 39 saved plans with
+  carry lines from 12-04 to 12-10. Its gold figures are upper bounds; the
+  comparison across cover bands is not affected.
 
 ## Methods and allocation
 
