@@ -49,5 +49,8 @@ class DnnSellModel(xgbsell.SellModel):
 
     def fit(self, tr, va):
         warm = getattr(self.a, 'warm', None)  # ckpt.Warm from gear_model.py; research tools train fresh
-        fs = [dnn.fit_dnn(tr, va, COLS, seed=s, warm=warm, name=f'dnn-seed{s}') for s in range(1, SEEDS + 1)]
+        shared = {}  # the encoded rows, made once for the seeds
+        fs = [dnn.fit_dnn(tr, va, COLS, seed=s, warm=warm, name=f'dnn-seed{s}', shared=shared)
+              for s in range(1, SEEDS + 1)]
+        del shared
         return lambda d: np.mean([f(d) for f in fs], axis=0)

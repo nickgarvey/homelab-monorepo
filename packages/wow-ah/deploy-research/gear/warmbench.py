@@ -37,7 +37,9 @@ def sell(L, t, window, warm):
     tr, va = pb.split(L, t)
     tr = tr[tr.first_seen >= known - window]
     t0 = time.time()
-    fs = [dnn.fit_dnn(tr, va, pb.DNN_COLS, seed=s, warm=warm, name=f'dnn-seed{s}') for s in (1, 2, 3)]
+    shared = {}
+    fs = [dnn.fit_dnn(tr, va, pb.DNN_COLS, seed=s, warm=warm, name=f'dnn-seed{s}', shared=shared) for s in (1, 2, 3)]
+    del shared
     return pb.per_house_platt(lambda d: np.mean([f(d) for f in fs], axis=0), va), time.time() - t0
 
 

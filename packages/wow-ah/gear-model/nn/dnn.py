@@ -36,7 +36,7 @@ def _raw(d):
 
 
 # Fine-tuning a warm start: a lower peak rate and fewer epochs than a fresh training.
-WARM_LR, WARM_EPOCHS, WARM_PATIENCE = 3e-4, 10, 3
+WARM_LR, WARM_EPOCHS, WARM_PATIENCE = 3e-4, 10, 1
 
 
 def logloss(y, p):
@@ -45,9 +45,12 @@ def logloss(y, p):
 
 
 def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd=1e-4, id_drop=0.8,
-            epochs=40, batch=16384, lr=1e-3, patience=6, warm=None, name='dnn'):
+            epochs=40, batch=16384, lr=1e-3, patience=6, warm=None, name='dnn', shared=None):
     """warm: a ckpt.Warm, to start from its checkpoint called name and save the result there;
-    without it the network trains from random weights and is not saved."""
+    without it the network trains from random weights and is not saved. shared: one dict passed to
+    every seed's fit on the same tr and va, which then encodes them once (the inputs are the same
+    for each seed whenever their encoders match); drop it once the fits are done, as it holds the
+    encoded rows on the GPU."""
     hp = dict(width=width, blocks=blocks, emb=emb, drop=drop, wd=wd, id_drop=id_drop, batch=batch)
     ck = None
     if warm is not None:
@@ -55,14 +58,18 @@ def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd
         if ck is None:
             warm.note(name, 'fresh', why)
     while True:
-        f = _fit(tr, va, num_cols, seed, hp, epochs, lr, patience, warm, name, ck)
+        f = _fit(tr, va, num_cols, seed, hp, epochs, lr, patience, warm, name, ck, shared)
         if f is not None:
             return f
         ck = None  # the checkpoint no longer fits the market: train fresh
 
 
-def _fit(tr, va, num_cols, seed, hp, epochs, lr, patience, warm, name, ck):
+def _fit(tr, va, num_cols, seed, hp, epochs, lr, patience, warm, name, ck, shared=None):
     """One training, from ck when given; None when ck's skill on va says the market moved."""
+    sh = shared if shared is not None else {}
+    if 'raw_tr' not in sh:
+        sh['raw_tr'], sh['raw_va'] = _raw(tr), _raw(va)
+    raw_tr = sh['raw_tr']
     import torch
     import torch.nn as nn
     import ckpt
@@ -77,7 +84,7 @@ def _fit(tr, va, num_cols, seed, hp, epochs, lr, patience, warm, name, ck):
         # the saved scaling, so each input means to the saved weights what it meant when they were trained
         mu, sd = pd.Series(ck['encoder']['mu']), pd.Series(ck['encoder']['sd'])
         vocab = {}
-        for c, s in _raw(tr).items():
+        for c, s in raw_tr.items():
             vocab[c], n = ckpt.extend_vocab(ck['encoder']['vocab'][c], s)
             added += n if c == 'key' else 0
         lineage = ck['lineage_start']
@@ -85,11 +92,11 @@ def _fit(tr, va, num_cols, seed, hp, epochs, lr, patience, warm, name, ck):
     else:
         xt = tr[num_cols].astype('float32').replace([np.inf, -np.inf], np.nan)
         mu, sd = xt.mean(), xt.std().replace(0, 1).fillna(1)
-        vocab = {c: {ckpt.plain(v): i + 1 for i, v in enumerate(pd.unique(s))} for c, s in _raw(tr).items()}
+        vocab = {c: {ckpt.plain(v): i + 1 for i, v in enumerate(pd.unique(s))} for c, s in raw_tr.items()}
         lineage = warm.data_end if warm is not None else None
 
-    def enc(d):
-        raw = _raw(d)
+    def enc(d, raw=None):
+        raw = raw if raw is not None else _raw(d)
         ids = np.stack([raw[c].map(vocab[c]).fillna(0).astype('int64').values for c in CATS], 1)
         x = ((d[num_cols].astype('float32').replace([np.inf, -np.inf], np.nan) - mu) / sd).fillna(0).clip(-8, 8)
         miss = d[num_cols].isna().astype('float32').values
@@ -122,14 +129,20 @@ def _fit(tr, va, num_cols, seed, hp, epochs, lr, patience, warm, name, ck):
             e = [m(ids[:, j]) for j, m in enumerate(self.embs)]
             return self.out(self.blocks(self.inp(torch.cat([x] + e, 1)))).squeeze(1)
 
-    xtr, itr = enc(tr)
-    ytr = torch.tensor(label(tr).astype('float32'), device=dev)
-    xva, iva = enc(va)
-    yva = label(va)
+    hit = sh.get('enc')
+    if hit is not None and hit[0] == vocab and hit[1].equals(mu) and hit[2].equals(sd):
+        xtr, itr, ytr, xva, iva, yva = hit[3]  # an earlier seed encoded the same rows the same way
+    else:
+        xtr, itr = enc(tr, raw_tr)
+        ytr = torch.tensor(label(tr).astype('float32'), device=dev)
+        xva, iva = enc(va, sh['raw_va'])
+        yva = label(va)
+        if shared is not None:
+            shared['enc'] = (vocab, mu, sd, (xtr, itr, ytr, xva, iva, yva))
     net = Net().to(dev)
     if ck is not None:
         net.load_state_dict(ckpt.grow_embeddings(dict(ck['state']), 'embs.', sizes))
-    opt =torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=wd)
+    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=wd)
     steps = epochs * ((len(xtr) + batch - 1) // batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.1)
     lossf = nn.BCEWithLogitsLoss()

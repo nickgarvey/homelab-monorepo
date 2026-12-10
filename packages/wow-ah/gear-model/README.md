@@ -120,8 +120,10 @@ warm (below).
 The two networks, the deep sell model (`nn/dnn.py`, three seeds) and the
 price network (`nn/pricenet.py`, two), start each run from the last run's
 weights and fine-tune on the current window (a peak rate of 3e-4 for at most
-10 or 30 epochs), instead of training from random weights. `nn/ckpt.py`
-keeps one checkpoint per network and seed in `--models-dir`
+10 or 30 epochs, stopping at the first epoch that does not improve on the
+sell model and after 5 on the price network), instead of training from
+random weights. The three sell-model seeds share one encoding of the
+rows. `nn/ckpt.py` keeps one checkpoint per network and seed in `--models-dir`
 (`<gear-dir>/models`, so `~/.cache/wow-trade/gear/models` for wow-trade):
 the weights, the input scaling and the id vocabularies, which grow with
 keys never seen before (their embedding starts as the "unseen" one). A
@@ -150,12 +152,14 @@ that followed; mean of the 5 rounds after the first:
 
 | | AUC 110 | Log loss 110 | AUC 116 | Log loss 116 | Price network error | Sell model time | Price network time |
 |---|---|---|---|---|---|---|---|
-| Fresh | 0.8705 | 0.2548 | 0.8209 | 0.2683 | 0.3234 | 46 s | 32 s |
-| Warm | 0.8724 | 0.2534 | 0.8227 | 0.2667 | 0.3260 | 21 s | 8 s |
+| Fresh | 0.8703 | 0.2549 | 0.8207 | 0.2684 | 0.3248 | 41 s | 32 s |
+| Warm | 0.8722 | 0.2536 | 0.8236 | 0.2661 | 0.3265 | 10 s | 7 s |
 
-The warm sell model was better in every round on both houses. The warm
-price network's mean |log error| is 0.003 higher (higher in 4 rounds of 5,
-equal in 1); a looser fine-tune (rate 6e-4, 40 epochs) gave the same.
+The warm sell model was better in 8 of the 10 house-rounds (the other two,
+both in the first round, 0.0004 and 0.0002 AUC under); waiting 3 epochs
+instead of 1 after its best gave the same accuracy. The warm price
+network's mean |log error| is 0.002 higher (higher in 4 rounds of 5, lower
+in 1); a looser fine-tune (rate 6e-4, 40 epochs) gave the same.
 
 ## XGBoost sell model
 
