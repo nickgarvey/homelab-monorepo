@@ -128,11 +128,11 @@
   },
   "gearquest-forever": {
     "project": 1698950,
-    "file": 10066447,
-    "version": "v1.4.7",
-    "fileName": "GearQuestForever-v1.4.7.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10066/447/GearQuestForever-v1.4.7.zip",
-    "hash": "sha256-EG8Kw9qbixyoXgjXd+mpDWhZszTqO7iGN+dbtQJKJ/Q=",
+    "file": 10164781,
+    "version": "v1.4.8",
+    "fileName": "GearQuestForever-v1.4.8.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10164/781/GearQuestForever-v1.4.8.zip",
+    "hash": "sha256-csd9MAQDqNtU8ktS1g+O/2r8kpOnL9acoJWJfMMYM4c=",
     "zipFolders": [
       "GearQuestForever",
       "GearQuestForever_DRUID",
@@ -212,11 +212,11 @@
   },
   "questie": {
     "project": 334372,
-    "file": 9980054,
-    "version": "v12.18.0",
-    "fileName": "Questie-v12.18.0.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9980/54/Questie-v12.18.0.zip",
-    "hash": "sha256-6L1VBBkxWZaPfECeTZIZCRrCRZ1KbOyoERbC5N1wZm0=",
+    "file": 10163553,
+    "version": "v12.19.0",
+    "fileName": "Questie-v12.19.0.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10163/553/Questie-v12.19.0.zip",
+    "hash": "sha256-s3m545HzBpot+WMb5ndYAYnELpFkOplEKkXR9y0LURI=",
     "zipFolders": [
       "Questie",
       "QuestieTrace"
@@ -225,16 +225,16 @@
       "Questie",
       "QuestieTrace"
     ],
-    "requiresQuestiedbContract": 5
+    "requiresQuestiedbContract": 6
   },
   "questiedb": {
     "github": "Questie/QuestieDB",
     "asset": "QuestieDB-{version}-all.zip",
-    "tag": "v1.1.11",
-    "version": "1.1.11",
-    "fileName": "QuestieDB-1.1.11-all.zip",
-    "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.11/QuestieDB-1.1.11-all.zip",
-    "hash": "sha256-G5gC6fkGdzuF2dz3D8J6qLP31VQ7UUj2rx16ig8b3no=",
+    "tag": "v1.1.12",
+    "version": "1.1.12",
+    "fileName": "QuestieDB-1.1.12-all.zip",
+    "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.12/QuestieDB-1.1.12-all.zip",
+    "hash": "sha256-L4QBm7zJlDE9CUAmin4BU6fx+oZ+XWF1g3PaOiveWbI=",
     "zipFolders": [
       "QuestieDB"
     ],
@@ -243,7 +243,7 @@
     ],
     "questiedbContract": [
       1,
-      5
+      6
     ]
   }
 }
