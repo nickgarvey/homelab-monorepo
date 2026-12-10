@@ -974,6 +974,47 @@ Gadgetzan) cost about 26g in about 400 crafts. Recipes that forever-db lists
 with no trainer or vendor at skill 1 (Discolored Healing Potion, Viridian
 Dye) would cut Alchemy to about 19g if they are known from the start.
 
+## How prices move: flows and stock cover
+
+Measured 2026-12-10 over 2026-11-29 to 12-10 on 110 and 116 (commodities).
+
+- **Buys are mostly whole listings.** A buyer takes the cheapest listings
+  whole and only part of the last, so partial fills miss most of the
+  buying. Counting also every listing cheaper than a partly bought one that
+  vanished in the same interval, 110 bought about 17M units in the week of
+  12-03 to 12-09 against 4.2M in partial fills (116: 2.2M against 1.2M).
+  New listings (12M units a day on 110) are mostly reposts; fresh supply is
+  the day's change in stock plus its buys.
+- **Crafting is most of the buying of crafting materials.** On 110, the
+  production of what an item goes into (fresh supply of its crafted
+  commodities times the recipe quantities) matches 58% of the gold spent
+  on items used in recipes: all of it for the raid herbs (Dreamfoil,
+  Gromsblood, Plaguebloom, Blindweed, Sungrass, Arthas' Tears), 65% for
+  Black Lotus, about none for Greater Eternal Essence, Large Brilliant
+  Shard and Living Essence (enchants and crafted gear, which this does not
+  count).
+- **A chain moves at once.** End demand moves the product and its materials
+  the same day: on 12-01 flask buying tripled and Black Lotus (10g to 14g)
+  and the flasks (20-23g to 29-33g) rose together. Hourly, 3h returns of a
+  product and its materials' cost correlate 0.09 on 110 (0.33 ore to bars,
+  0.12 alchemy) at no lag and about 0 at every lag from -24h to +24h, and
+  about 0 on 116. Crafters' output the next day does not follow the margin.
+- **Stock cover sets the next day.** Cover is the units listed at the end of
+  a day over its average daily buys. Next-day change of the daily median
+  floor, items with 50+ buys a day: on 110 +2.7% at 0.3 days of cover, 0 at
+  1 day, -3.3% at 4.5 days; on 116 +11.5%, -4% and -15%; the same in both
+  halves. It works mostly as a verdict on the last day's move: a rise with
+  high cover reverses (110 -14%, 116 -24% the next day), a fall with low
+  cover recovers (+5%, +19%). Living Essence climbed sixfold at 0.2-0.5
+  days of cover; Dark Iron Bar fell once its stock reached 5 days.
+- **None of it trades on one house.** A round trip on 110 costs about
+  12-16% (cut, deposits, buying through the listings, units left unsold),
+  more than these moves; on 116 the 15% cut and full-vendor-price deposits
+  cost more than its larger moves. Buying dips with under half a day of
+  cover lost 18-28% on 110 at every exit (controls with over 2 days lost
+  13-19%), 52-89% on 116 (walk-forward 8h checks, buys capped at the units
+  within 3% of the floor).
+
 ## Methods and allocation
 
 Trades are picked by methods, and the gold is spread across them as asset
