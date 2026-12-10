@@ -346,3 +346,20 @@ func TestLiveDrop(t *testing.T) {
 		t.Error("no snapshot: unchecked")
 	}
 }
+
+func TestTrainingNote(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "training.json")
+	if got := trainingNote(p); got != "" {
+		t.Errorf("missing file: %q", got)
+	}
+	os.WriteFile(p, []byte(`{
+ "dnn-seed1": {"mode": "warm", "why": null, "start": "2026-12-09 17:00:00.123+00:00", "new_keys": 12, "epochs": 4},
+ "dnn-seed2": {"mode": "warm", "why": null, "start": "2026-12-09 17:00:00+00:00", "new_keys": 12, "epochs": 5},
+ "pricenet-seed1": {"mode": "fresh", "why": "the model code changed"}
+}`), 0o644)
+	want := "2 networks warm-started from 2026-12-09 17:00 UTC; trained fresh: pricenet-seed1 (the model code changed)"
+	if got := trainingNote(p); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}

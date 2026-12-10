@@ -556,7 +556,11 @@ rest). The rules, and why:
   model in the 8h replay. Its p is then recalibrated on the screen's own
   candidates of the last 24h, replayed every 4h and settled on whether their
   first 8h listing would have sold, by route and list price ÷ median sale. A
-  candidate needs that p at or above its break-even.
+  candidate needs that p at or above its break-even. The network and the
+  price network start each run from the last run's weights and fine-tune on
+  the window; they train fresh after a code change, when the market moves
+  (validation skill over 10% under what it was), after 7 days, or with
+  `plan --gear-fresh` (gear-model README, "Warm starts").
   `WOW_TRADE_GEAR_SELL=xgb` uses the XGBoost sell model instead (`nn/xgbsell.py`),
   `market` the key's own 8h sales ÷ new listings, times the share of sales
   that look real, capped at 60%. The gear screen marks p's source `dnn`,

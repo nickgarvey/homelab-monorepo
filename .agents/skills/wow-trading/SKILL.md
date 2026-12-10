@@ -64,8 +64,10 @@ give a cap (`--cap GOLD`).
    (`--dry-run` only when they ask for a preview, or for a review-only
    question). Spends the deployable gold on the methods' picks, most underweight method
    first; what the methods leave undeployed overflows into the graduated
-   ones. `--no-gear` skips the gear model (about 2 minutes; its output is
-   reused for an hour). Its markdown ends with each screen's evidence and
+   ones. `--no-gear` skips the gear model (about a minute; its output is
+   reused for an hour; its networks fine-tune from the last run, and
+   `--gear-fresh` retrains them from scratch, only when the user asks or the
+   gear note looks wrong). Its markdown ends with each screen's evidence and
    drops, and carry's three tier tables sized to the same budget (see
    "Report"). Present them with your checks.
 6. **The scan**: `plan` first runs a buy check on the user's Alliance

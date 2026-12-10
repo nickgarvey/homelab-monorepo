@@ -101,13 +101,38 @@ def _raw(d):
             'sfx': d.sfx.astype(str), 'house': d.house.astype('int64')}
 
 
+# Fine-tuning a warm start: a lower peak rate and fewer epochs than a fresh training.
+WARM_LR, WARM_EPOCHS, WARM_PATIENCE = 3e-4, 30, 5
+
+
 def fit(S, T, seed=1, width=512, blocks=4, emb=16, drop=0.1, wd=1e-4, id_drop=0.8, epochs=60, batch=8192,
-        lr=1e-3, patience=8, val_share=0.1, recency_days=None):
+        lr=1e-3, patience=8, val_share=0.1, recency_days=None, warm=None, name='pricenet'):
     """Trains on sales S (with T's inputs) and returns predict(rows with house, item_id, bonus) -> log
     price. The last val_share of S by time early-stops it. With recency_days, sales are weighted down
-    by age (half-weight at that many days before the newest)."""
+    by age (half-weight at that many days before the newest). warm: a ckpt.Warm, to start from its
+    checkpoint called name and save the result there."""
+    hp = dict(width=width, blocks=blocks, emb=emb, drop=drop, wd=wd, id_drop=id_drop, batch=batch,
+              val_share=val_share, recency_days=recency_days)
+    ck = None
+    if warm is not None:
+        ck, why = warm.load(name, hp, num_cols(T))
+        if ck is None:
+            warm.note(name, 'fresh', why)
+    while True:
+        f = _fit(S, T, seed, hp, epochs, lr, patience, warm, name, ck)
+        if f is not None:
+            return f
+        ck = None  # the checkpoint no longer fits the market: train fresh
+
+
+def _fit(S, T, seed, hp, epochs, lr, patience, warm, name, ck):
+    """One training, from ck when given; None when ck's skill on the validation sales says the market
+    moved."""
     import torch
     import torch.nn as nn
+    import ckpt
+    width, blocks, emb, drop, wd, id_drop, batch, val_share, recency_days = (
+        hp[k] for k in ('width', 'blocks', 'emb', 'drop', 'wd', 'id_drop', 'batch', 'val_share', 'recency_days'))
     torch.manual_seed(seed)
     np.random.seed(seed)
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -115,10 +140,22 @@ def fit(S, T, seed=1, width=512, blocks=4, emb=16, drop=0.1, wd=1e-4, id_drop=0.
     D = S.merge(T, on=['item_id', 'bonus'], how='inner').sort_values('last_seen').reset_index(drop=True)
     cut = int(len(D) * (1 - val_share))
     tr, va = D.iloc[:cut], D.iloc[cut:]
-    mu = tr[cols].astype('float32').mean()
-    sd = tr[cols].astype('float32').std().replace(0, 1).fillna(1)
-    vocab = {c: {v: i + 1 for i, v in enumerate(pd.unique(s))} for c, s in _raw(tr).items()}
-    ymu = float(np.average(tr.lp, weights=tr.p_sale))
+    added = 0
+    if ck is not None:
+        # the saved scaling and mean, so each input means to the saved weights what it did in training
+        mu, sd, ymu = pd.Series(ck['encoder']['mu']), pd.Series(ck['encoder']['sd']), ck['encoder']['ymu']
+        vocab = {}
+        for c, s in _raw(tr).items():
+            vocab[c], n = ckpt.extend_vocab(ck['encoder']['vocab'][c], s)
+            added += n if c == 'key' else 0
+        lineage = ck['lineage_start']
+        epochs, lr, patience = WARM_EPOCHS, WARM_LR, WARM_PATIENCE
+    else:
+        mu = tr[cols].astype('float32').mean()
+        sd = tr[cols].astype('float32').std().replace(0, 1).fillna(1)
+        vocab = {c: {ckpt.plain(v): i + 1 for i, v in enumerate(pd.unique(s))} for c, s in _raw(tr).items()}
+        ymu = float(np.average(tr.lp, weights=tr.p_sale))
+        lineage = warm.data_end if warm is not None else None
 
     def enc(d):
         raw = _raw(d)
@@ -165,6 +202,8 @@ def fit(S, T, seed=1, width=512, blocks=4, emb=16, drop=0.1, wd=1e-4, id_drop=0.
     yva = torch.tensor(va.lp.values.astype('float32'), device=dev)
     wva = torch.tensor(va.p_sale.values.astype('float32'), device=dev)
     net = Net().to(dev)
+    if ck is not None:
+        net.load_state_dict(ckpt.grow_embeddings(dict(ck['state']), 'embs.', sizes))
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=wd)
     steps = epochs * ((len(xtr) + batch - 1) // batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.1)
@@ -178,7 +217,18 @@ def fit(S, T, seed=1, width=512, blocks=4, emb=16, drop=0.1, wd=1e-4, id_drop=0.
                 out.append(net(x[s:s + 131072], ids[s:s + 131072]))
         return torch.cat(out)
 
+    def val_error():
+        return float(((predict_t(xva, iva) - yva).abs() * wva).sum() / wva.sum())
+
     best, best_state, bad, ep = 1e9, None, 0, 0
+    # the baseline for skill: every validation sale priced at their mean
+    base = float(((yva - (yva * wva).sum() / wva.sum()).abs() * wva).sum() / wva.sum())
+    if ck is not None:
+        # the loaded model as it is: today's starting point, and the drift check
+        best = val_error()
+        if warm.drift(name, ck, 1 - best / base):
+            return None
+        best_state = {k: t.detach().clone() for k, t in net.state_dict().items()}
     for ep in range(epochs):
         net.train()
         perm = torch.randperm(len(xtr), device=dev)
@@ -193,7 +243,7 @@ def fit(S, T, seed=1, width=512, blocks=4, emb=16, drop=0.1, wd=1e-4, id_drop=0.
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
             opt.step()
             sched.step()
-        v = float(((predict_t(xva, iva) - yva).abs() * wva).sum() / wva.sum())
+        v = val_error()
         if v < best - 1e-4:
             best, bad = v, 0
             best_state = {k: t.detach().clone() for k, t in net.state_dict().items()}
@@ -203,6 +253,12 @@ def fit(S, T, seed=1, width=512, blocks=4, emb=16, drop=0.1, wd=1e-4, id_drop=0.
                 break
     net.load_state_dict(best_state)
     log(f'  pricenet on {dev}: {len(tr)} sales, val mean |log error| {best:.3f}, epoch {ep + 1}')
+    if warm is not None:
+        if ck is not None:
+            warm.note(name, 'warm', None, start=ck['trained_through'], skill=warm.skills.get(name), new_keys=added,
+                      epochs=ep + 1)
+        warm.save(name, best_state, dict(mu=mu.to_dict(), sd=sd.to_dict(), ymu=ymu, vocab=vocab), hp, cols,
+                  1 - best / base, lineage)
 
     def predict(rows):
         d = rows[['house', 'item_id', 'bonus']].astype('int64').merge(T, on=['item_id', 'bonus'], how='left')

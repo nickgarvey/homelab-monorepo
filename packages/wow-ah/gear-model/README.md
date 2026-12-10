@@ -111,8 +111,51 @@ the XGBoost sell model's training, Platt calibration and recalibration on
 replayed candidates (below), with the network of `nn/dnn.py` (the mean of
 three trainings, about 40 s together on the RTX 5090) in place of XGBoost,
 on the same features plus the peer price features. Why it was chosen:
-"Peer price". With it and the price network a gear run takes about 2
-minutes.
+"Peer price". With it and the price network a gear run takes about 1.5
+minutes when the networks train fresh and under a minute when they start
+warm (below).
+
+## Warm starts
+
+The two networks, the deep sell model (`nn/dnn.py`, three seeds) and the
+price network (`nn/pricenet.py`, two), start each run from the last run's
+weights and fine-tune on the current window (a peak rate of 3e-4 for at most
+10 or 30 epochs), instead of training from random weights. `nn/ckpt.py`
+keeps one checkpoint per network and seed in `--models-dir`
+(`<gear-dir>/models`, so `~/.cache/wow-trade/gear/models` for wow-trade):
+the weights, the input scaling and the id vocabularies, which grow with
+keys never seen before (their embedding starts as the "unseen" one). A
+run saves its checkpoints only when it finishes. The calibration and the
+recalibration on candidates are refit every run as before. The loaded model
+is scored on today's validation set before fine-tuning, so the result is
+never worse than it on that set. `<out>/training.json` says how each network
+was trained, and wow-trade adds it to the gear note.
+
+A network trains fresh instead when:
+
+- there is no checkpoint, or it was saved by different code: a hash of
+  `gear_model.py`, `auctions.sql` and the files of `nn/` that build the
+  features and networks is stored with it, so any change to them retrains;
+- the market moved: the loaded model's validation skill (1 − loss ÷ the loss
+  of predicting the mean) is over 10% (`--drift-limit`) under the skill it
+  had when saved. Between 12h rounds it moved at most 4%;
+- its chain of warm starts began more than 7 days before the data
+  (`--max-lineage-days`);
+- asked: `--fresh`, or `wow-trade plan --gear-fresh`.
+
+Measured on 2026-12-09 with `deploy-research/gear/warmbench.py`: every 12h
+from 12-07 00:00 to 12-09 12:00 UTC, each network trained fresh and warm (the
+chain started on 12-07 00:00) on the same 5-day window, scored on the 12h
+that followed; mean of the 5 rounds after the first:
+
+| | AUC 110 | Log loss 110 | AUC 116 | Log loss 116 | Price network error | Sell model time | Price network time |
+|---|---|---|---|---|---|---|---|
+| Fresh | 0.8705 | 0.2548 | 0.8209 | 0.2683 | 0.3234 | 46 s | 32 s |
+| Warm | 0.8724 | 0.2534 | 0.8227 | 0.2667 | 0.3260 | 21 s | 8 s |
+
+The warm sell model was better in every round on both houses. The warm
+price network's mean |log error| is 0.003 higher (higher in 4 rounds of 5,
+equal in 1); a looser fine-tune (rate 6e-4, 40 epochs) gave the same.
 
 ## XGBoost sell model
 

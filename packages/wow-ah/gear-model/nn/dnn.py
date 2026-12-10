@@ -35,17 +35,58 @@ def _raw(d):
             'quality': d.quality.astype(str), 'band': d.band.astype(str), 'house': d.house.astype('int64')}
 
 
+# Fine-tuning a warm start: a lower peak rate and fewer epochs than a fresh training.
+WARM_LR, WARM_EPOCHS, WARM_PATIENCE = 3e-4, 10, 3
+
+
+def logloss(y, p):
+    p = np.clip(p, EPS, 1 - EPS)
+    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
+
+
 def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd=1e-4, id_drop=0.8,
-            epochs=40, batch=16384, lr=1e-3, patience=6):
+            epochs=40, batch=16384, lr=1e-3, patience=6, warm=None, name='dnn'):
+    """warm: a ckpt.Warm, to start from its checkpoint called name and save the result there;
+    without it the network trains from random weights and is not saved."""
+    hp = dict(width=width, blocks=blocks, emb=emb, drop=drop, wd=wd, id_drop=id_drop, batch=batch)
+    ck = None
+    if warm is not None:
+        ck, why = warm.load(name, hp, num_cols)
+        if ck is None:
+            warm.note(name, 'fresh', why)
+    while True:
+        f = _fit(tr, va, num_cols, seed, hp, epochs, lr, patience, warm, name, ck)
+        if f is not None:
+            return f
+        ck = None  # the checkpoint no longer fits the market: train fresh
+
+
+def _fit(tr, va, num_cols, seed, hp, epochs, lr, patience, warm, name, ck):
+    """One training, from ck when given; None when ck's skill on va says the market moved."""
     import torch
     import torch.nn as nn
+    import ckpt
+    width, blocks, emb, drop, wd, id_drop, batch = (
+        hp[k] for k in ('width', 'blocks', 'emb', 'drop', 'wd', 'id_drop', 'batch'))
     torch.manual_seed(seed)
     np.random.seed(seed)
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
 
-    xt = tr[num_cols].astype('float32').replace([np.inf, -np.inf], np.nan)
-    mu, sd = xt.mean(), xt.std().replace(0, 1).fillna(1)
-    vocab = {c: {v: i + 1 for i, v in enumerate(pd.unique(s))} for c, s in _raw(tr).items()}
+    added = 0
+    if ck is not None:
+        # the saved scaling, so each input means to the saved weights what it meant when they were trained
+        mu, sd = pd.Series(ck['encoder']['mu']), pd.Series(ck['encoder']['sd'])
+        vocab = {}
+        for c, s in _raw(tr).items():
+            vocab[c], n = ckpt.extend_vocab(ck['encoder']['vocab'][c], s)
+            added += n if c == 'key' else 0
+        lineage = ck['lineage_start']
+        epochs, lr, patience = WARM_EPOCHS, WARM_LR, WARM_PATIENCE
+    else:
+        xt = tr[num_cols].astype('float32').replace([np.inf, -np.inf], np.nan)
+        mu, sd = xt.mean(), xt.std().replace(0, 1).fillna(1)
+        vocab = {c: {ckpt.plain(v): i + 1 for i, v in enumerate(pd.unique(s))} for c, s in _raw(tr).items()}
+        lineage = warm.data_end if warm is not None else None
 
     def enc(d):
         raw = _raw(d)
@@ -86,7 +127,9 @@ def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd
     xva, iva = enc(va)
     yva = label(va)
     net = Net().to(dev)
-    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=wd)
+    if ck is not None:
+        net.load_state_dict(ckpt.grow_embeddings(dict(ck['state']), 'embs.', sizes))
+    opt =torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=wd)
     steps = epochs * ((len(xtr) + batch - 1) // batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.1)
     lossf = nn.BCEWithLogitsLoss()
@@ -100,6 +143,13 @@ def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd
         return torch.cat(out).float().cpu().numpy()
 
     best, best_state, bad, ep = 1e9, None, 0, 0
+    base = logloss(yva, np.full(len(yva), yva.mean()))
+    if ck is not None:
+        # the loaded model as it is: today's starting point, and the drift check
+        best = logloss(yva, predict(xva, iva))
+        if warm.drift(name, ck, 1 - best / base):
+            return None
+        best_state = {k: v.detach().clone() for k, v in net.state_dict().items()}
     n = len(xtr)
     for ep in range(epochs):
         net.train()
@@ -117,8 +167,7 @@ def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
             opt.step()
             sched.step()
-        pv = np.clip(predict(xva, iva), EPS, 1 - EPS)
-        ll = float(-np.mean(yva * np.log(pv) + (1 - yva) * np.log(1 - pv)))
+        ll = logloss(yva, predict(xva, iva))
         if ll < best - 1e-5:
             best, bad = ll, 0
             best_state = {k: v.detach().clone() for k, v in net.state_dict().items()}
@@ -128,6 +177,12 @@ def fit_dnn(tr, va, num_cols, seed=1, width=512, blocks=4, emb=24, drop=0.15, wd
                 break
     net.load_state_dict(best_state)
     log(f'  dnn on {dev}: {n} rows, best val logloss {best:.4f}, stopped at epoch {ep + 1}')
+    if warm is not None:
+        if ck is not None:
+            warm.note(name, 'warm', None, start=ck['trained_through'], skill=warm.skills.get(name), new_keys=added,
+                      epochs=ep + 1)
+        warm.save(name, best_state, dict(mu=mu.to_dict(), sd=sd.to_dict(), vocab=vocab), hp, num_cols,
+                  1 - best / base, lineage)
 
     def pred(d):
         x, ids = enc(d)

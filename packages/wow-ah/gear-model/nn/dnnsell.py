@@ -48,5 +48,6 @@ class DnnSellModel(xgbsell.SellModel):
         return peers.add_attrs(self.con, peers.add_peer(d))
 
     def fit(self, tr, va):
-        fs = [dnn.fit_dnn(tr, va, COLS, seed=s) for s in range(1, SEEDS + 1)]
+        warm = getattr(self.a, 'warm', None)  # ckpt.Warm from gear_model.py; research tools train fresh
+        fs = [dnn.fit_dnn(tr, va, COLS, seed=s, warm=warm, name=f'dnn-seed{s}') for s in range(1, SEEDS + 1)]
         return lambda d: np.mean([f(d) for f in fs], axis=0)

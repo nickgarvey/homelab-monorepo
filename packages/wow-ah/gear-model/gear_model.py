@@ -238,8 +238,16 @@ def parse_args():
                    'default <gear-dir>/itemdata')
     p.add_argument('--wowhead-items', default=os.path.join(HERE, 'itemdata', 'wowhead-missing.jsonl'),
                    help='Wowhead tooltips of items the game client never loaded (plain items only)')
+    p.add_argument('--models-dir', help='checkpoints of the sell and price networks (nn/ckpt.py): each run starts '
+                   'from them and fine-tunes, and saves its own there; default <gear-dir>/models')
+    p.add_argument('--fresh', action='store_true', help='train the networks from random weights, ignoring checkpoints')
+    p.add_argument('--max-lineage-days', type=float, default=7,
+                   help='train fresh once the chain of warm starts began this many days before the data')
+    p.add_argument('--drift-limit', type=float, default=0.10,
+                   help='train fresh when a checkpoint\'s validation skill today is under (1 - this) x its saved skill')
     a = p.parse_args()
     a.item_data = a.item_data or os.path.join(a.gear_dir, 'itemdata')
+    a.models_dir = a.models_dir or os.path.join(a.gear_dir, 'models')
     return a
 
 
@@ -288,6 +296,9 @@ def main():
     con.execute(open(os.path.join(HERE, 'auctions.sql')).read())
     hist = None
     sys.path.insert(0, os.path.join(HERE, 'nn'))
+    import ckpt
+    a.warm = ckpt.Warm(a.models_dir, con.sql("SELECT max(snapshot_time) FROM snaps").fetchone()[0], fresh=a.fresh,
+                       max_lineage=pd.Timedelta(days=a.max_lineage_days), drift_limit=a.drift_limit, log=log)
     if a.sell_model in ('xgb', 'dnn'):
         import xgbsell
         # the sell model's history queries need only the auctions: run them while items are scored
@@ -317,6 +328,9 @@ def main():
     candidates(a, con, variants, U, P, models, sm)
     with open(os.path.join(a.out, 'sell_model.txt'), 'w') as f:
         f.write(a.sell_model + '\n')
+    a.warm.commit()
+    with open(os.path.join(a.out, 'training.json'), 'w') as f:
+        json.dump(a.warm.report, f, indent=1)
     log('done')
 
 
@@ -1096,7 +1110,8 @@ def peer_pricer(a, con):
         f[k] = f[k].astype('int64')
     T = pricenet.item_table(con)
     S = pricenet.sales(con)
-    fs = [pricenet.fit(S, T, seed=s, epochs=150, patience=10) for s in (1, 2)]
+    fs = [pricenet.fit(S, T, seed=s, epochs=150, patience=10, warm=getattr(a, 'warm', None), name=f'pricenet-seed{s}')
+          for s in (1, 2)]
     own = S.groupby(['house', 'item_id', 'bonus']).lp.agg(['median', 'size']).reset_index()
 
     def add(c):

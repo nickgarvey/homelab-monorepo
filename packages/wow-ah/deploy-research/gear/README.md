@@ -12,6 +12,7 @@ own-record rule. Measured on 2026-12-06 over collector data 2026-11-29 to
 | `strategies.py` | Picks by expected value over the horizon (relisting every 8h, a deposit per listing, unsold marked at the vendor price), one copy per key and sell house held at a time, and reports the gold held and the return, by model, price, deposit rule, price band, route and high-end. |
 | `peerbake.py`, `peerreport.py` | The same replay with a peer price (`gear-model/nn/peers.py`) offered as a list price and three sell models compared: today's XGBoost, XGBoost with peer features and no item ids, and a peer-only logistic model; the report gives each model's strategies by price set. Results: gear-model README, "Peer price". Run `$P peerbake.py $D/work.duckdb $D/listings.parquet ~/.cache/wow-trade/gear/suffix_names.parquet $D/sim; $P peerreport.py $D/sim`. |
 | `sweep.py` | Stricter selections (expected return of 10-100% of buy + deposit, buy at most 70% of list) to find the most capital held at a positive return. |
+| `warmbench.py` | The gear networks warm-started from checkpoints (`gear-model/nn/ckpt.py`) against fresh ones, every 12h, scored on the 12h after. Results: gear-model README, "Warm starts". Run `$P warmbench.py $D/work.duckdb $D/listings.parquet ~/.cache/wow-trade/gear/suffix_names.parquet $D/models`. |
 
     P=/path/to/gear-model-nn/bin/python3   # nix build .#gear-model-nn
     $P ../../gear-model/nn/dataset.py --gear-dir ~/.cache/wow-trade/gear --out $D --since '2026-11-29 00:00:00+00'

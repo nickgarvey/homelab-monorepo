@@ -216,6 +216,12 @@ var (
 // each copy is its own listing. The best by expected profit per gold stay.
 var MaxGearPicks = 0
 
+// GearFresh (`plan --gear-fresh`) runs the gear model now and trains its
+// networks from random weights instead of fine-tuning the last run's
+// (gear-model README, "Warm starts"). It retrains fresh by itself when its
+// code changes, the market moves, or the chain is a week old.
+var GearFresh = false
+
 // The user's posting time is a cost (2026-12-07: 103 expiries filled the
 // bags and the plan's buys went unbought, as posting them all would have
 // taken about 45 minutes at 17s a post). From the bank alt's first 1,307

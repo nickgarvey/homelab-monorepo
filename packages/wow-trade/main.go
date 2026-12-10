@@ -270,7 +270,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		return 0, encodeJSON(w, r)
 	case "values":
 		write := fs.Bool("write", false, "load the table into the game (the AuctionatorNeutralHouse_Values addon; /reload to use it)")
-		refresh := fs.Bool("refresh", false, "run the gear model even when its output is under 6h old (about 2 minutes)")
+		refresh := fs.Bool("refresh", false, "run the gear model even when its output is under 6h old (about a minute)")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {
 			return exitFor(err), err
@@ -297,16 +297,21 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		capGold := fs.Float64("cap", 0, "spend at most `GOLD` (with no holdings snapshot it stands in for the deployable gold)")
 		dry := fs.Bool("dry-run", false, "write no plan record and no buy list")
 		force := fs.Bool("force", false, "plan even when the freshness gate fails (never for the user's report)")
-		noGear := fs.Bool("no-gear", false, "leave gear out (the model takes about 2 minutes; its output is reused when under 1h old)")
+		noGear := fs.Bool("no-gear", false, "leave gear out (the model takes about a minute; its output is reused when under 1h old)")
 		tier := fs.String("tier", "", "`conservative|balanced|high`: carry picks only from that carry table (the tier and safer ones); other methods are unaffected")
 		noScan := fs.Bool("no-scan", false, "write the plan without a fresh Auctionator scan of 110, when the user asks to: buy prices from the collector")
 		minNet := fs.Float64("min-net", 0.35, "`GOLD` each line must net if it all sells: per unit for gear and recipes, per stack for carries (the user's click-worth rule); 0 to measure what the rule costs")
 		maxGear := fs.Int("max-gear", 0, "buy at most `N` gear lines, the best by expected profit per gold (0: no cap); for when many gear copies are already listed")
 		horizon := fs.String("horizon", "24h", "carry selling horizon (`HOURS`h, at least the interval): carries are sized to 30% of 116's real buys over it and scored over every listing in it, since unsold units are relisted each interval")
 		posts := fs.Int("posts", PostBudget, "cap this check at `N` posts (about 17s each): held items are listed by value per post up to it and the rest held for a later check, and the plan's buys get what the relists leave; 0 (the default): no post cap, the plan's buys fit the bags less 4 slots")
+		gearFresh := fs.Bool("gear-fresh", false, "run the gear model now, training its networks from random weights instead of fine-tuning the last run's (it does so by itself after a code change, a market shift, or a week)")
 		asMD := md()
 		if help, err := parseFlags(fs, args, w); help || err != nil {
 			return exitFor(err), err
+		}
+		GearFresh = *gearFresh
+		if GearFresh && *noGear {
+			return 2, errors.New("--gear-fresh and --no-gear: pick one")
 		}
 		set := false
 		fs.Visit(func(f *flag.Flag) { set = set || f.Name == "interval" })

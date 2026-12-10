@@ -646,8 +646,63 @@ func refreshGearModel(now time.Time) ([]GearInput, string, error) {
 	if err := runGearModel(g, filepath.Join(g, "out"), since, split); err != nil {
 		return inputs, "", err
 	}
-	return inputs, fmt.Sprintf("gear model on data since %s, trained before %s",
-		since.Format("2006-01-02 15:04"), split.Format("2006-01-02 15:04")), nil
+	note := fmt.Sprintf("gear model on data since %s, trained before %s",
+		since.Format("2006-01-02 15:04"), split.Format("2006-01-02 15:04"))
+	if t := trainingNote(filepath.Join(g, "out", "training.json")); t != "" {
+		note += "; " + t
+	}
+	return inputs, note, nil
+}
+
+// trainingNote says how the gear model's networks were trained, from its
+// training.json (name -> mode warm|fresh, why, start): "networks warm-started
+// from <time>", with any trained fresh and why. "" when the file is missing.
+func trainingNote(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var rep map[string]struct {
+		Mode  string `json:"mode"`
+		Why   string `json:"why"`
+		Start string `json:"start"`
+	}
+	if json.Unmarshal(b, &rep) != nil || len(rep) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(rep))
+	for n := range rep {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var warm, fresh []string
+	starts := map[string]bool{}
+	for _, n := range names {
+		e := rep[n]
+		if e.Mode == "warm" {
+			warm = append(warm, n)
+			if t, err := time.Parse("2006-01-02 15:04:05-07:00", e.Start); err == nil {
+				starts[t.UTC().Format("2006-01-02 15:04")+" UTC"] = true
+			} else {
+				starts[e.Start] = true
+			}
+		} else {
+			fresh = append(fresh, fmt.Sprintf("%s (%s)", n, e.Why))
+		}
+	}
+	var parts []string
+	if len(warm) > 0 {
+		from := make([]string, 0, len(starts))
+		for s := range starts {
+			from = append(from, s)
+		}
+		sort.Strings(from)
+		parts = append(parts, fmt.Sprintf("%d networks warm-started from %s", len(warm), strings.Join(from, ", ")))
+	}
+	if len(fresh) > 0 {
+		parts = append(parts, "trained fresh: "+strings.Join(fresh, ", "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // gearOutputReusable: the gear model's file in <gearDir>/out is younger than
@@ -779,11 +834,15 @@ func runGearModel(g, out string, since, split time.Time) error {
 	if err := os.RemoveAll(out); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "running the gear model (about 2 minutes) into %s\n", out)
-	cmd := exec.Command("gear-model", "--gear-dir", g, "--out", out,
+	fmt.Fprintf(os.Stderr, "running the gear model (about a minute) into %s\n", out)
+	args := []string{"--gear-dir", g, "--out", out,
 		"--wowah-root", wowahRoot(), "--wowgd-root", wowgdRoot(),
 		"--since", since.Format("2006-01-02 15:04:05+00"), "--split", split.Format("2006-01-02 15:04:05+00"),
-		"--sell-model", gearSellModel())
+		"--sell-model", gearSellModel()}
+	if GearFresh {
+		args = append(args, "--fresh")
+	}
+	cmd := exec.Command("gear-model", args...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("gear model: %v", err)
