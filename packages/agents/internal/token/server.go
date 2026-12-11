@@ -131,7 +131,19 @@ func (s *Server) grant(w http.ResponseWriter, r *http.Request) (*Response, error
 		return nil, fmt.Errorf("grant %s: %w", g.Name, err)
 	}
 	s.Log.Info("Granted", "id", id.String(), "audience", audience, "grant", g.Name)
-	return &Response{AccessToken: token, TokenType: "Bearer", ExpiresIn: int64(expiresIn / time.Second)}, nil
+	return &Response{AccessToken: token, TokenType: "Bearer", ExpiresIn: durationSecondsCeil(expiresIn)}, nil
+}
+
+// durationSecondsCeil converts a positive duration to whole seconds without
+// rounding it down to zero. A zero expires_in makes the OpenShell supervisor
+// treat the token's lifetime as unknown and cache it for its default (five
+// minutes), so a token with less than a second left after the refresh margin
+// would otherwise be used for minutes after it expired.
+func durationSecondsCeil(d time.Duration) int64 {
+	if d <= 0 {
+		return 0
+	}
+	return int64((d + time.Second - 1) / time.Second)
 }
 
 // verify checks a JWT-SVID: signed by a key of the trust domain's bundle,

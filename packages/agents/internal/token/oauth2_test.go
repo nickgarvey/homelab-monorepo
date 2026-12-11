@@ -113,6 +113,27 @@ func TestOAuth2GrantCaches(t *testing.T) {
 	assert.Equal(t, int32(2), a.calls.Load())
 }
 
+func TestOAuth2GrantRoundsShortRemainingLifetimeUp(t *testing.T) {
+	a := newAuthServer(t)
+	a.expiresIn = 599 // Authelia's client-credentials response for a 600s JWT.
+	f := oauth2Fixture(t, a)
+
+	resp := success(t, f.post(t, form(f.valid(t, piSandbox), "browser-mcp")))
+	assert.Equal(t, int64(539), resp.ExpiresIn)
+
+	// Half a second before the refresh margin, truncation used to return 0.
+	// OpenShell treats zero as an unknown lifetime and caches for five minutes.
+	f.now = f.now.Add(538500 * time.Millisecond)
+	resp = success(t, f.post(t, form(f.valid(t, piSandbox), "browser-mcp")))
+	assert.Equal(t, int64(1), resp.ExpiresIn, "never round a positive lifetime down to zero")
+
+	// Once inside the margin, a fresh upstream token is used.
+	f.now = f.now.Add(time.Second)
+	resp = success(t, f.post(t, form(f.valid(t, piSandbox), "browser-mcp")))
+	assert.Equal(t, "eyJ.upstream.b", resp.AccessToken)
+	assert.Equal(t, int64(539), resp.ExpiresIn)
+}
+
 func TestOAuth2GrantErrorsNotCached(t *testing.T) {
 	a := newAuthServer(t)
 	f := oauth2Fixture(t, a)
