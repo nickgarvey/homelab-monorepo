@@ -38,9 +38,9 @@ user can next check the auction house, which is the listing length. Carries
 are sized to a 24h selling horizon
 (`plan --horizon`) whatever the interval: unsold units are relisted each
 interval, so a 2h interval means more listings, not smaller buys. Use the
-interval the user gives; otherwise **2h** between 5pm and 9pm US Pacific
-and **8h** otherwise, without asking, and say which one you used. Don't ask
-for a budget: `plan` spends the bank alt's deployable gold. The user may
+interval the user gives; otherwise **8h**, whatever the time of day. Never
+ask the user for the interval or the time, and say which interval you used.
+Don't ask for a budget: `plan` spends the bank alt's deployable gold. The user may
 give a cap (`--cap GOLD`).
 
 ## Procedure, every time
