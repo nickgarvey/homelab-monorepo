@@ -423,22 +423,8 @@ func evalRecipe(r RecipeRow, p RecipeParams, own *OwnStats, ost OwnSellThrough, 
 	pick.PSell, pick.PSellSource = round2(auctionP(float64(above)*float64(p.IntervalH)/p.WindowH, atOrBelow)), "market"
 	ownEvidence(pick, ost)
 	pick.ExpectedUnit = int64(math.Round(pick.PSell*float64(net) - (1-pick.PSell)*float64(dep)))
-	pick.Tier = recipeTier(r, pick)
 	return pick, &RecipeDetail{Kind: r.Kind, Sales: r.Sales, Copies: r.Copies, Days: r.Days, RepostLike: r.RepostLike,
 		SaleMin: r.SaleMin, SaleMed: r.SaleMed, SaleMax: r.SaleMax, Prices: r.Prices, ListedNow: r.NNow, DstMin: r.DstMin}, nil
-}
-
-// recipeTier: conservative needs steady sales on 3+ days with few repost-like
-// ones, nobody under our price and a small deposit; high is a pick whose
-// sales may be reposts or that sits behind cheaper copies.
-func recipeTier(r RecipeRow, p *Pick) string {
-	switch {
-	case r.RepostLike*2 >= r.Sales || p.Evidence.Ahead > 2:
-		return "high"
-	case r.Sales >= 12 && r.Days >= 3 && r.RepostLike*4 < r.Sales && p.Evidence.Ahead == 0 && p.BreakEven <= 0.10:
-		return "conservative"
-	}
-	return "balanced"
 }
 
 // writeRecipesScreen is plan's section on the recipe screen: every pick
@@ -450,20 +436,20 @@ func writeRecipesScreen(w io.Writer, r *MethodReport) {
 		fmt.Fprintln(w, "Nothing qualifies.")
 		fmt.Fprintln(w)
 	} else {
-		fmt.Fprintln(w, "| Item | Kind | Tier | Buy ≤ | Buy now | List | Net if sold | ROI if sold | Deposit | Break-even | p sell | Exp. profit | Evidence |")
-		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+		fmt.Fprintln(w, "| Item | Kind | Buy ≤ | Buy now | List | Net if sold | ROI if sold | Deposit | Break-even | p sell | Exp. profit | Evidence |")
+		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|")
 		var cost, net, exp int64
 		for _, p := range r.Picks {
 			d := r.Details[p.Key].(*RecipeDetail)
-			fmt.Fprintf(w, "| %s (%d) | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s (%s) | %s | %s |\n",
-				p.Name, p.ItemID, d.Kind, p.Tier, money(p.BuyLimit), money(p.Cost), money(p.ListPrice), money(p.NetUnit),
+			fmt.Fprintf(w, "| %s (%d) | %s | %s | %s | %s | %s | %s | %s | %s | %s (%s) | %s | %s |\n",
+				p.Name, p.ItemID, d.Kind, money(p.BuyLimit), money(p.Cost), money(p.ListPrice), money(p.NetUnit),
 				pct(p.ROI), money(p.DepositUnit), pct(p.BreakEven), pct(p.PSell), p.PSellSource, money(p.ExpectedUnit),
 				recipeEvidence(p, d, r.IntervalH))
 			cost += p.Cost
 			net += p.NetUnit
 			exp += p.ExpectedUnit
 		}
-		fmt.Fprintf(w, "| **Total** | | | | **%s** | | **%s** | **%s** | | | | **%s** | |\n\n", money(cost), money(net), pct(float64(net)/float64(max(cost, 1))), money(exp))
+		fmt.Fprintf(w, "| **Total** | | | **%s** | | **%s** | **%s** | | | | **%s** | |\n\n", money(cost), money(net), pct(float64(net)/float64(max(cost, 1))), money(exp))
 	}
 	writeDropped(w, r.Dropped, "sale hours")
 }

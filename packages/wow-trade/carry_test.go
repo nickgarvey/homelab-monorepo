@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -122,9 +121,6 @@ func TestEvalCarryTonight(t *testing.T) {
 	if p.Qty != 31 || p.ListPrice != 2399 || p.BuyLimit != 1853 || p.NetUnit != 2039-(30*1400+1450)/31 {
 		t.Errorf("GRF pick: %+v", p)
 	}
-	if p.Tier != "conservative" {
-		t.Errorf("GRF tier %s", p.Tier)
-	}
 	// The buy limit is the most a unit may cost: 20s 39c net after the cut,
 	// 10% ROI → 18s 53c, not the 14s seen.
 	// Units held unlisted count against the cap like listed ones.
@@ -163,7 +159,7 @@ func TestEvalCarryTonight(t *testing.T) {
 	}
 	// A jumped item that still pays is listed at the earlier floor.
 	r.SrcLadder = []Level{{200, 50}}
-	if p, d := evalCarry(r, params, nil, 0); d != nil || p.ListPrice != 511 || p.Tier == "conservative" {
+	if p, d := evalCarry(r, params, nil, 0); d != nil || p.ListPrice != 511 {
 		t.Errorf("jumped but paying: %+v %+v", p, d)
 	}
 
@@ -186,83 +182,12 @@ func TestEvalCarryTonight(t *testing.T) {
 		t.Errorf("unsettled floor: %+v", d)
 	}
 
-	// Thin demand goes to the high-risk table only.
+	// Thin demand is kept, and flagged.
 	r = row(13893, "Large Raw Mightfish", 3000, 1420, 15)
 	r.Fills, r.FillHours = 2, 2
-	if p, d := evalCarry(r, params, nil, 0); d != nil || p.Tier != "high" {
+	if p, d := evalCarry(r, params, nil, 0); d != nil || !strings.Contains(strings.Join(p.Flags, "; "), "thin demand") {
 		t.Errorf("thin demand: %+v %+v", p, d)
 	}
-}
-
-// tierPick is a carry pick on 110 → 116 with one price level on the source.
-func tierPick(id int, tier string, qty int, buy, list int64, p float64, deposit int64) *Pick {
-	return &Pick{Method: "carry", ItemID: id, Name: fmt.Sprint(id), BuyHouse: HouseAlliance, SellHouse: HouseBlackwater,
-		BuyLimit: buy, Qty: qty, Cost: buy * int64(qty), ListPrice: list, DepositUnit: deposit, PSell: p, Listings: 12,
-		Tier: tier, ladder: []Level{{buy, int64(qty)}}, cut: cut(HouseBlackwater)}
-}
-
-func TestPlanTier(t *testing.T) {
-	// The shape of 2026-12-04's tables, where high risk netted 8g 54s against
-	// balanced's 14g 22s: ranked by total net, Thorium Bar (139 units, no
-	// chance of selling) and Vulture Gizzard took 35g of the 37g first.
-	thorium := tierPick(1, "high", 139, 1390, 1996, 0, 150)
-	gizzard := tierPick(2, "high", 8, 19500, 27840, 1, 1)
-	rage := tierPick(3, "high", 8, 64, 999, 0.03, 8)
-	stew := tierPick(4, "balanced", 64, 1070, 1650, 0.92, 3)
-	weight := tierPick(5, "balanced", 54, 455, 799, 1, 10)
-	rack := tierPick(6, "conservative", 21, 945, 1430, 1, 1)
-	steak := tierPick(7, "conservative", 18, 2200, 3498, 0.56, 10)
-	pricey := tierPick(8, "conservative", 6, 15000, 25000, 1, 1) // over 1g a unit: still conservative
-	picks := []*Pick{thorium, gizzard, rage, stew, weight, rack, steak, pricey}
-	budget := int64(372523)
-
-	tables := map[string]TierPlan{}
-	for _, tier := range []string{"high", "balanced", "conservative"} {
-		tp := planTier(picks, tier, budget)
-		tables[tier] = tp
-		if tp.Investment > budget {
-			t.Errorf("%s: invests %d over the budget %d", tier, tp.Investment, budget)
-		}
-		for i, row := range tp.Rows {
-			if row.ItemID == 1 {
-				t.Errorf("%s: holds Thorium Bar, which expects a loss", tier)
-			}
-			if s := row.Cost + int64(row.Qty)*row.pick.DepositUnit; s > int64(float64(budget)*TierMaxShare) {
-				t.Errorf("%s: %s spends %d, over %v of the budget", tier, row.Name, s, TierMaxShare)
-			}
-			if i > 0 {
-				prev := tp.Rows[i-1]
-				if float64(row.Expected)/float64(row.Cost) > 1.5*float64(prev.Expected)/float64(prev.Cost) {
-					t.Errorf("%s: %s ranked after %s, which expects much less per gold", tier, row.Name, prev.Name)
-				}
-			}
-		}
-	}
-	if !(tables["high"].Expected >= tables["balanced"].Expected && tables["balanced"].Expected >= tables["conservative"].Expected) {
-		t.Errorf("a riskier table expects less: high %d, balanced %d, conservative %d",
-			tables["high"].Expected, tables["balanced"].Expected, tables["conservative"].Expected)
-	}
-	for _, row := range tables["conservative"].Rows {
-		if row.pick.Tier != "conservative" {
-			t.Errorf("conservative table holds %s, a %s pick", row.Name, row.pick.Tier)
-		}
-	}
-	if len(tables["conservative"].Rows) != 3 {
-		t.Errorf("conservative rows %s, want 6, 7 and 8 (8 costs over 1g a unit)", rowIDs(tables["conservative"]))
-	}
-
-	// No budget: every pick that expects a profit, whole.
-	if ids := rowIDs(planTier(picks, "high", 0)); strings.Contains(ids, "1 ") || !strings.Contains(ids, "2") {
-		t.Errorf("unbudgeted high rows %s", ids)
-	}
-}
-
-func rowIDs(tp TierPlan) string {
-	var ids []int
-	for _, r := range tp.Rows {
-		ids = append(ids, r.ItemID)
-	}
-	return fmt.Sprint(ids)
 }
 
 func TestMoney(t *testing.T) {
@@ -381,7 +306,7 @@ func TestEvalCarryProbe(t *testing.T) {
 	if d != nil {
 		t.Fatalf("dropped: %s", d.Reason)
 	}
-	if !p.Probe || p.Tier != "probe" || p.Qty != 5 || p.PSellSource != "market" {
+	if !p.Probe || p.Qty != 5 || p.PSellSource != "market" {
 		t.Errorf("probe: %+v", p)
 	}
 	// A thin margin grows the probe to clear 35s: 2s net a unit → 18 units.

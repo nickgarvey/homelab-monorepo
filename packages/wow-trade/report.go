@@ -54,45 +54,33 @@ var pacific = func() *time.Location {
 	return l
 }()
 
-var tierTitle = map[string]string{
-	"high":         "High risk, high reward",
-	"balanced":     "Balanced",
-	"conservative": "Conservative",
-}
-
-// writeTierTables prints the three carry tables; mark names the table a
-// plan was made from.
-func writeTierTables(w io.Writer, tiers []TierPlan, intervalH int, mark string) {
-	for _, t := range tiers {
-		title := tierTitle[t.Tier]
-		if t.Tier == mark {
-			title += " (the plan's carry picks come from this table)"
-		}
-		fmt.Fprintf(w, "### %s\n\n", title)
-		if len(t.Rows) == 0 {
-			fmt.Fprintf(w, "Nothing qualifies.\n\n")
-			continue
-		}
+// writeCarryScreen is plan's section on the carry screen: every pick at its
+// size cap with its evidence (the plan may have bought fewer), then what the
+// rules dropped.
+func writeCarryScreen(w io.Writer, r *MethodReport, intervalH int) {
+	fmt.Fprintf(w, "## Carry screen\n\nCommodities bought on 110 and listed on 116, each at its size cap; the plan's carry table above says what it bought. %d picks.\n\n", len(r.Picks))
+	if len(r.Picks) == 0 {
+		fmt.Fprintf(w, "Nothing qualifies.\n\n")
+	} else {
 		fmt.Fprintln(w, "| Item | Route | Buy ≤ | Qty | Cost | List | Net/u | Total net | ROI | Expected | Deposit | Break-even | Evidence |")
 		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-		for _, row := range t.Rows {
-			p := row.pick
+		for _, p := range r.Picks {
+			name := p.Name
+			if p.Probe {
+				name += " *probe*"
+			}
 			fmt.Fprintf(w, "| %s (%d) | %d→%d | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
-				p.Name, p.ItemID, p.BuyHouse, p.SellHouse, money(row.BuyLimit), row.Qty, money(row.Cost),
-				money(p.ListPrice), money(row.TotalNet/int64(row.Qty)), money(row.TotalNet), pct(row.ROI),
-				money(row.Expected), money(p.DepositUnit), pct(p.BreakEven), evidenceText(p, intervalH))
+				name, p.ItemID, p.BuyHouse, p.SellHouse, money(p.BuyLimit), p.Qty, money(p.Cost),
+				money(p.ListPrice), money(p.NetUnit), money(p.TotalNet), pct(p.ROI),
+				money(p.ExpectedUnit*int64(p.Qty)), money(p.DepositUnit), pct(p.BreakEven), evidenceText(p, intervalH))
 		}
-		fmt.Fprintf(w, "| **Total** | | | | **%s** | | | **%s** | **%s** | **%s** (%s) | | | investment incl. deposits%s |\n\n",
-			money(t.Investment), money(t.TotalNet), pct(t.ROI), money(t.Expected), pct(t.ExpectedROI), budgetSuffix(t))
+		fmt.Fprintln(w)
 	}
-}
-
-func writeCarryDropped(w io.Writer, dropped []Dropped) {
-	if len(dropped) > 0 {
+	if len(r.Dropped) > 0 {
 		fmt.Fprintln(w, "### Dropped (most demand first)")
 		fmt.Fprintln(w)
 		n := 0
-		for _, d := range dropped {
+		for _, d := range r.Dropped {
 			if d.WindowBuys == 0 {
 				continue
 			}
@@ -103,13 +91,6 @@ func writeCarryDropped(w io.Writer, dropped []Dropped) {
 		}
 		fmt.Fprintln(w)
 	}
-}
-
-func budgetSuffix(t TierPlan) string {
-	if t.Budget == 0 {
-		return ""
-	}
-	return " of " + money(t.Budget)
 }
 
 func evidenceText(p *Pick, intervalH int) string {

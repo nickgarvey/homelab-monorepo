@@ -38,8 +38,7 @@ type Method struct {
 type ScreenCtx struct {
 	Now       time.Time
 	IntervalH int
-	NoGear    bool   // plan --no-gear: skip the gear model
-	Tier      string // plan --tier: carry picks only from this table (conservative, balanced, high); "" all
+	NoGear    bool // plan --no-gear: skip the gear model
 	Out       *ScreenOut
 }
 
@@ -78,27 +77,7 @@ func carryScreen(c ScreenCtx) ([]*Pick, []string, error) {
 		return nil, nil, err
 	}
 	c.Out.keep(r)
-	picks, notes := tierPicks(r.Picks, c.Tier), r.Notes
-	if c.Tier != "" {
-		notes = append(notes, fmt.Sprintf("only picks in the %s table (--tier): %d of %d", c.Tier, len(picks), len(r.Picks)))
-	}
-	return picks, notes, nil
-}
-
-// tierPicks keeps the picks a tier's table may hold: that tier and the
-// safer ones, as planTier does, and the probes, which the epsilon buys
-// whatever the tier. "" keeps all.
-func tierPicks(picks []*Pick, tier string) []*Pick {
-	if tier == "" {
-		return picks
-	}
-	var out []*Pick
-	for _, p := range picks {
-		if p.Probe || tierRank[p.Tier] >= tierRank[tier] {
-			out = append(out, p)
-		}
-	}
-	return out
+	return r.Picks, r.Notes, nil
 }
 
 // GearReuseAge: plan reuses the gear model's last output when it is younger

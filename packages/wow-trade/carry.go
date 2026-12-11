@@ -155,9 +155,8 @@ type Pick struct {
 	PSellHorizon float64 `json:"p_sell_horizon,omitempty"` // carries: chance a unit sells within its Listings
 	// WaitH is how long a unit waits before its first listing: gear bought at
 	// Booty Bay at the end of a loop is listed on 110 the next loop.
-	WaitH        int    `json:"wait_h,omitempty"`
-	ExpectedUnit int64  `json:"expected_unit"` // expectedUnit(): per unit over its Listings (one listing: p × net − (1 − p) × deposit)
-	Tier         string `json:"tier"`          // conservative, balanced or high: the safest table it fits; probe for a probe
+	WaitH        int   `json:"wait_h,omitempty"`
+	ExpectedUnit int64 `json:"expected_unit"` // expectedUnit(): per unit over its Listings (one listing: p × net − (1 − p) × deposit)
 	// Probe: a carry bought from the epsilon (EpsilonShare) to learn an
 	// item's sell-through where market demand is too thin for the rules.
 	Probe    bool     `json:"probe,omitempty"`
@@ -184,9 +183,6 @@ type CarryParams struct {
 	SettleStart time.Time // start of the settle window (latest snapshot − SettleWindow)
 	Hours       []int     // UTC hours of the listing window
 }
-
-// tierRank orders tiers from riskiest to safest.
-var tierRank = map[string]int{"high": 0, "balanced": 1, "conservative": 2}
 
 // listingHours are the UTC hours a listing posted at now is up, for an
 // interval of h hours.
@@ -579,118 +575,13 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 	pSold, _ := horizonOutcome(pick.PSell, pick.Listings)
 	pick.PSellHorizon = round2(pSold)
 	pick.ExpectedUnit = int64(math.Round(expectedUnit(pick.PSell, pick.Listings, net, dep)))
-	pick.Tier = carryTier(pick, r, spread, jumped, ost)
-	if probe {
-		pick.Probe, pick.Tier = true, "probe"
-	}
+	pick.Probe = probe
 	return pick, nil
-}
-
-// carryTier is the safest table a pick fits, judged on how sure its sales
-// are (real buys, fills, the user's own sell-through) and its price (a
-// settled, unjumped floor no vendor caps).
-func carryTier(p *Pick, r CarryRow, spread float64, jumped bool, own OwnSellThrough) string {
-	ev := p.Evidence
-	if r.Fills < MinFills || r.FillHours < MinFillHours || spread > MaxFloorSpread {
-		return "high"
-	}
-	cons := r.FillHours >= ConsMinFillHours &&
-		float64(r.WindowFills) >= math.Max(2, ConsWindowFillsPerDay*ev.Days) &&
-		spread <= ConsMaxSpread &&
-		!jumped &&
-		len(ev.Vendors) == 0 &&
-		r.SettledHours*10 >= int(SettleWindow.Hours())*8 &&
-		(!own.Enough() || own.Rate() >= 0.5)
-	if cons {
-		return "conservative"
-	}
-	return "balanced"
 }
 
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
 func round2(f float64) float64 { return math.Round(f*100) / 100 }
 func round3(f float64) float64 { return math.Round(f*1000) / 1000 }
-
-// TierPlan is one table: a complete plan for the budget on its own.
-type TierPlan struct {
-	Tier        string    `json:"tier"`
-	Rows        []PlanRow `json:"rows"`
-	Investment  int64     `json:"investment"` // buys plus deposits
-	TotalNet    int64     `json:"total_net"`  // if every unit sells
-	ROI         float64   `json:"roi"`
-	Expected    int64     `json:"expected"` // over the selling horizon, less deposits expected lost
-	ExpectedROI float64   `json:"expected_roi"`
-	Budget      int64     `json:"budget"` // 0: none given
-}
-
-// PlanRow is a pick sized to fit its table's budget.
-type PlanRow struct {
-	ItemID   int     `json:"item_id"`
-	Key      string  `json:"key"`
-	Name     string  `json:"name"`
-	Qty      int     `json:"qty"`
-	BuyLimit int64   `json:"buy_limit"`
-	Cost     int64   `json:"cost"`
-	TotalNet int64   `json:"total_net"`
-	ROI      float64 `json:"roi"`
-	Expected int64   `json:"expected"`
-	pick     *Pick
-}
-
-// planTier fills a table from the picks that fit it (that tier and the safer
-// ones), best expected profit per gold first, as the plan ranks them; each
-// item is held to TierMaxShare of the budget and the whole to the budget
-// (buys plus deposits). A table that may hold every pick a safer one may
-// therefore never expects less.
-func planTier(picks []*Pick, tier string, budget int64) TierPlan {
-	type cand struct {
-		p  *Pick
-		it PlanItem
-	}
-	var cands []cand
-	for _, p := range picks {
-		if !p.Probe && tierRank[p.Tier] >= tierRank[tier] && p.Qty > 0 {
-			cands = append(cands, cand{p, planItemFromPick(p, p.Qty)})
-		}
-	}
-	sort.SliceStable(cands, func(i, j int) bool {
-		if cands[i].it.PerGold != cands[j].it.PerGold {
-			return cands[i].it.PerGold > cands[j].it.PerGold
-		}
-		return cands[i].it.Expected > cands[j].it.Expected
-	})
-	plan := TierPlan{Tier: tier, Budget: budget}
-	left := budget
-	for _, c := range cands {
-		p, it := c.p, c.it
-		if budget > 0 {
-			itemBudget := min(left, int64(float64(budget)*TierMaxShare))
-			// Deposits come out of the same gold: spend on units at most
-			// itemBudget less their deposits.
-			for it.Qty > 0 && it.spend() > itemBudget {
-				it = planItemFromPick(p, it.Qty-1)
-			}
-		}
-		if it.Qty == 0 || it.Expected <= 0 || it.TotalNet < MinLineNet {
-			continue
-		}
-		row := PlanRow{ItemID: p.ItemID, Key: p.Key, Name: p.Name, Qty: it.Qty, BuyLimit: p.BuyLimit, Cost: it.Cost,
-			TotalNet: it.TotalNet, ROI: round2(float64(it.TotalNet) / float64(it.Cost)), Expected: it.Expected, pick: p}
-		plan.Rows = append(plan.Rows, row)
-		plan.Investment += it.spend()
-		plan.TotalNet += row.TotalNet
-		plan.Expected += row.Expected
-		left -= it.spend()
-		if budget > 0 && left <= 0 {
-			break
-		}
-	}
-	if plan.Investment > 0 {
-		plan.ROI = round2(float64(plan.TotalNet) / float64(plan.Investment))
-		plan.ExpectedROI = round2(float64(plan.Expected) / float64(plan.Investment))
-	}
-	return plan
-}
 
 // factionVerdict drops an item whose every known use (quests needing it,
 // recipes taking it) serves only the Alliance: that demand stays on 110, so

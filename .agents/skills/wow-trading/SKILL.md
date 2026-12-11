@@ -67,9 +67,8 @@ give a cap (`--cap GOLD`).
    ones. `--no-gear` skips the gear model (about a minute; its output is
    reused for an hour; its networks fine-tune from the last run, and
    `--gear-fresh` retrains them from scratch, only when the user asks or the
-   gear note looks wrong). Its markdown ends with each screen's evidence and
-   drops, and carry's three tier tables sized to the same budget (see
-   "Report"). Present them with your checks.
+   gear note looks wrong). Its markdown ends with each screen's picks, evidence and drops
+   (carry, recipes, gear). Present them with your checks.
 6. **The scan**: `plan` first runs a buy check on the user's Alliance
    auctioneer scan (110, where everything but 116→110 gear is bought). Use
    the scan they have; only when the buy check refuses, have them scan
@@ -119,11 +118,6 @@ give a cap (`--cap GOLD`).
 9. **Gear outcomes** come from the plan records: `journalator ledger` tags
    each gear buy with its plan, so read the result there at the next check.
 
-If the user picks a carry tier, plan again with `--tier
-conservative|balanced|high`: carry's picks then come only from that table
-(the tier and the safer ones), other methods are unchanged, and the plan
-record and buy list are written as usual.
-
 ## Judgment checklist
 
 The commands apply the rules; you look for what the rules can't see.
@@ -147,8 +141,10 @@ The commands apply the rules; you look for what the rules can't see.
   to 113, not bought (doc: "How sales were counted"). Check other houses
   before calling a sweep demand.
 - **Market p is optimistic.** It is capped at 95% for commodities and 60%
-  for auctions, where it rests on a handful of sales of the exact key. Prefer
-  own history; say when p is market-only. Gear picks in `plan` are the
+  for auctions, where it rests on a handful of sales of the exact key. Carries with no
+  own record sold 58% of their units per listing against a market p of
+  92-95% (doc: "Allocation", No risk tiers). Prefer own history; say when p
+  is market-only. Gear picks in `plan` are the
   exception: their p is `dnn`, the deep sell model recalibrated on the
   last day's gear candidates (doc: "How gear picks are made"), and a pick
   listed over 1.25x its peer price or its network price is dropped. Gear
@@ -161,7 +157,7 @@ The commands apply the rules; you look for what the rules can't see.
   say nothing about the market), so an item cancelled again and again
   never builds a record: the stale flag (3 days posted without a sale)
   catches it.
-- **Probes.** A probe (`*probe*`, tier `probe`) is a carry bought from the
+- **Probes.** A probe (`*probe*`) is a carry bought from the
   epsilon to learn an item's sell-through, not for its profit: its p is the
   market's and may expect a loss. Judge it by whether it built an own record.
   Don't drop one for a thin market or a low p, which are why it is a probe.
@@ -256,16 +252,7 @@ item are usually other suffixes, so check the exact one.
    graduated method took as overflow, past its target, and which method
    left that gold undeployed. List the probes (*probe*) apart: what they
    cost of the epsilon and the market evidence each rests on.
-4. **Three tiers** for carries, from the end of `plan --md` (the same
-   tables sized to the plan's budget): high risk, balanced,
-   conservative, each a complete alternative (not added together), with
-   buy limit, quantity, cost, list price, net per unit, total net, ROI,
-   expected profit, deposit and break-even at the interval, evidence, and a
-   totals row. Tiers differ only in how sure the sales and price are (doc:
-   "Allocation", carry tier), so a riskier table never expects less. If a
-   tier has nothing, say so. Gear and recipe picks are single units and
-   appear in the plan only.
-5. **Ages** of every source used, and the buy list's name once written.
+4. **Ages** of every source used, and the buy list's name once written.
 
 The user's rules, which the commands apply and you must not override (the
 numbers are in `packages/wow-trade/config.go` and the doc's "Allocation"):

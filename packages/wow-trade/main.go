@@ -86,7 +86,7 @@ first (what the methods leave undeployed overflows into the graduated ones,
 past their targets), and writes the plan record ($WOW_TRADE_PLANS, default
 ~/.local/share/wow-trade/plans/<UTC>.json) and the buy list ("Plan: <Mon D>,
 <HH:MM>" Pacific). Picks are bought on 110 (gear on the 116→110 route at Booty Bay): commodity carries (the
-doc's "Arbitrage method", with three tier tables), recipes, pets and bags,
+doc's "Arbitrage method"), recipes, pets and bags,
 gear (the gear model's picks) and high-end gear (its epics and rares of level 45+). Besides the picks it shows each
 screen's evidence and what its rules dropped. Stops (exit 1) when the
 freshness gate fails. Before writing, the buy check (fresh --buy) runs: the
@@ -298,7 +298,6 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		dry := fs.Bool("dry-run", false, "write no plan record and no buy list")
 		force := fs.Bool("force", false, "plan even when the freshness gate fails (never for the user's report)")
 		noGear := fs.Bool("no-gear", false, "leave gear out (the model takes about a minute; its output is reused when under 1h old)")
-		tier := fs.String("tier", "", "`conservative|balanced|high`: carry picks only from that carry table (the tier and safer ones); other methods are unaffected")
 		noScan := fs.Bool("no-scan", false, "write the plan without a fresh Auctionator scan of 110, when the user asks to: buy prices from the collector")
 		minNet := fs.Float64("min-net", 0.35, "`GOLD` each line must net if it all sells: per unit for gear and recipes, per stack for carries (the user's click-worth rule); 0 to measure what the rule costs")
 		maxGear := fs.Int("max-gear", 0, "buy at most `N` gear lines, the best by expected profit per gold (0: no cap); for when many gear copies are already listed")
@@ -322,9 +321,6 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		if err != nil {
 			return 2, err
 		}
-		if _, ok := tierRank[*tier]; *tier != "" && !ok {
-			return 2, fmt.Errorf("--tier must be conservative, balanced or high, not %q", *tier)
-		}
 		if *minNet < 0 {
 			return 2, errors.New("--min-net must be 0 or more")
 		}
@@ -344,7 +340,7 @@ func run(args []string, w io.Writer, now time.Time) (int, error) {
 		}
 		PostBudget = *posts
 		r, code, err := runPlan(now, h, PlanOpts{Cap: int64(math.Round(*capGold * 10000)), Dry: *dry, Force: *force,
-			NoGear: *noGear, Tier: *tier, NoScan: *noScan})
+			NoGear: *noGear, NoScan: *noScan})
 		if err != nil {
 			return 2, err
 		}

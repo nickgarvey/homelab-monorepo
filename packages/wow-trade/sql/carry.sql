@@ -1,7 +1,7 @@
 -- Carry screen: per commodity, what wow-trade plan needs to judge buying on
 -- the source house (110) and selling on the destination (116) (the doc's
--- "Arbitrage method", steps 2-5 and 7). The Go side does the rules, sizing
--- and tiers.
+-- "Arbitrage method", steps 2-5 and 7). The Go side does the rules and
+-- sizing.
 --
 -- Set by wow-trade before this file: wowah_root, wowgd_root, src, dst, cut,
 -- min_net (copper), lookback (TIMESTAMPTZ), settle_h, hours (UTC hours of the

@@ -187,7 +187,7 @@ func TestEvalGear(t *testing.T) {
 		t.Fatalf("resale dropped: %+v", drop)
 	}
 	if p.Key != "6543:12761" || p.SellHouse != 110 || p.DepositUnit != 29 || p.NetUnit != 16093-8200 ||
-		p.Name != "Willow Bracers of Shadow Wrath" || p.Tier != "high" { // deposit estimated
+		p.Name != "Willow Bracers of Shadow Wrath" {
 		t.Errorf("resale: %+v", p)
 	}
 	if p, _, drop := evalGear(bracers, to110, sales[:4], bscan, info, OwnSellThrough{}, 0); p != nil || !strings.Contains(drop.Reason, "4 of 4") {

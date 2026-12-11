@@ -552,13 +552,6 @@ func evalGear(c GearCand, p gearParams, sales []GearSale, scan []ScanPrice, info
 	if e := float64(pick.ExpectedUnit) / float64(cost+dep); e < GearMinExpected {
 		return drop(fmt.Sprintf("expected %s over %d listings is %s of the %s at stake, under %s", money(pick.ExpectedUnit), n, pct(e), money(cost+dep), pct(GearMinExpected)))
 	}
-	switch {
-	case c.HistSource == "variant" && d.Genuine >= 5 && be <= 0.10 && d.SameSeller == 0 && info != nil &&
-		(!ost.Enough() || ost.Rate() >= 0.25) && !c.DepositEst:
-		pick.Tier = "balanced"
-	default:
-		pick.Tier = "high"
-	}
 	return pick, d, nil
 }
 
@@ -984,8 +977,8 @@ func writeGearScreen(w io.Writer, r *MethodReport) {
 		fmt.Fprintln(w, "Nothing qualifies.")
 		fmt.Fprintln(w)
 	} else {
-		fmt.Fprintln(w, "| Item | Route | Tier | Buy ≤ | Buy now | List | Net if sold | ROI if sold | Deposit | p sell | Break-even | Exp. profit | Exp. ROI | Evidence |")
-		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+		fmt.Fprintln(w, "| Item | Route | Buy ≤ | Buy now | List | Net if sold | ROI if sold | Deposit | p sell | Break-even | Exp. profit | Exp. ROI | Evidence |")
+		fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 		var cost, net, exp int64
 		for _, p := range r.Picks {
 			d := r.Details[p.Key].(*GearDetail)
@@ -993,15 +986,15 @@ func writeGearScreen(w io.Writer, r *MethodReport) {
 			if d.ScanPrice == nil {
 				now += " (model)"
 			}
-			fmt.Fprintf(w, "| %s (%s) | %d→%d | %s | %s | %s | %s | %s | %s | %s | %s (%s) | %s | %s | %s | %s |\n",
-				p.Name, p.Key, p.BuyHouse, p.SellHouse, p.Tier, money(p.BuyLimit), now, money(p.ListPrice), money(p.NetUnit),
+			fmt.Fprintf(w, "| %s (%s) | %d→%d | %s | %s | %s | %s | %s | %s | %s (%s) | %s | %s | %s | %s |\n",
+				p.Name, p.Key, p.BuyHouse, p.SellHouse, money(p.BuyLimit), now, money(p.ListPrice), money(p.NetUnit),
 				pct(p.ROI), money(p.DepositUnit), pct(p.PSell), p.PSellSource, pct(p.BreakEven), money(p.ExpectedUnit),
 				pct(float64(p.ExpectedUnit)/float64(p.Cost)), gearEvidence(p, d))
 			cost += p.Cost
 			net += p.NetUnit
 			exp += p.ExpectedUnit
 		}
-		fmt.Fprintf(w, "| **Total** | | | | **%s** | | **%s** | **%s** | | | | **%s** | **%s** | |\n\n",
+		fmt.Fprintf(w, "| **Total** | | | **%s** | | **%s** | **%s** | | | | **%s** | **%s** | |\n\n",
 			money(cost), money(net), pct(float64(net)/float64(max(cost, 1))), money(exp), pct(float64(exp)/float64(max(cost, 1))))
 	}
 	writeDropped(w, r.Dropped, "model sales")

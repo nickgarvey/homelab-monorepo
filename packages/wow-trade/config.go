@@ -117,22 +117,12 @@ const (
 	ProbeWindow = 72 * time.Hour
 )
 
-// Tiers: how much uncertainty each table accepts in a pick's sales and
-// price, beyond the hard rules above. Deposits are left to the expected
-// profit, which already subtracts the ones expected to be lost.
+// The thinnest evidence a carry pick may rest on: fewer fills, or a floor
+// that moved more, drops it.
 const (
-	// High risk accepts thin evidence and a floor that moved.
 	HighMinFills     = 2
 	HighMinFillHours = 2
 	HighMaxSpread    = 2.0
-
-	// Conservative: strong evidence only.
-	ConsMinFillHours      = 12
-	ConsWindowFillsPerDay = 1.0  // partial fills in the listing window's hours, per day of data
-	ConsMaxSpread         = 1.15 // settled floor nearly flat
-	// Every table holds an item to this share of the budget: how much rides on
-	// one item is sizing, not how sure a pick is.
-	TierMaxShare = 0.25
 )
 
 // Towns whose vendors cap a destination's prices. Coordinates are forever-db

@@ -171,42 +171,33 @@ func TestBuyListTSV(t *testing.T) {
 	}
 }
 
-func TestPlanTierPicksAndTables(t *testing.T) {
-	a, _ := evalCarry(row(1, "A", 2399, 1400, 0), params, nil, 0) // conservative
+// The carry screen section lists every pick with its evidence, marks probes,
+// and lists the drops; a plan item keeps its pick's flags and evidence for
+// the plan record.
+func TestPlanCarryScreen(t *testing.T) {
+	a, _ := evalCarry(row(1, "A", 2399, 1400, 0), params, nil, 0)
 	b := row(2, "B", 5000, 1000, 0)
 	b.Fills, b.FillHours = 2, 2
-	bp, _ := evalCarry(b, params, nil, 0) // high
-	c := row(3, "C", 2399, 1400, 0)
-	c.SettledMax = c.SettledMin * 13 / 10 // spread 1.3: balanced
-	cp, _ := evalCarry(c, params, nil, 0)
-	if a.Tier != "conservative" || bp.Tier != "high" || cp.Tier != "balanced" {
-		t.Fatalf("tiers %s %s %s", a.Tier, bp.Tier, cp.Tier)
-	}
-	all := []*Pick{a, bp, cp}
-	ids := func(ps []*Pick) (out []int) {
-		for _, p := range ps {
-			out = append(out, p.ItemID)
-		}
-		return out
-	}
-	for tier, want := range map[string]string{"": "[1 2 3]", "high": "[1 2 3]", "balanced": "[1 3]", "conservative": "[1]"} {
-		if got := fmt.Sprint(ids(tierPicks(all, tier))); got != want {
-			t.Errorf("tier %q: %s, want %s", tier, got, want)
-		}
-	}
-
-	r := &PlanReport{Name: "Plan: Dec 3, 10:45pm", IntervalH: 8, Budget: 100000, Tier: "balanced", Methods: []*MethodPlan{}}
-	for _, tier := range []string{"high", "balanced", "conservative"} {
-		r.CarryTiers = append(r.CarryTiers, planTier(all, tier, r.Budget))
-	}
+	bp, _ := evalCarry(b, params, nil, 0)
+	bp.Probe = true
+	screen := &MethodReport{Method: "carry", Picks: []*Pick{a, bp},
+		Dropped: []Dropped{{ItemID: 9, Name: "Z", Reason: "too few real buys", WindowBuys: 3}}}
+	r := &PlanReport{Name: "Plan: Dec 3, 10:45pm", IntervalH: 8, Budget: 100000,
+		Methods: []*MethodPlan{{Method: "carry", Screen: screen}}}
 	var out strings.Builder
 	writePlanMarkdown(&out, r)
 	s := out.String()
-	for _, want := range []string{"## Carry tier tables", "each a complete plan for the 10g budget on its own",
-		"### Balanced (the plan's carry picks come from this table)", "### Conservative\n", "| A (1) |"} {
+	for _, want := range []string{"## Carry screen", "| A (1) |", "| B *probe* (2) |", "fills in", "- Z (9): too few real buys"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("no %q in:\n%s", want, s)
 		}
+	}
+	if strings.Contains(strings.ToLower(s), "tier") {
+		t.Errorf("tiers in:\n%s", s)
+	}
+	it := planItemFromPick(bp, bp.Qty)
+	if it.Evidence == nil || it.Evidence.Fills != 2 || !strings.Contains(strings.Join(it.Flags, "; "), "thin demand") {
+		t.Errorf("plan item lost the evidence: %+v %+v", it.Evidence, it.Flags)
 	}
 }
 
@@ -338,7 +329,7 @@ func TestAllocatePlanProbes(t *testing.T) {
 	stats := []*MethodStat{{Method: "carry", Enabled: true, State: "graduated", Gap: 10000}}
 	probe := func(id int, qty int, unit, list int64, buys int64) *Pick {
 		p := pick("carry", id, qty, unit, list, 50, 0.05) // expects a loss: bought anyway
-		p.Probe, p.Tier, p.Evidence.Buys = true, "probe", buys
+		p.Probe, p.Evidence.Buys = true, buys
 		return p
 	}
 	picks := map[string][]*Pick{"carry": {
@@ -364,14 +355,6 @@ func TestAllocatePlanProbes(t *testing.T) {
 	// The normal pick takes the rest of the budget.
 	if c.Spent != 10000 || c.Items[2].ItemID != 1 || c.Items[2].Qty != 96 {
 		t.Errorf("spent %d: %+v", c.Spent, c.Items)
-	}
-	// Probes never appear in the tier tables.
-	for _, tp := range []string{"high", "balanced", "conservative"} {
-		for _, row := range planTier(picks["carry"], tp, 10000).Rows {
-			if row.ItemID != 1 {
-				t.Errorf("%s table holds probe %d", tp, row.ItemID)
-			}
-		}
 	}
 }
 

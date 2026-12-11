@@ -35,19 +35,20 @@ type PlanItem struct {
 	MaxUnit   int64  `json:"max_unit"`
 	ListUnit  int64  `json:"list_unit"`
 
-	Cost         int64   `json:"cost"`
-	Deposits     int64   `json:"deposits"`        // at the interval, for every unit
-	TotalNet     int64   `json:"total_net"`       // if every unit sells
-	Expected     int64   `json:"expected_profit"` // qty × expectedUnit over the pick's listings
-	PerGold      float64 `json:"expected_per_gold"`
-	PSell        float64 `json:"p_sell"`
-	PSellSource  string  `json:"p_sell_source"`
-	Listings     int     `json:"listings,omitempty"`       // carries: listings in the selling horizon
-	PSellHorizon float64 `json:"p_sell_horizon,omitempty"` // carries: chance a unit sells within them
-	Tier         string  `json:"tier,omitempty"`
-	FullQty      int     `json:"full_qty"` // the pick's size cap
-	ReducedByCap bool    `json:"reduced,omitempty"`
-	Probe        bool    `json:"probe,omitempty"` // bought from the epsilon (Pick.Probe)
+	Cost         int64     `json:"cost"`
+	Deposits     int64     `json:"deposits"`        // at the interval, for every unit
+	TotalNet     int64     `json:"total_net"`       // if every unit sells
+	Expected     int64     `json:"expected_profit"` // qty × expectedUnit over the pick's listings
+	PerGold      float64   `json:"expected_per_gold"`
+	PSell        float64   `json:"p_sell"`
+	PSellSource  string    `json:"p_sell_source"`
+	Listings     int       `json:"listings,omitempty"`       // carries: listings in the selling horizon
+	PSellHorizon float64   `json:"p_sell_horizon,omitempty"` // carries: chance a unit sells within them
+	Flags        []string  `json:"flags,omitempty"`
+	Evidence     *Evidence `json:"evidence,omitempty"` // the screen's evidence for the pick, kept in the plan record
+	FullQty      int       `json:"full_qty"`           // the pick's size cap
+	ReducedByCap bool      `json:"reduced,omitempty"`
+	Probe        bool      `json:"probe,omitempty"` // bought from the epsilon (Pick.Probe)
 }
 
 func (it PlanItem) spend() int64 { return it.Cost + it.Deposits }
@@ -85,7 +86,6 @@ type PlanReport struct {
 	FreeGold       *int64        `json:"free_gold"`
 	Deployable     *int64        `json:"deployable"`
 	Cap            int64         `json:"cap"`                        // --cap; 0: none
-	Tier           string        `json:"tier,omitempty"`             // --tier: the carry table the carry picks come from
 	BuyCheckFailed bool          `json:"buy_check_failed,omitempty"` // a stale scan of 110 stopped the write
 	Budget         int64         `json:"budget"`                     // what the plan may spend; -1: no limit
 	NoneGraduated  bool          `json:"none_graduated"`
@@ -98,11 +98,8 @@ type PlanReport struct {
 	Unspent        int64         `json:"unspent"` // left as cash; -1 with no limit
 	Posts          PlanPosts     `json:"posts"`
 	Notes          []string      `json:"notes"`
-	// CarryTiers are carry's three tables, each sized to the plan's budget:
-	// alternatives for the carry part.
-	CarryTiers []TierPlan `json:"carry_tiers,omitempty"`
-	Record     string     `json:"record,omitempty"`
-	BuyList    string     `json:"buy_list,omitempty"`
+	Record         string        `json:"record,omitempty"`
+	BuyList        string        `json:"buy_list,omitempty"`
 }
 
 // planItemFromPick sizes a pick to qty units (cheapest first on its ladder
@@ -121,7 +118,7 @@ func planItemFromPick(p *Pick, qty int) PlanItem {
 	it := PlanItem{
 		ItemID: p.ItemID, Key: p.Key, Name: p.Name, Method: p.Method, BuyHouse: p.BuyHouse, SellHouse: p.SellHouse,
 		Qty: qty, MaxUnit: limit, ListUnit: p.ListPrice, Cost: cost, Deposits: int64(qty) * p.DepositUnit,
-		PSell: p.PSell, PSellSource: p.PSellSource, Listings: p.Listings, PSellHorizon: p.PSellHorizon, Tier: p.Tier, FullQty: p.Qty, ReducedByCap: qty < p.Qty,
+		PSell: p.PSell, PSellSource: p.PSellSource, Listings: p.Listings, PSellHorizon: p.PSellHorizon, Flags: p.Flags, Evidence: &p.Evidence, FullQty: p.Qty, ReducedByCap: qty < p.Qty,
 		Probe: p.Probe,
 	}
 	if qty > 0 {
@@ -468,7 +465,6 @@ type PlanOpts struct {
 	Dry    bool
 	Force  bool
 	NoGear bool
-	Tier   string
 	NoScan bool // --no-scan: write without a fresh scan of 110
 }
 
@@ -476,9 +472,9 @@ type PlanOpts struct {
 // and the buy list. The second value is the exit code: 1 when the
 // freshness gate (or, for a written plan, the buy check) stops the plan.
 func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error) {
-	capGold, dry, force, noGear, tier := o.Cap, o.Dry, o.Force, o.NoGear, o.Tier
+	capGold, dry, force, noGear := o.Cap, o.Dry, o.Force, o.NoGear
 	r := &PlanReport{Generated: now.UTC(), Name: planName(now), IntervalH: intervalH, HorizonH: max(HorizonH, intervalH), DryRun: dry, Forced: force,
-		Cap: capGold, Tier: tier, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
+		Cap: capGold, GateProblems: []string{}, Notes: []string{}, Methods: []*MethodPlan{}}
 	in, err := gatherFresh(now, intervalH, false)
 	if err != nil {
 		return nil, 2, err
@@ -524,7 +520,7 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 		if !m.Enabled || m.Screen == nil {
 			continue
 		}
-		ps, notes, err := m.Screen(ScreenCtx{Now: now, IntervalH: intervalH, NoGear: noGear, Tier: tier, Out: out})
+		ps, notes, err := m.Screen(ScreenCtx{Now: now, IntervalH: intervalH, NoGear: noGear, Out: out})
 		if err != nil {
 			// One method failing leaves it without picks; the others still plan.
 			r.Notes = append(r.Notes, fmt.Sprintf("%s: screen failed, no picks: %v", m.ID, err))
@@ -534,12 +530,6 @@ func runPlan(now time.Time, intervalH int, o PlanOpts) (*PlanReport, int, error)
 			r.Notes = append(r.Notes, m.ID+": "+n)
 		}
 		picks[m.ID] = ps
-	}
-	if carry := out.Reports["carry"]; carry != nil {
-		b := max(r.Budget, 0)
-		for _, t := range []string{"high", "balanced", "conservative"} {
-			r.CarryTiers = append(r.CarryTiers, planTier(carry.Picks, t, b))
-		}
 	}
 
 	stats := port.Methods
@@ -679,6 +669,18 @@ func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
 		MaxUnit   int64  `json:"max_unit"`
 		ListUnit  int64  `json:"list_unit"`
 		Probe     bool   `json:"probe,omitempty"`
+		// What the pick rested on when it was bought, so outcomes can be
+		// checked against it later: the chance to sell per listing and
+		// where it came from, the listings counted, the deposit, the
+		// expected profit, the screen's flags and evidence.
+		PSell        float64   `json:"p_sell"`
+		PSellSource  string    `json:"p_sell_source"`
+		Listings     int       `json:"listings,omitempty"`
+		PSellHorizon float64   `json:"p_sell_horizon,omitempty"`
+		Deposits     int64     `json:"deposits"`
+		Expected     int64     `json:"expected_profit"`
+		Flags        []string  `json:"flags,omitempty"`
+		Evidence     *Evidence `json:"evidence,omitempty"`
 	}
 	rec := struct {
 		Name      string    `json:"name"`
@@ -688,7 +690,8 @@ func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
 		Items     []recItem `json:"items"`
 	}{Name: r.Name, Created: now.Unix(), IntervalH: r.IntervalH, HorizonH: r.HorizonH}
 	for _, it := range items {
-		rec.Items = append(rec.Items, recItem{it.ItemID, it.Key, it.Name, it.Method, it.BuyHouse, it.SellHouse, it.Qty, it.MaxUnit, it.ListUnit, it.Probe})
+		rec.Items = append(rec.Items, recItem{it.ItemID, it.Key, it.Name, it.Method, it.BuyHouse, it.SellHouse, it.Qty, it.MaxUnit, it.ListUnit, it.Probe,
+			it.PSell, it.PSellSource, it.Listings, it.PSellHorizon, it.Deposits, it.Expected, it.Flags, it.Evidence})
 	}
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
@@ -867,19 +870,6 @@ func writePlanMarkdown(w io.Writer, r *PlanReport) {
 		fmt.Fprintf(w, "| Cash (unspent) | | %s | | |\n", money(r.Unspent))
 	}
 	fmt.Fprintln(w)
-	if len(r.CarryTiers) > 0 {
-		size := "with no budget, every qualifying pick at its full size"
-		if r.Budget > 0 {
-			size = "each a complete plan for the " + money(r.Budget) + " budget on its own"
-		}
-		fmt.Fprintf(w, "## Carry tier tables\n\nAlternatives for the carry part, %s. ", size)
-		if r.Tier != "" {
-			fmt.Fprintf(w, "The plan took carry picks from the %s table only (--tier).\n\n", r.Tier)
-		} else {
-			fmt.Fprint(w, "The plan took carry picks from every table; `--tier` limits it to one.\n\n")
-		}
-		writeTierTables(w, r.CarryTiers, r.IntervalH, r.Tier)
-	}
 	screens := map[string]*MethodReport{}
 	for _, mp := range r.Methods {
 		if mp.Screen != nil {
@@ -887,7 +877,7 @@ func writePlanMarkdown(w io.Writer, r *PlanReport) {
 		}
 	}
 	if s := screens["carry"]; s != nil {
-		writeCarryDropped(w, s.Dropped)
+		writeCarryScreen(w, s, r.IntervalH)
 	}
 	if s := screens["recipes"]; s != nil {
 		writeRecipesScreen(w, s)

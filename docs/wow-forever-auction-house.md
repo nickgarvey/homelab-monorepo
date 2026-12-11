@@ -1028,7 +1028,7 @@ Measured 2026-12-10 over 2026-11-29 to 12-10 on 110 and 116 (commodities).
   Sizing from reconstructed buys in place of partial fills spent 2,307g
   for +572g (+25%): the extra 637g made 54g, about 8.5% over 72h. The
   replay leaves out the scan's buy check, own sell-through, faction-only
-  demand, the tier and item caps, bag slots and carry's budget, so it
+  demand, the item cap, bag slots and carry's budget, so it
   picked about 3x what carry does: a median 107g and 42 lines a check,
   against a median 32g (at the buy limits) in the 39 saved plans with
   carry lines from 12-04 to 12-10. Its gold figures are upper bounds; the
@@ -1056,7 +1056,7 @@ bank, mail and each house's auctions as of the last visit there.
 
 Each method has a screen that returns picks in one shape (item, key, route,
 buy limit, quantity, list price, net, deposit, p of selling within the
-interval and its source, tier, evidence). The registry is the `methods` list
+interval and its source, evidence). The registry is the `methods` list
 in `packages/wow-trade/portfolio.go`.
 
 | Method | Rule | Status |
@@ -1192,24 +1192,27 @@ to this one.
   per unit, the 10% ROI, the 35% break-even and the jump guard, not the
   price seen. On 2026-12-04 limits set at the snapshot price missed
   Enchanted Leather by 20c and Smoked Desert Dumplings by 1c an hour later.
-- **Carry tier:** a tier is how much uncertainty a carry pick may carry
-  in its sales and its price (the user's rule, 2026-12-04): high risk takes
-  thin demand (2 fills in 2 hours) and a floor that moved up to 2× in 24h;
-  conservative needs 12+ fill hours, fills in the listing window's hours
-  every day, a settled floor within 15% that didn't jump, no vendor selling
-  it anywhere, and the user's own sell-through at 50% or more when it
-  counts; balanced is the rest. Deposits and unit price are not tier
-  rules: the expected profit already subtracts the deposits expected to be
-  lost, and how much rides on one item is sizing. Each table holds the picks
-  of its tier and the safer ones, ranked by expected profit per gold like
-  the plan, each item held to 25% of the budget (`TierMaxShare`), so a
-  riskier table never expects less than a safer one. On 2026-12-04, ranked
-  by total net and with no cap, the high-risk table put 19g of 37g on 139
-  Thorium Bar (0% chance per listing) and netted 8g 54s against balanced's
-  14g 22s. The user may pick a tier (`plan --tier
-  conservative|balanced|high`): carry's picks then come only from that
-  table; the other methods are unchanged. `plan --md` ends with the three
-  carry tables at the plan's budget.
+- **No risk tiers** (the user's call, 2026-12-10): the plan takes every
+  carry pick the rules pass, however thin its evidence; a pick's
+  uncertainty shows in its flags (`thin demand`, `floor moved`, `jumped`,
+  `near the jump limit`) and in where its p comes from. Measured on
+  2026-12-10 over the bank alt's carry lots bought 12-04 to 12-10
+  (`journalator ledger`, 428 finished, split by whether the item had a
+  finished carry lot of 3+ units sold or expired more than 8h before the
+  buy):
+
+  | At the buy | Lots | Units sold per listing | Lots that lost | 10th percentile | Median | Realised | Losses |
+  |---|---|---|---|---|---|---|---|
+  | Own record | 203 | 64% | 6% | +9% | +41% | +207g | −3.5g |
+  | No own record | 225 | 58% | 14% | −11% | +46% | +153g | −9.4g |
+
+  The uncertain picks lose more often but still pay, and they are most of
+  carry's volume: a conservative-only plan on 2026-12-10 had 6g 53s of
+  picks against carry's 49g. Their p, usually the market's 92-95% per
+  listing, is far above the 58% they sold, so their expected profit is
+  overstated. Plan records keep each item's p, its source, flags and
+  evidence ([Plan records and attribution](#plan-records-and-attribution)),
+  so calibration can be measured once a week of them is in.
 
 ### Plan records and attribution
 
@@ -1222,7 +1225,10 @@ by time in Auctionator). `journalator ledger`
 gives a buy to the first plan (by creation time) with an item of the same
 id, created at most 24h before the buy, whose buy limit the unit price does
 not exceed; other buys are unmanaged. The record format is in `journalator
-ledger --help`.
+ledger --help`. Each item in a record also keeps what it was bought on: its
+p per listing and its source, the listings counted, deposits, expected
+profit, the screen's flags and its evidence (fills, floors, own
+sell-through, buys per interval), since 2026-12-10.
 
 ### Wrong-house flags
 
@@ -1568,7 +1574,8 @@ right-click on the header shows them again.
 ## Arbitrage method
 
 `wow-trade plan`'s carry screen checks every commodity for carries from 110
-to 116; `plan --md` ends with its three tier tables and what it dropped. Its
+to 116; `plan --md` shows its picks with their evidence and what it
+dropped (the "Carry screen" section). Its
 thresholds are in [Allocation](#allocation) and `config.go`. What the screen
 checks, and why:
 
@@ -1579,14 +1586,15 @@ checks, and why:
   not the current ask.** A floor more than 35% above the item's earlier
   daily floors is priced at the earlier floor (within 10% of that limit,
   the margin must hold there too); floors that moved over 35% in the 24h
-  put a pick in the high-risk table, over 2× drop it. On 2026-11-29 this
+  are flagged `floor moved`, over 2× drop the pick. On 2026-11-29 this
   chose Unstable Trigger, Goblin Rocket Fuel and First Aid Kit, which all
   sold within hours; Greater Magic Essence and Blue Power Crystal, priced
   from the asks just after a reset, did not sell.
 - **Demand: real buys only.** A listing partly bought between two snapshots
   (same auction id, smaller quantity) is a sale; one that vanishes whole may
-  be a cancel, an expiry or a repricing. A pick needs 3 partial fills in 4
-  different hours over 7 days (2 in 2 for the high-risk table).
+  be a cancel, an expiry or a repricing. A pick needs 2 partial fills in 2
+  different hours over 7 days (or an own record that counts); under 3 fills
+  in 4 hours it is flagged `thin demand`.
 - **Buy price:** 110's listings walked for the quantity wanted. When 110's
   Auctionator scan is from today and newer than the collector, the buy prices come from it, and a pick it prices over its buy
   limit, or doesn't show, is dropped (Orange Dye went from 5.5s back to 10s
@@ -1610,8 +1618,7 @@ checks, and why:
   nothing held or listed, becomes a probe: 3 units (enough for an own
   record), grown until the line nets 35s, at most 20, else dropped. Probes
   keep the market's p, and so they are bought even when they expect a loss.
-  They are out of the tier tables and are bought whatever `--tier` says. The
-  plan buys them first out of the epsilon ([Allocation](#allocation)): most
+  The plan buys them first out of the epsilon ([Allocation](#allocation)): most
   market buys over 7 days first, then cheapest. On 2026-12-06 (8h) 59 items
   were probes. The 4% epsilon (3.1g) bought 7 of them, led by Scroll of
   Intellect IV, Greenhouse and Target Dummy. Ranked by net × buys instead, it
