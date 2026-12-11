@@ -1,33 +1,36 @@
 # openshell
 
-NVIDIA OpenShell gateway. The chart render and its IPv6 patch are in
-`vendor/openshell/`; the Sandbox CRD and controller are `vendor/agent-sandbox/`.
-The agents that run on it, and how to start them, are in the repo root's
-`agents/`.
+OpenShell gateway (github.com/ai-openshell/openshell). The chart render and
+its kustomization are in `vendor/openshell/`; the Sandbox CRD and controller
+are `vendor/agent-sandbox/`. The agents that run on it, and how to start them,
+are in the repo root's `agents/`.
 
 The gateway, supervisor and sandbox runtime are our own builds of the chart's
-version with NVIDIA/OpenShell#3702 (IPv6 policy DNS egress) applied, from the
-repo root's `packages/openshell/` and `patches/openshell-ipv6-policy-dns.patch`,
-pushed to `oci.garvey.sh/openshell/` and pinned by digest in
-`vendor/openshell/values.yaml`. Upstream answers every AAAA query in a sandbox
-with NODATA, so in this IPv6-only cluster no sandbox could resolve a name. Go
-back to the chart's images when a release includes #3702 (nix-lNoiG; the
-agents/ build fails after 2026-12-01 while the patch remains). With #3702 the supervisor
-logs "Policy DNS IPv6 egress enabled (requested auto, route state
-ipv6_only)" at start. Still broken upstream: a policy endpoint given as an
-IPv6 literal fails (the supervisor writes the CONNECT host unbracketed), so
-use hostnames. The build also carries
+version, from the repo root's `packages/openshell/`, pushed to
+`oci.garvey.sh/openshell/` and pinned by digest in
+`vendor/openshell/values.yaml`. The build carries
 `patches/openshell-supervisor-template-labels.patch`, which puts the sandbox
-template's labels on the supervisor pod too ("Provider token grants"). The
-supervisor image also trusts the root (pki/root.crt), for token endpoints with
-cluster-ca certificates, so the supervisor stays our build after the patches
-are gone.
+template's labels on the supervisor pod too ("Provider token grants"),
+until upstream does (nix-hLYBv). The supervisor image
+also trusts the root (pki/root.crt), for token endpoints with cluster-ca
+certificates, so the supervisor stays our build after the patch is gone.
+
+Sandboxes resolve names through the supervisor's policy DNS, which answers
+AAAA queries only when the supervisor pod is IPv6-only, as here. On such a pod
+our patch (`patches/openshell-policy-dns-ipv6-only-a-records.patch`) answers A
+queries with no records, except for `policy.local` and the host-gateway
+aliases: an IPv4 mapping cannot connect from an IPv6-only pod, and musl
+clients (Alpine images) would try it first and fail. Hosts with only IPv4
+addresses are still reached, through the cluster resolver's DNS64 answers and
+the router's NAT64. The supervisor logs "Policy DNS IPv6 egress enabled
+(requested auto, route state ipv6_only, IPv4 answers off)" at start. Give policy endpoints as hostnames; IPv6 literals are
+untested here.
 
 ## Apply order (from `k8s/`)
 
 ```sh
 kubectl apply -f vendor/agent-sandbox/sandbox.yaml
-bash scripts/push-secrets.sh secrets/openbao/openshell/openshell.yaml
+homelab-secrets push secrets/openbao/openshell/openshell.yaml
 kubectl apply -k vendor/openshell                       # namespace, PKI, gateway
 kubectl apply -f manifests/openshell/secret-provider-class.yaml
 kubectl apply -f manifests/openshell/jwt-keys-job.yaml
@@ -58,7 +61,7 @@ from `OPENSHELL_GATEWAY_CREDENTIAL_KEY_ENCRYPTION_KEY`, so
 (`secret-provider-class.yaml`, role `openshell.openshell`: the chart's
 ServiceAccount, which keeps its token for the Kubernetes API) and runs the
 gateway under env-from-files (docs/openbao.md, "Pod secrets"). Its role must
-exist (`pki/openbao/tofu.sh apply`) and the value be pushed before the gateway
+exist (`homelab-secrets tofu apply`) and the value be pushed before the gateway
 starts.
 
 ## Certificates
@@ -173,7 +176,7 @@ The supervisor's identity is
 the supervisor pod's `agents.garvey.sh/type` label. The agents worker sets that
 label on the sandbox template. Upstream OpenShell (as of 0.1.8) puts template labels on
 the workload pod only; our build copies them onto the supervisor pod as well
-(`patches/openshell-supervisor-template-labels.patch`, nix-q7Q31), except
+(`patches/openshell-supervisor-template-labels.patch`, nix-hLYBv), except
 `openshell.ai/*` ones, and never over a label the driver sets. A sandbox
 created without the label (with the CLI, say) is `agent/untyped/<sandbox-id>`.
 Anyone who can create sandboxes picks the type, since template labels are
@@ -194,8 +197,10 @@ socket when its supervisor pod is next created (a stop and start).
 
 Bump `VERSION` in `vendor/openshell/chart.env` and the version and hashes in
 the repo root's `packages/openshell/outputs.nix` to match (rebasing
-`patches/openshell-ipv6-policy-dns.patch` and
-`patches/openshell-supervisor-template-labels.patch` while they are carried),
+`patches/openshell-supervisor-template-labels.patch`,
+`patches/openshell-postgres-tls-reload.patch` and
+`patches/openshell-policy-dns-ipv6-only-a-records.patch` while they are
+carried),
 and re-render.
 Then build and push the three images and pin their digests in
 `vendor/openshell/values.yaml`, and the gateway's in `jwt-keys-job.yaml`
