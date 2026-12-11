@@ -21,7 +21,7 @@ import (
 type Holding struct {
 	Character  string   `json:"character"`
 	Faction    string   `json:"faction"`
-	Location   string   `json:"location"` // gold|bags|bank|mail|auction
+	Location   string   `json:"location"` // gold|bags|bank|mail|auction|auction_house (a visit: house and updated only)
 	House      *int     `json:"house"`
 	ItemID     *int     `json:"item_id"`
 	Key        *string  `json:"key"`

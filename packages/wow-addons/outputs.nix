@@ -215,7 +215,8 @@ in
     printf '%s\n' '"Infiltrator ""Cloak""",129,26,2,1' '0,NULL,1' '12731,6.0,0' | diff - $TMPDIR/ix.csv
 
     # holdings: one character with gold, a bag, mail and an auction on each
-    # house; the gold line first, then holdings by location.
+    # house; the gold line first, then holdings by location, each house's
+    # auction_house line before its auctions.
     cat > $TMPDIR/sv3.lua <<'EOF2'
     AUCTIONATOR_NEUTRAL_HOUSE_HOLDINGS = {["Fug-Gur"] = {faction = "Alliance",
       gold = {copper = 123456, updated = 1800000000},
@@ -241,7 +242,9 @@ in
       'bags,NULL,2488:,Gladius,1,true,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1800000001' \
       'bags,NULL,2589:,"Linen ""Cloth""",27,false,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1800000001' \
       'mail,NULL,9756:12719,Nomad Trousers of the Whale,1,false,NULL,NULL,NULL,NULL,NULL,1.5,10000,NULL,NULL,1800000002' \
+      'auction_house,110,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1800000003' \
       'auction,110,2589:,Linen Cloth,20,false,150,active,25200,240,28800,NULL,NULL,NULL,NULL,1800000003' \
+      'auction_house,116,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1800000004' \
       'auction,116,2488:,NULL,1,false,999,sold,NULL,NULL,NULL,NULL,NULL,NULL,NULL,1800000004' | diff - $TMPDIR/h.csv
     duckdb -csv -noheader -c "
       SELECT location, key, slots, stack_size, bag_slots, bag_free FROM read_json('$TMPDIR/h.jsonl', format = 'newline_delimited')

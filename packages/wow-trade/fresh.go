@@ -59,7 +59,7 @@ func freshChecks(in FreshInput) []Check {
 		if t.After(newestHolding) {
 			newestHolding = t
 		}
-		if h.Location == "auction" && h.House != nil {
+		if (h.Location == "auction" || h.Location == "auction_house") && h.House != nil {
 			if t.After(auctions[*h.House]) {
 				auctions[*h.House] = t
 			}

@@ -64,6 +64,14 @@ func TestFreshChecks(t *testing.T) {
 		t.Error("last-visited house older than the interval passed")
 	}
 
+	// A visit to a house with no auctions shows only as its auction_house line.
+	in = fresh()
+	in.Holdings[3].Updated = at(12 * time.Hour)
+	in.Holdings[4] = Holding{Character: "Bankalt-Gur", Location: "auction_house", House: house(110), Updated: at(5 * time.Minute)}
+	if cs := freshChecks(in); !freshOK(cs) || !find(cs, "auctions 110").OK || find(cs, "auctions 110").Warn {
+		t.Errorf("a visit to a house with no auctions was not counted: %+v", cs)
+	}
+
 	in = fresh()
 	in.JournalSaved = now.Add(-20 * time.Minute)
 	if cs := freshChecks(in); freshOK(cs) || !strings.Contains(find(cs, "journalator").Detail, "before the holdings") {

@@ -42,7 +42,7 @@
 #                          them (after a /reload or logout), as JSON lines. Every
 #                          line has every field, null where it doesn't apply:
 #                          character, faction, location (gold|bags|bank|mail|
-#                          auction), house (110/116 for auctions), item_id, key
+#                          auction|auction_house), house (110/116 for auctions), item_id, key
 #                          ("<id>:<bonus ids>"), name, count, bound (soulbound:
 #                          not tradable stock; null if unknown), unit_buyout and
 #                          unit_bid (copper per unit), status (active|sold),
@@ -52,7 +52,9 @@
 #                          that location was read). One "gold" line per
 #                          character carries gold, mail_money and mail_cod
 #                          (copper; updated is the gold's). Bank, mail and each
-#                          house's auctions are as of the last visit there.
+#                          house's auctions are as of the last visit there; one
+#                          "auction_house" line per house visited carries only
+#                          house and updated, so a visit with no auctions shows.
 #
 # Home-manager installs the addons, ours included, as symlinks into the Nix
 # store (modules/desktop/wow/addons.nix); snapshots keep those links as links.
@@ -775,6 +777,7 @@ holdings() {
       for _, key in ipairs({"faction", "neutral"}) do
         local l = type(c.auctions) == "table" and c.auctions[key]
         if type(l) == "table" then
+          emit({character = name, faction = c.faction, location = "auction_house", house = HOUSE[key], updated = l.updated})
           for _, a in ipairs(sorted(l.auctions, function(x, y) return (x.id or 0) < (y.id or 0) end)) do
             row("auction", {itemID = a.itemID, key = a.key, name = a.name, count = a.quantity, bound = false}, {
               house = HOUSE[key], unit_buyout = a.unitBuyout, unit_bid = a.unitBid, status = a.status,
