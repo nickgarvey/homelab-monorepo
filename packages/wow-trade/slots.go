@@ -124,7 +124,8 @@ func (it PlanItem) slots(stacks map[int]int) int {
 }
 
 // trimToRoom drops the plan lines whose post isn't worth listing
-// (postShortfall, relisted every intervalH), then keeps the best by value
+// (postShortfall, relisted every intervalH; never a probe, whose low p is
+// why it is probed, as in the advice), then keeps the best by value
 // per post while cost fits room (unit names what room counts in the reasons); what it drops stays
 // cash. It returns why each dropped line went. Pure.
 func trimToRoom(mps []*MethodPlan, room, intervalH int, cost func(PlanItem) int, unit string) []string {
@@ -147,7 +148,7 @@ func trimToRoom(mps []*MethodPlan, room, intervalH int, cost func(PlanItem) int,
 		pp, day := r.it.postRule(intervalH)
 		short := postShortfall(pp, day)
 		switch {
-		case short != "":
+		case short != "" && !r.it.Probe:
 			dropped = append(dropped, fmt.Sprintf("%s (%s): a post relisted for %dh expects %s (sells with p %.2f), %s", r.it.Name, r.mp.Method, PostRuleH, money(day), pp, short))
 			continue
 		case used+cost(r.it) > room:

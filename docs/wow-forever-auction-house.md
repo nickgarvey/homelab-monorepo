@@ -1161,7 +1161,9 @@ to this one.
   value is p × net − (1 − p) × deposit per unit for one listing, for the
   units it lists (a commodity's stack, one copy of an auction). A held item
   failing it on the house it would go to is flagged stop; a plan line
-  failing it isn't bought.
+  failing it isn't bought, unless it is a probe, whose low p is why it
+  is probed (Epsilon below): on 2026-12-11 the rule dropped every probe
+  the epsilon chose, and none was bought.
   And the plan's buys must fit the bank alt's bags (the user's rule,
   2026-12-07): its bag slots, read from the holdings snapshot every run (so
   bigger bags buy more), less 4 free (`BagBuffer`), less what stays in them

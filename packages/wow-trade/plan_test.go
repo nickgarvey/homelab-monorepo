@@ -427,4 +427,15 @@ func TestBagSlots(t *testing.T) {
 	if len(carry.Items) != 1 || carry.Items[0].Name != "Big" || len(dropped) != 1 || !strings.Contains(dropped[0], "Small (carry): over the bag room (takes 1") {
 		t.Errorf("kept %+v dropped %q", carry.Items, dropped)
 	}
+
+	// A probe's low p is why it is probed: the posting rule doesn't drop
+	// it, though a non-probe line just like it is dropped.
+	thin := PlanItem{ItemID: 3, Name: "Thin", Method: "carry", Qty: 3, ListUnit: 10000, Cost: 15000, Deposits: 300, PSell: 0, SellHouse: 116}
+	probe := thin
+	probe.ItemID, probe.Name, probe.Probe = 4, "Probe", true
+	carry = &MethodPlan{Method: "carry", Items: []PlanItem{thin, probe}}
+	dropped = trimToRoom([]*MethodPlan{carry}, 5, 8, func(it PlanItem) int { return it.slots(stacks) }, "bag room")
+	if len(carry.Items) != 1 || carry.Items[0].Name != "Probe" || carry.Probes != 15300 || len(dropped) != 1 || !strings.Contains(dropped[0], "Thin (carry): a post relisted") {
+		t.Errorf("kept %+v probes %d dropped %q", carry.Items, carry.Probes, dropped)
+	}
 }
