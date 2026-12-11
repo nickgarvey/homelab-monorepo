@@ -1,0 +1,321 @@
+Upstream:      OpenShell (github.com/ai-openshell/openshell):
+               crates/openshell-bootstrap/src/oidc_token.rs,
+               crates/openshell-cli/src/main.rs,
+               crates/openshell-cli/src/oidc_auth.rs
+Upstreamable:  yes
+How:           An issue and a PR against main. Serialize the OIDC token
+               read-refresh-write sequence with a per-gateway lock file and
+               re-read after acquiring the lock, so concurrent CLI processes
+               do not spend the same single-use refresh token.
+Written:       2026-12-09, against OpenShell v0.1.11
+Last checked:  2026-12-09: v0.1.11
+Remove when:   a release locks the OIDC refresh sequence or otherwise makes
+               concurrent refresh safe
+Applied by:    packages/openshell/outputs.nix (the build fails if the patch
+               stops applying)
+
+The CLI loads oidc_token.json, refreshes it when it is near expiry and writes
+the result back without any interprocess serialization. Parallel pi-box and
+openshell invocations can therefore present the same single-use refresh token
+at once: one gets a new access/refresh pair and the others present a token
+Authelia has already consumed. When that happens the login is lost and every
+process has to be signed in again.
+
+This adds a per-gateway oidc_token.lock and holds it across load, refresh and
+store. A process that waits for the lock reads the bundle again, so it uses the
+freshly stored access token instead of spending the now-consumed refresh
+token. Token writes are atomic (temporary file plus rename) so a reader cannot
+observe a partially written bundle. The lock file contains no credentials.
+
+--- a/crates/openshell-bootstrap/src/oidc_token.rs
++++ b/crates/openshell-bootstrap/src/oidc_token.rs
+@@ -11,6 +11,8 @@
+ use miette::{IntoDiagnostic, Result, WrapErr};
+ use openshell_core::paths::{ensure_parent_dir_restricted, set_file_owner_only};
+ use serde::{Deserialize, Serialize};
++use std::fs::OpenOptions;
++use std::io::Write;
+ use std::path::PathBuf;
+
+ /// OIDC token bundle persisted to disk.
+@@ -44,6 +46,36 @@
+     Ok(user_gateway_dir(gateway_name)?.join("oidc_token.json"))
+ }
+
++/// Path to the lock that serializes refreshes of a gateway's token bundle.
++pub fn oidc_token_lock_path(gateway_name: &str) -> Result<PathBuf> {
++    Ok(user_gateway_dir(gateway_name)?.join("oidc_token.lock"))
++}
++
++/// Run `f` while holding the gateway's OIDC token lock.
++///
++/// Refresh tokens are single-use. Holding this lock across the load, refresh
++/// and store sequence keeps concurrent CLI processes from presenting the same
++/// refresh token, and lets a process that waited for the lock use the token a
++/// previous process just stored. The lock file itself contains no credentials.
++pub fn with_oidc_token_lock<T>(gateway_name: &str, f: impl FnOnce() -> T) -> Result<T> {
++    let path = oidc_token_lock_path(gateway_name)?;
++    ensure_parent_dir_restricted(&path)?;
++    let file = OpenOptions::new()
++        .create(true)
++        .read(true)
++        .write(true)
++        .open(&path)
++        .into_diagnostic()
++        .wrap_err_with(|| format!("failed to open OIDC token lock {}", path.display()))?;
++    set_file_owner_only(&path)?;
++    file.lock()
++        .into_diagnostic()
++        .wrap_err_with(|| format!("failed to lock OIDC token {}", path.display()))?;
++    let result = f();
++    let _ = file.unlock();
++    Ok(result)
++}
++
+ /// Path to the one-shot marker that asks the next browser login to prompt.
+ pub fn oidc_login_prompt_required_path(gateway_name: &str) -> Result<PathBuf> {
+     Ok(user_gateway_dir(gateway_name)?.join("oidc_login_prompt_required"))
+@@ -56,9 +88,23 @@
+     let json = serde_json::to_string_pretty(bundle)
+         .into_diagnostic()
+         .wrap_err("failed to serialize OIDC token bundle")?;
+-    std::fs::write(&path, json)
++    let dir = path
++        .parent()
++        .ok_or_else(|| miette::miette!("OIDC token path has no parent: {}", path.display()))?;
++    let mut tmp = tempfile::NamedTempFile::new_in(dir)
++        .into_diagnostic()
++        .wrap_err_with(|| format!("failed to create OIDC token in {}", dir.display()))?;
++    tmp.write_all(json.as_bytes())
+         .into_diagnostic()
+-        .wrap_err_with(|| format!("failed to write OIDC token to {}", path.display()))?;
++        .wrap_err("failed to write OIDC token")?;
++    tmp.as_file()
++        .sync_all()
++        .into_diagnostic()
++        .wrap_err("failed to sync OIDC token")?;
++    set_file_owner_only(tmp.path())?;
++    tmp.persist(&path)
++        .into_diagnostic()
++        .wrap_err_with(|| format!("failed to replace OIDC token at {}", path.display()))?;
+     set_file_owner_only(&path)?;
+     clear_oidc_login_prompt(gateway_name)?;
+     Ok(())
+@@ -268,4 +314,36 @@
+             assert!(!oidc_login_prompt_required("alpha"));
+         });
+     }
++
++    #[test]
++    fn oidc_token_lock_serializes_threads() {
++        use std::sync::atomic::{AtomicUsize, Ordering};
++        use std::sync::Arc;
++
++        let tmp = tempfile::tempdir().unwrap();
++        with_tmp_xdg(tmp.path(), |_| {
++            let active = Arc::new(AtomicUsize::new(0));
++            let max_active = Arc::new(AtomicUsize::new(0));
++            let mut threads = Vec::new();
++            for _ in 0..4 {
++                let active = Arc::clone(&active);
++                let max_active = Arc::clone(&max_active);
++                threads.push(std::thread::spawn(move || {
++                    for _ in 0..25 {
++                        with_oidc_token_lock("alpha", || {
++                            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
++                            max_active.fetch_max(now, Ordering::SeqCst);
++                            std::thread::sleep(std::time::Duration::from_millis(1));
++                            active.fetch_sub(1, Ordering::SeqCst);
++                        })
++                        .unwrap();
++                    }
++                }));
++            }
++            for thread in threads {
++                thread.join().unwrap();
++            }
++            assert_eq!(max_active.load(Ordering::SeqCst), 1);
++        });
++    }
+ }
+--- a/crates/openshell-cli/src/main.rs
++++ b/crates/openshell-cli/src/main.rs
+@@ -203,53 +203,68 @@
+             }
+         }
+         Some("oidc") => {
+-            let Some(bundle) = openshell_bootstrap::oidc_token::load_oidc_token(gateway_name)
+-            else {
+-                return Some(format!(
+-                    "OIDC credentials are missing; run `openshell gateway login {gateway_name}`"
+-                ));
+-            };
+-            if openshell_bootstrap::oidc_token::is_token_expired(&bundle) {
+-                let insecure = std::env::var("OPENSHELL_GATEWAY_INSECURE")
+-                    .is_ok_and(|v| !v.is_empty() && v != "0" && v != "false");
+-                // Try to refresh the token in-place using block_in_place
+-                // so the async refresh can run within the sync apply_auth call.
+-                match tokio::task::block_in_place(|| {
+-                    tokio::runtime::Handle::current().block_on(
+-                        openshell_cli::oidc_auth::oidc_renew_token(
+-                            &bundle,
+-                            meta.oidc_audience.as_deref(),
+-                            meta.oidc_scopes.as_deref(),
+-                            insecure,
+-                        ),
+-                    )
+-                }) {
+-                    Ok(refreshed) => {
+-                        let _ = openshell_bootstrap::oidc_token::store_oidc_token(
+-                            gateway_name,
+-                            &refreshed,
+-                        );
+-                        tls.oidc_token = Some(refreshed.access_token);
+-                        None
++            // Serialize the whole load/refresh/store sequence. Refresh tokens
++            // are single-use, so concurrent CLI processes must not present the
++            // same one; a process that waited re-reads the token stored by the
++            // process that refreshed first.
++            let result = openshell_bootstrap::oidc_token::with_oidc_token_lock(
++                gateway_name,
++                || -> Result<Option<String>, String> {
++                    let Some(bundle) =
++                        openshell_bootstrap::oidc_token::load_oidc_token(gateway_name)
++                    else {
++                        return Ok(None);
++                    };
++                    if !openshell_bootstrap::oidc_token::is_token_expired(&bundle) {
++                        return Ok(Some(bundle.access_token));
+                     }
+-                    Err(e) => {
+-                        tracing::warn!("OIDC token refresh failed: {e}");
+-                        if openshell_bootstrap::oidc_token::is_token_actually_expired(&bundle) {
+-                            Some(format!(
+-                                "OIDC token refresh failed: {e}\ncached OIDC token has expired; run `openshell gateway login {gateway_name}`"
+-                            ))
+-                        } else {
+-                            tls.oidc_token = Some(bundle.access_token);
+-                            eprintln!(
+-                                "Warning: OIDC token refresh failed; continuing with the cached token: {e}"
++                    let insecure = std::env::var("OPENSHELL_GATEWAY_INSECURE")
++                        .is_ok_and(|v| !v.is_empty() && v != "0" && v != "false");
++                    // Try to refresh the token in-place using block_in_place
++                    // so the async refresh can run within the sync apply_auth call.
++                    match tokio::task::block_in_place(|| {
++                        tokio::runtime::Handle::current().block_on(
++                            openshell_cli::oidc_auth::oidc_renew_token(
++                                &bundle,
++                                meta.oidc_audience.as_deref(),
++                                meta.oidc_scopes.as_deref(),
++                                insecure,
++                            ),
++                        )
++                    }) {
++                        Ok(refreshed) => {
++                            let _ = openshell_bootstrap::oidc_token::store_oidc_token(
++                                gateway_name,
++                                &refreshed,
+                             );
+-                            None
++                            Ok(Some(refreshed.access_token))
++                        }
++                        Err(e) => {
++                            tracing::warn!("OIDC token refresh failed: {e}");
++                            if openshell_bootstrap::oidc_token::is_token_actually_expired(&bundle) {
++                                Err(format!(
++                                    "OIDC token refresh failed: {e}\ncached OIDC token has expired; run `openshell gateway login {gateway_name}`"
++                                ))
++                            } else {
++                                eprintln!(
++                                    "Warning: OIDC token refresh failed; continuing with the cached token: {e}"
++                                );
++                                Ok(Some(bundle.access_token))
++                            }
+                         }
+                     }
++                },
++            );
++            match result {
++                Ok(Ok(Some(token))) => {
++                    tls.oidc_token = Some(token);
++                    None
+                 }
+-            } else {
+-                tls.oidc_token = Some(bundle.access_token);
+-                None
++                Ok(Ok(None)) => Some(format!(
++                    "OIDC credentials are missing; run `openshell gateway login {gateway_name}`"
++                )),
++                Ok(Err(e)) => Some(e),
++                Err(e) => Some(format!("OIDC token lock failed: {e}")),
+             }
+         }
+         _ => None,
+--- a/crates/openshell-cli/src/oidc_auth.rs
++++ b/crates/openshell-cli/src/oidc_auth.rs
+@@ -574,35 +574,41 @@
+     gateway_name: &str,
+     insecure: bool,
+ ) -> Result<OidcTokenBundle> {
+-    let bundle =
+-        openshell_bootstrap::oidc_token::load_oidc_token(gateway_name).ok_or_else(|| {
+-            miette::miette!(
+-                "No OIDC token stored for gateway '{gateway_name}'.\n\
+-             Authenticate with: openshell gateway login"
+-            )
+-        })?;
++    let gateway_name = gateway_name.to_owned();
++    tokio::task::block_in_place(|| {
++        openshell_bootstrap::oidc_token::with_oidc_token_lock(&gateway_name, || {
++            // Read after taking the lock: another process may have refreshed
++            // the single-use refresh token while this one waited.
++            let bundle = openshell_bootstrap::oidc_token::load_oidc_token(&gateway_name)
++                .ok_or_else(|| {
++                    miette::miette!(
++                        "No OIDC token stored for gateway '{gateway_name}'.\n\
++                         Authenticate with: openshell gateway login"
++                    )
++                })?;
+
+-    if !openshell_bootstrap::oidc_token::is_token_expired(&bundle) {
+-        return Ok(bundle);
+-    }
++            if !openshell_bootstrap::oidc_token::is_token_expired(&bundle) {
++                return Ok(bundle);
++            }
+
+-    debug!(
+-        gateway = gateway_name,
+-        "OIDC token expired, attempting refresh"
+-    );
+-    let metadata = openshell_bootstrap::load_gateway_metadata(gateway_name).ok();
+-    let refreshed = oidc_renew_token(
+-        &bundle,
+-        metadata.as_ref().and_then(|m| m.oidc_audience.as_deref()),
+-        metadata.as_ref().and_then(|m| m.oidc_scopes.as_deref()),
+-        insecure,
+-    )
+-    .await?;
+-    openshell_bootstrap::oidc_token::store_oidc_token(gateway_name, &refreshed)?;
+-    Ok(refreshed)
++            debug!(
++                gateway = gateway_name,
++                "OIDC token expired, attempting refresh"
++            );
++            let metadata = openshell_bootstrap::load_gateway_metadata(&gateway_name).ok();
++            let refreshed = tokio::runtime::Handle::current().block_on(oidc_renew_token(
++                &bundle,
++                metadata.as_ref().and_then(|m| m.oidc_audience.as_deref()),
++                metadata.as_ref().and_then(|m| m.oidc_scopes.as_deref()),
++                insecure,
++            ))?;
++            openshell_bootstrap::oidc_token::store_oidc_token(&gateway_name, &refreshed)?;
++            Ok(refreshed)
++        })
++    })?
+ }
+
+ /// Ensure we have a valid OIDC token for the given gateway, refreshing if needed.
+ ///
+ /// Returns the access token string.
+ pub async fn ensure_valid_oidc_token(gateway_name: &str, insecure: bool) -> Result<String> {

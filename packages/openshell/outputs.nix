@@ -1,8 +1,9 @@
 # OpenShell v0.1.11 built from source with the supervisor template-labels
 # patch (patches/openshell-supervisor-template-labels.patch), the Postgres TLS
-# reload patch (patches/openshell-postgres-tls-reload.patch) and the IPv6-only
-# A-record patch (patches/openshell-policy-dns-ipv6-only-a-records.patch): the
-# CLI, and the
+# reload patch (patches/openshell-postgres-tls-reload.patch), the IPv6-only
+# A-record patch (patches/openshell-policy-dns-ipv6-only-a-records.patch), and
+# the OIDC token refresh lock patch
+# (patches/openshell-oidc-token-refresh-lock.patch): the CLI, and the
 # gateway, supervisor and sandbox-runtime images that k8s/vendor/openshell runs.
 # nixpkgs packages only the CLI, at an older release (0.0.x) that cannot talk
 # to a 0.1 gateway. Imported by packages/outputs.nix.
@@ -32,6 +33,13 @@ let
   # (see the patch header).
   ipv6OnlyARecordsPatch = ../../patches/openshell-policy-dns-ipv6-only-a-records.patch;
 
+  # The CLI refreshes a gateway's OIDC token without interprocess
+  # serialization. Parallel openshell processes can present the same single-use
+  # refresh token, so one wins and the others lose the login. This holds a
+  # per-gateway lock across load/refresh/store and re-reads after acquiring it
+  # (see the patch header).
+  oidcTokenRefreshLockPatch = ../../patches/openshell-oidc-token-refresh-lock.patch;
+
   src = pkgs.applyPatches {
     name = "openshell-${version}-src";
     src = pkgs.fetchFromGitHub {
@@ -40,7 +48,7 @@ let
       tag = "v${version}";
       hash = "sha256-t9iFSyZDBXYf5H+D39+Rcd1+Xfwfp/y09rm3FU7nU+Q=";
     };
-    patches = [ labelsPatch pgTlsPatch ipv6OnlyARecordsPatch ];
+    patches = [ labelsPatch pgTlsPatch ipv6OnlyARecordsPatch oidcTokenRefreshLockPatch ];
     # The workspace's crates are versioned 0.0.0; release builds stamp it.
     postPatch = ''
       substituteInPlace Cargo.toml \
