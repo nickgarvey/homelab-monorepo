@@ -100,8 +100,19 @@ const (
 	OwnMinUnits    = 10             // ...and resolved units before a poor one drops a carry
 	OwnPoor        = 0.35           // own sell-through below this drops the item
 	MaxPSell       = 0.95           // market-estimated chance a unit sells in the interval
+	FitPMin        = 0.03           // the market fit's least chance a unit sells in a listing
+	FitMinUnits    = 1000           // resolved units of own posts at a house before its market fit stands
+	FitMinPairs    = 96             // snapshot pairs (hours) of market data before a post, for the fit to take it
 	PostMaxAge     = 24 * time.Hour // a post older than this has ended
 )
+
+// FitWindow is how far back the market p fit (calib.go) takes the user's
+// posts. Refitted daily on the 2-7 days before each day from 2026-12-07 to
+// 12-11 (116, 7,950 resolved units), the Brier score was 0.194 at 2 days,
+// 0.195 at 3, 0.197 at 4 and 0.204 at 7, against 0.294 for the capped ratio:
+// the share sold drifts within a week (76% on Dec 3-6, 54% on Dec 7-11 for
+// the same items), and short windows follow it.
+const FitWindow = 3 * 24 * time.Hour
 
 // The epsilon (the user's rule, 2026-12-06): a share of carry's plan budget
 // buys probes of items that clear the price rules but whose market demand is

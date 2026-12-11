@@ -179,9 +179,10 @@ type Dropped struct {
 type CarryParams struct {
 	Src, Dst    int
 	IntervalH   int
-	HorizonH    int       // selling horizon: sizing and the listings a unit gets
-	SettleStart time.Time // start of the settle window (latest snapshot − SettleWindow)
-	Hours       []int     // UTC hours of the listing window
+	HorizonH    int               // selling horizon: sizing and the listings a unit gets
+	SettleStart time.Time         // start of the settle window (latest snapshot − SettleWindow)
+	Hours       []int             // UTC hours of the listing window
+	Fits        map[int]MarketFit // the market p fit per house (calib.go); none: the capped ratio
 }
 
 // listingHours are the UTC hours a listing posted at now is up, for an
@@ -366,9 +367,11 @@ func expectedUnit(p float64, n int, net, deposit int64) float64 {
 	return pSold*float64(net) - fails*float64(deposit)
 }
 
-// pSellMarket estimates the chance a unit sells within one listing: the
-// interval's buys against the units ahead of ours plus ours.
-func pSellMarket(buysPerInterval float64, ahead int64, qty int) float64 {
+// pSellMarketRaw is the capped ratio: the interval's buys against the units
+// ahead of ours plus ours. It stands in where a house has no market fit
+// (calib.go); on 116 from 2026-12-04 to 12-11 it said 88-95% for four
+// fifths of the user's posts, which sold 60-66%.
+func pSellMarketRaw(buysPerInterval float64, ahead int64, qty int) float64 {
 	if qty <= 0 {
 		return 0
 	}
@@ -569,7 +572,8 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 			Cap: capN, Listed: listed, Vendors: elsewhere,
 		},
 	}
-	pick.PSell, pick.PSellSource = round2(pSellMarket(bpi, ahead, qty)), "market"
+	ps, src := pSellMarket(p.Fits, p.Dst, bpi, ahead, qty)
+	pick.PSell, pick.PSellSource = round2(ps), src
 	ownEvidence(pick, ost)
 	pick.Listings = listingsIn(horizonH, p.IntervalH)
 	pSold, _ := horizonOutcome(pick.PSell, pick.Listings)

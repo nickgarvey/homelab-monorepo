@@ -418,6 +418,8 @@ func runCarry(now time.Time, intervalH int) (*MethodReport, error) {
 	if err != nil {
 		r.Notes = append(r.Notes, "no Journalator data ("+err.Error()+"); own sell-through and listed units unknown")
 	}
+	fits, ferr := marketFits(entries, now)
+	r.Notes = append(r.Notes, fitNotes(fits, ferr, dst)...)
 
 	var rows []CarryRow
 	err = runSQL("carry.sql", map[string]any{
@@ -461,7 +463,7 @@ func runCarry(now time.Time, intervalH int) (*MethodReport, error) {
 		if t, err := time.Parse(time.RFC3339, row.DstSnapshot); err == nil {
 			settle = t.Add(-SettleWindow)
 		}
-		p := CarryParams{Src: src, Dst: dst, IntervalH: intervalH, HorizonH: HorizonH, SettleStart: settle, Hours: hours}
+		p := CarryParams{Src: src, Dst: dst, IntervalH: intervalH, HorizonH: HorizonH, SettleStart: settle, Hours: hours, Fits: fits}
 		pick, drop := evalCarry(row, p, own[strconv.Itoa(row.ItemID)], held[[2]int{row.ItemID, dst}])
 		if pick != nil {
 			r.Picks = append(r.Picks, pick)

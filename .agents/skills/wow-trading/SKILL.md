@@ -140,11 +140,12 @@ The commands apply the rules; you look for what the rules can't see.
   (doc: "Markets get reset"). A market cleared on 116 may have been carried
   to 113, not bought (doc: "How sales were counted"). Check other houses
   before calling a sweep demand.
-- **Market p is optimistic.** It is capped at 95% for commodities and 60%
-  for auctions, where it rests on a handful of sales of the exact key. Carries with no
-  own record sold 58% of their units per listing against a market p of
-  92-95% (doc: "Allocation", No risk tiers). Prefer own history; say when p
-  is market-only. Gear picks in `plan` are the
+- **Market p.** For commodities it is the `market fit`: fitted each run
+  on the user's own posts at that house over 3 days (doc: "Allocation",
+  Market p); `plan` and `flags` print the fit, so quote it. Where it shows
+  `market`, the house had too few posts and the capped ratio (up to 95%)
+  stands in: that p is optimistic. For auctions it is capped at 60% and
+  rests on a handful of sales of the exact key. Say when p is market-only. Gear picks in `plan` are the
   exception: their p is `dnn`, the deep sell model recalibrated on the
   last day's gear candidates (doc: "How gear picks are made"), and a pick
   listed over 1.25x its peer price or its network price is dropped. Gear

@@ -1181,7 +1181,11 @@ to this one.
   method](#arbitrage-method), Probes). Probes are bought first, each whole
   or not at all. The item cap still applies, and what they don't use goes to
   carry's other picks. Their buys count as carry, so a probe's loss is the
-  cost of learning and comes out of carry's return.
+  cost of learning and comes out of carry's return. The 14 probe lots
+  bought 12-07 to 12-10 (`journalator ledger`, 2026-12-11) made +11.3g on
+  19.8g: 9 sold out, at about 20% of units per listing (40 sold, 159
+  expired), near their market p of 0-34%. They paid on margins (net often
+  2-10x the cost) and 1c deposits, not on a p the market had wrong.
 - **Carry minimum per unit:** a carry must also net at least 1.5s per unit
   after the cut (`MinNetUnit`). This is a different rule from the 35s per
   line, and a carry line must pass both.
@@ -1210,11 +1214,58 @@ to this one.
 
   The uncertain picks lose more often but still pay, and they are most of
   carry's volume: a conservative-only plan on 2026-12-10 had 6g 53s of
-  picks against carry's 49g. Their p, usually the market's 92-95% per
-  listing, is far above the 58% they sold, so their expected profit is
-  overstated. Plan records keep each item's p, its source, flags and
-  evidence ([Plan records and attribution](#plan-records-and-attribution)),
-  so calibration can be measured once a week of them is in.
+  picks against carry's 49g. Their p was then the capped ratio, 92-95% per
+  listing against the 58% they sold; it is now the market fit (Market p,
+  below). Plan records keep each item's p, its source, flags and evidence
+  ([Plan records and attribution](#plan-records-and-attribution)).
+- **Market p** (2026-12-11): a commodity's chance to sell in one listing,
+  where the user's own record doesn't count, is fitted each run on the
+  user's own posts at that house over the last 3 days (`FitWindow`):
+  p = a + b × ln(buys per interval ÷ (units priced under ours + ours)),
+  least squares on the share of each post's units sold, weighted by its
+  units sold or expired (cancels left out, as for own sell-through), held
+  to 3-95% (`FitPMin`, `MaxPSell`). Each post is followed to its outcome
+  in Journalator (`calib.go`, `matchPosts`; sales and failures are stamped
+  when the mail is read, so each goes to one post that could have made it)
+  and its market comes from the collector: real buys of the item over the
+  7 days before it and the units priced under it when it went up. A house
+  with under 1,000 resolved units (`FitMinUnits`; 110 as a rule) keeps the
+  capped ratio, min(95%, buys ÷ (ahead + ours)). `plan` and `flags` print
+  the fit; p's source is `market fit`. The first fit on 116, on 2026-12-11:
+  0.52 + 0.197 × ln(ratio), 310 posts, 5,241 units, 51% sold.
+
+  Measured on 2026-12-11 over the 1,141 commodity posts on 116 from 12-02
+  to 12-11 (7,785 units sold, 5,146 expired; under 2% unmatched), each
+  scored on what was known before it:
+
+  - The capped ratio said 88-95% for four fifths of the posts, which sold
+    60-66%; above the cap it told the items apart not at all.
+  - Fitted on the posts before 12-08 and tested on those after, the fit's
+    Brier score was 0.215 against the capped ratio's 0.299 (a constant:
+    0.233). On items whose own record counted it also beat the own record
+    (0.212 against 0.273): 7 days of own sales lag a market that moves, so
+    the own record still overrides the fit only by the user's rule.
+  - The share sold drifts within days: the same 73 items sold 76% of their
+    units on 12-03 to 12-06 and 54% on 12-07 to 12-11, though the market's
+    real buys of them rose (11-12k units a day on 116 to 15-18k) and our
+    share of those stayed at 3-9%. Not explained by item mix, our own
+    listings competing, or price (posts at or under the floor fell from 79%
+    to 60%). Refitted daily on the days before each day from 12-07 to 12-11
+    (7,950 units), the Brier score was 0.194 on 2 days, 0.195 on 3, 0.197
+    on 4 and 0.204 on 7, against 0.294 for the capped ratio.
+  - Post size counts: after 12-07, posts of 0.5-1 interval of the item's
+    buys sold 52% of their units and posts over one interval 32%. Carry's
+    30% of 24h of buys is about 0.9 of an interval, and the fit's ratio
+    holds the size, so a large line now expects less.
+  - Tried and not taken: supply arriving during the listing (new units at
+    or under our price; about 20 times the buys, nearly all reposts) added
+    nothing to the fit; and partial fills ranked our own sell-through better
+    than vanished listings did (Spearman 0.28 against 0.15), so thin items
+    are thin, not sold in whole stacks the fills miss.
+
+  Over the 24h horizon's three listings the fit changes few picks (p 57-76%
+  per listing still sells 92-99% within three); it moves the expected
+  profit, the posting rule's value per post and the flags.
 
 ### Plan records and attribution
 
@@ -1251,8 +1302,8 @@ either way, so it doesn't enter: judged against it, the Bottomless Reagent
 Bag pattern (bought 1g 10s) was told to stop and vendor, where 110 buys it
 at 86s and no merchant buys it at all. P is the
 user's [own sell-through](#own-sell-through) for the item key on that house
-when it counts, else the market's: for commodities from real buys, capped
-at 95%; for auctions from the key's sales by the rule in "How sales were
+when it counts, else the market's: for commodities the market fit
+([Allocation](#allocation), Market p); for auctions from the key's sales by the rule in "How sales were
 counted" (at most one per key per hour), min(60%, sales per interval at or
 above the price ÷ (copies at or below the price + 1)), and unknown with
 fewer than 3 sales. Only sales at or above the price count: a buyer who

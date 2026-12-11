@@ -106,6 +106,7 @@ type Entry struct {
 	Buyout      int64  `json:"buyout"`
 	Deposit     int64  `json:"deposit"`
 	House       *int   `json:"house"`
+	DurationH   int    `json:"duration_h"`
 	Source      struct {
 		Character string `json:"character"`
 	} `json:"source"`

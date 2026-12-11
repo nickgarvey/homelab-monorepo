@@ -61,6 +61,8 @@ type FlagItem struct {
 	Market map[int]MarketRow
 	Own    map[int]ItemHouse
 	OwnST  map[int]OwnSellThrough
+	// Fits is the market p fit per house (calib.go); none: the capped ratio.
+	Fits map[int]MarketFit
 	// Method is the gear method (gearMethods) that bought the units held,
 	// and MethodST its own sell-through by house over the lookback: a gear
 	// key is held one copy at a time and never builds a record of its own,
@@ -260,7 +262,7 @@ func outlook(it FlagItem, house, intervalH int) HouseOutlook {
 		if ok {
 			ahead = m.unitsAtOrBelow(price - 1)
 		}
-		o.PSell, o.PSource = pSellMarket(spi, ahead, int(max(1, it.Units))), "market"
+		o.PSell, o.PSource = pSellMarket(it.Fits, house, spi, ahead, int(max(1, it.Units)))
 	}
 	o.PSell = round2(o.PSell)
 	// Over the selling horizon, relisted each interval: where to list is a
@@ -814,6 +816,13 @@ func runFlagsWith(now time.Time, intervalH int) (*FlagReport, []FlagItem, map[st
 		r.Notes = append(r.Notes, err.Error()+"; own sell-through unknown, p from the market")
 	}
 	items, unknown := flagItems(ledger, hs, mkt, posts, own, now)
+	if entries, jerr := readJournal(now.Add(-Lookback)); jerr == nil {
+		fits, ferr := marketFits(entries, now)
+		r.Notes = append(r.Notes, fitNotes(fits, ferr, HouseAlliance, HouseBlackwater)...)
+		for i := range items {
+			items[i].Fits = fits
+		}
+	}
 	r.Evaluated, r.Unknown = len(items), unknown
 	if unknown == nil {
 		r.Unknown = []string{}
