@@ -84,13 +84,14 @@
   },
   "dbm-vanilla": {
     "project": 16442,
-    "file": 9767225,
-    "version": "DBM-Vanilla_SoD-r837",
-    "fileName": "DBM-Vanilla_SoD-r837.zip",
-    "url": "https://mediafilez.forgecdn.net/files/9767/225/DBM-Vanilla_SoD-r837.zip",
-    "hash": "sha256-2EwqIdjeIk+oZ4d7TY5I9WCeEPY224/fLjBEielHsRA=",
+    "file": 10205406,
+    "version": "DBM-Vanilla_Forever-r840",
+    "fileName": "DBM-Vanilla_Forever-r840.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10205/406/DBM-Vanilla_Forever-r840.zip",
+    "hash": "sha256-Mo3yoEdQSvVHkGIGiXAaD2Tj9APlG+i4Q5NEwHHJAyw=",
     "zipFolders": [
       "DBM-Azeroth",
+      "DBM-Raids-Forever",
       "DBM-Raids-Vanilla"
     ],
     "folders": [
@@ -100,11 +101,11 @@
   },
   "details": {
     "project": 61284,
-    "file": 10135902,
-    "version": "Details.20261208.15471.172",
-    "fileName": "Details-Details.20261208.15471.172.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10135/902/Details-Details.20261208.15471.172.zip",
-    "hash": "sha256-g5hSoCeGGXWm8kVFvNvoP8WGAM/RgKPpKPXf1bkvuD0=",
+    "file": 10187926,
+    "version": "Details.20261210.15472.172",
+    "fileName": "Details-Details.20261210.15472.172.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10187/926/Details-Details.20261210.15472.172.zip",
+    "hash": "sha256-IZYZc2mwFIhKRu7J9nK/pZhm3zZmYgBxR+2abA6yz/M=",
     "zipFolders": [
       "Details",
       "Details_Compare2",
@@ -174,7 +175,8 @@
     ],
     "folders": [
       "Gearscore_Forever"
-    ]
+    ],
+    "failingSince": "2026-12-11"
   },
   "journalator": {
     "project": 453921,
@@ -212,11 +214,11 @@
   },
   "leatrix-plus": {
     "project": 94855,
-    "file": 10152978,
-    "version": "1.60.41-forever",
-    "fileName": "Leatrix_Plus-1.60.41-forever.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10152/978/Leatrix_Plus-1.60.41-forever.zip",
-    "hash": "sha256-D3HDpCaV0Eo9efVBIO7GP/WgHGUfUtJTvSY+RWN75BU=",
+    "file": 10208531,
+    "version": "1.60.42-forever",
+    "fileName": "Leatrix_Plus-1.60.42-forever.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10208/531/Leatrix_Plus-1.60.42-forever.zip",
+    "hash": "sha256-j3jRIURl8KWrqdLBDCiPKht1DzRY9K2PSTPakApP34k=",
     "zipFolders": [
       "Leatrix_Plus"
     ],
@@ -226,11 +228,11 @@
   },
   "questie": {
     "project": 334372,
-    "file": 10163553,
-    "version": "v12.19.0",
-    "fileName": "Questie-v12.19.0.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10163/553/Questie-v12.19.0.zip",
-    "hash": "sha256-s3m545HzBpot+WMb5ndYAYnELpFkOplEKkXR9y0LURI=",
+    "file": 10189522,
+    "version": "v12.19.1",
+    "fileName": "Questie-v12.19.1.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10189/522/Questie-v12.19.1.zip",
+    "hash": "sha256-MoXpHF2W+LEvNvtLzlnn/DAZ3q8h/sxmtcQILBzfG6U=",
     "zipFolders": [
       "Questie",
       "QuestieTrace"
@@ -244,11 +246,11 @@
   "questiedb": {
     "github": "Questie/QuestieDB",
     "asset": "QuestieDB-{version}-all.zip",
-    "tag": "v1.1.12",
-    "version": "1.1.12",
-    "fileName": "QuestieDB-1.1.12-all.zip",
-    "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.12/QuestieDB-1.1.12-all.zip",
-    "hash": "sha256-L4QBm7zJlDE9CUAmin4BU6fx+oZ+XWF1g3PaOiveWbI=",
+    "tag": "v1.1.13",
+    "version": "1.1.13",
+    "fileName": "QuestieDB-1.1.13-all.zip",
+    "url": "https://github.com/Questie/QuestieDB/releases/download/v1.1.13/QuestieDB-1.1.13-all.zip",
+    "hash": "sha256-ijK7vnHqdpAMg9WwwBVYZC0jq2FAsCX02Lc7wUsAGdY=",
     "zipFolders": [
       "QuestieDB"
     ],
