@@ -1324,9 +1324,16 @@ is lower; a week's median lags a market that moves. A house with no copy
 listed is priced at that median even where the user's own sell-through
 sets P: on 2026-12-06 Herb Pouch, 3 of 3 sold on 116 and none left listed
 there, read as "no price on 116" and was flagged to move to 110 at 11s 53c
-against 116's 95s 88c. Our own listing is priced as listed, and an auction of ours is also judged at
-what sells on its house (the price the other house is judged at), the
-better of the two counting, so both houses are compared at what sells: on
+against 116's 95s 88c. Our own listing is priced as listed, and it is also judged at
+what sells on its house (the price the other house is judged at: an
+auction's recent sales, a commodity's floor), the
+better of the two counting, so both houses are compared at what sells. An
+auction still being stepped down is judged there without its own record
+on that house; a commodity keeps it. On 2026-12-11 2 Greater Nether
+Essence listed on 116 at 2g 70s 93c, with units priced under them ahead
+(3%), were flagged to move to 110 at 1g 82s, their cost, while the plan
+bought more for 116 at its 2g 40s floor; at the floor, 116 expects more.
+On
 2026-12-08 Plans: Mithril Spurs, listed on 116 at 4g 88s (8%), was set
 against 110's 1g 98s median and flagged to move under its 2g 50s cost,
 though we had sold one on 116 at 3g 99s. Plans: Thorium Bracers on 2026-12-04, held after a 7g 99s

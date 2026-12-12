@@ -295,17 +295,22 @@ func flagItem(it FlagItem, intervalH int) *Flag {
 			here, other = b, a
 		}
 	}
-	if it.Here != 0 && here.Known && it.ListPrice > 0 && it.Market[it.Here].Kind == "auction" {
-		// An auction listed above what sells is judged at what sells, as the
-		// other house is: a high first price is the user's call, and the
-		// step-down (advice.go) relists it under the expected sale after each
-		// expiry. Only the price is wrong, so it is neither stop nor move.
-		// Judged at its listing alone, Plans: Mithril Spurs, listed on 116 at
-		// 4g 88s (8%), was set against 110's 1g 98s median and flagged to
-		// move under its 2g 50s cost (2026-12-08).
+	if kind := it.Market[it.Here].Kind; it.Here != 0 && here.Known && it.ListPrice > 0 && (kind == "auction" || kind == "commodity") {
+		// A listing above what sells is judged at what sells, as the other
+		// house is: an auction at its expected sale, a commodity at the
+		// floor. Only the price is wrong, so it is neither stop nor move: a
+		// high first price on an auction is the user's call and the
+		// step-down (advice.go) relists it under the expected sale after
+		// each expiry; a commodity relists at the floor. Judged at its
+		// listing alone, Plans: Mithril Spurs, listed on 116 at 4g 88s (8%),
+		// was set against 110's 1g 98s median and flagged to move under its
+		// 2g 50s cost (2026-12-08); and 2 Greater Nether Essence listed on
+		// 116 at 2g 70s 93c (3%, units under it ahead) were flagged to move
+		// to 110 at 1g 82s, their cost, while the plan bought more for 116
+		// at its 2g 40s floor (2026-12-11).
 		at := it
 		at.Here = 0
-		if it.Stepping {
+		if it.Stepping && kind == "auction" {
 			at.OwnST = map[int]OwnSellThrough{}
 			for h, s := range it.OwnST {
 				if h != it.Here {

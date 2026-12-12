@@ -602,3 +602,34 @@ func TestFlagGearMethodOnlyHere(t *testing.T) {
 		t.Errorf("unlisted: %+v", o)
 	}
 }
+
+// Greater Nether Essence on 116, 2026-12-11: 2 listed at 2g 70s 93c with
+// units under them, so the fit gave 3% there, and the flags said to move them
+// to 110's 1g 82s 11c floor, their cost, while the plan bought more for 116
+// at its 2g 40s floor. Judged at the floor on 116, as 110 is, they stay.
+func TestFlagCommodityJudgedAtFloor(t *testing.T) {
+	it := FlagItem{Key: "11175", ItemID: 11175, Name: "Greater Nether Essence", Units: 2, Listed: 2, UnitCost: 17300,
+		Here: 116, ListPrice: 27093, VendorSell: 1,
+		Market: map[int]MarketRow{
+			116: {Kind: "commodity", Floor: 24000, Ladder: []Level{{24000, 2}, {25500, 30}, {26900, 40}, {27093, 2}}, Units: 74, Buys: 112, Hours: 168},
+			110: {Kind: "commodity", Floor: 18211, Ladder: []Level{{18211, 3}}, Units: 3, Buys: 84, Hours: 168},
+		},
+		Own: map[int]ItemHouse{}, OwnST: map[int]OwnSellThrough{},
+		Fits: map[int]MarketFit{116: {OK: true, A: 0.50, B: 0.171}}}
+	f := flagItem(it, 8)
+	if f != nil && strings.Contains(strings.Join(f.Flags, ","), "move") {
+		t.Errorf("judged at its listing only: %v (%s); outlook %+v", f.Flags, f.Action, f.Outlook)
+	}
+	// A commodity is not stepped down: its own record on the house still
+	// judges it at the floor (Arcane Crystal, 0 of 8 sold on 116, 2026-12-11).
+	st := it
+	st.Stepping = true
+	st.OwnST = map[int]OwnSellThrough{116: {Listings: 2, Expired: 8}}
+	if f := flagItem(st, 8); f == nil || !strings.Contains(strings.Join(f.Flags, ","), "move") {
+		t.Errorf("own record dropped for a commodity: %+v", f)
+	}
+	// Judged at its listing alone it moves: the case this guards.
+	if o := outlook(it, 116, 8); o.Price != 27093 || o.PSell > 0.1 {
+		t.Errorf("listing outlook %+v", o)
+	}
+}
