@@ -201,6 +201,17 @@ check() {
   tripwire "$buy/Mixins/Dialogs.lua" '^function AuctionatorBuyCommodityFinalConfirmationDialogMixin:ConfirmPurchase\(' "the confirmation dialog has ConfirmPurchase"
   tripwire "$buy/Mixins/Dialogs.lua" '^function AuctionatorBuyCommodityWidePriceRangeWarningDialogMixin:StartPurchase\(' "the wide-price warning has StartPurchase"
   tripwire "$buy/Frames/Main.xml" 'parentKey="FinalConfirmationDialog"' "the buy view has a FinalConfirmationDialog"
+  # ... and its item buy view, for bargains.
+  local item=Source_ModernAH/Tabs/Buying/Item
+  tripwire Source_ModernAH/Core/Mixin.lua '"AuctionatorBuyItemFrame",' "the item buy view is the global AuctionatorBuyItemFrame"
+  tripwire "$item/Mixins/Main.lua" 'self\.expectedItemKey = rowData\.itemKey' "the item buy view opens on ShowItemBuy's itemKey"
+  tripwire "$item/Mixins/Main.lua" 'Auctionator\.AH\.SendSearchQueryByItemKey\(self\.expectedItemKey' "the item buy view searches through Auctionator.AH.SendSearchQueryByItemKey"
+  tripwire "$item/Frames/Main.xml" 'parentKey="BuyDialog"' "the item buy view has a BuyDialog"
+  tripwire "$item/Frames/Main.xml" 'parentKey="DataProvider" mixin="AuctionatorBuyItemDataProviderMixin"' "the item buy view's listings come from its DataProvider"
+  tripwire "$item/Mixins/Dialog.lua" 'Auctionator\.Buying\.Events\.ShowItemConfirmation,' "the item confirmation opens on ShowItemConfirmation"
+  tripwire "$item/Mixins/Dialog.lua" 'C_AuctionHouse\.PlaceBid\(self\.auctionID, self\.price\)' "the item confirmation buys with PlaceBid at its price"
+  tripwire Source_ModernAH/Tabs/DataProviders/BuyItem.lua 'eventName == "ITEM_SEARCH_RESULTS_UPDATED" and self\.expectedItemKey' "the item listings read results on ITEM_SEARCH_RESULTS_UPDATED"
+  tripwire Source_ModernAH/Search/GetBuyResult.lua '^function Auctionator\.Search\.GetBuyItemResult\(' "Auctionator.Search.GetBuyItemResult makes an item row"
   # The Cancelling tab's rows and list (Cancel.lua).
   tripwire Source_ModernAH/Tabs/ResultsListing/Mixins/CancellingListResultsRow.lua '^function AuctionatorCancellingListResultsRowMixin:Populate\(' "the Cancelling tab's rows have Populate"
   tripwire Source_ModernAH/Tabs/DataProviders/Cancelling.lua 'self:AppendEntries\(results, true\)' "the Cancelling tab lists all auctions in one AppendEntries"

@@ -241,21 +241,29 @@ Select(2)
 Tick()
 check(removed[1] == stale and Auctionator.AH.Internals.searchScan.searchFunc == nil, "a search the scan still had queued is dropped")
 
--- 7. The plan bar: PrefetchCommodity searches an item, and the buy frame's
--- search while ns.prefetchBuying is set is fed from it.
+-- 7. The plan bar: PrefetchSearch searches an item, and a buy view's search
+-- while ns.prefetchBuying is set is fed from it.
 Reset()
 Load()
-pns.PrefetchCommodity(5)
-check(#sent == 1 and sent[1].ks == "5 0 0 0" and not sent[1].sell, "PrefetchCommodity sends a plain search for the item")
+pns.PrefetchSearch(C_AuctionHouse.MakeItemKey(5), false, true)
+check(#sent == 1 and sent[1].ks == "5 0 0 0" and not sent[1].sell, "PrefetchSearch sends a plain search for a commodity")
 Answer(5, 40)
-local buyEvents = {}
-local buyFrame = {OnEvent = function(_, e, ref) table.insert(buyEvents, {event = e, ref = ref}) end}
-pns.prefetchBuying = buyFrame
+local delivered = {}
+pns.prefetchBuying = function(k, commodity) table.insert(delivered, {id = k.itemID, commodity = commodity}) end
 Auctionator.AH.SendSearchQueryByItemKey(C_AuctionHouse.MakeItemKey(5))
 pns.prefetchBuying = nil
-check(#auctionatorSent == 0, "the buy frame's search is not sent")
+check(#auctionatorSent == 0, "the buy view's search is not sent")
+check(#delivered == 0, "the results are fed on the next frame")
 Tick()
-check(#buyEvents == 1 and buyEvents[1].event == "COMMODITY_SEARCH_RESULTS_UPDATED" and buyEvents[1].ref == 5, "the buy frame gets item 5's results")
+check(#delivered == 1 and delivered[1].id == 5 and delivered[1].commodity, "the buy view is fed item 5's commodity results")
+pns.PrefetchSearch(C_AuctionHouse.MakeItemKey(3), true, false)
+check(#sent == 2 and sent[2].ks == "3 0 0 0" and sent[2].sell, "PrefetchSearch sends gear's sell search")
+Answer(3, 2, true)
+pns.prefetchBuying = function(k, commodity) table.insert(delivered, {id = k.itemID, commodity = commodity}) end
+Auctionator.AH.SendSellSearchQueryByItemKey(C_AuctionHouse.MakeItemKey(3))
+pns.prefetchBuying = nil
+Tick()
+check(#auctionatorSent == 0 and #delivered == 2 and delivered[2].id == 3 and delivered[2].commodity == false, "gear's sell search is fed from its prefetch")
 Auctionator.AH.SendSearchQueryByItemKey(C_AuctionHouse.MakeItemKey(5))
 check(#auctionatorSent == 1, "outside the plan bar's open (a refresh after buying) the search is sent")
 

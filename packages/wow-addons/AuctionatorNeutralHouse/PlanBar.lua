@@ -1,25 +1,35 @@
--- Plan bar: buys the buy list's commodities one after another from a bar
--- under the auction house in Auctionator's Shopping tab, one key (Space) per
--- step, instead of searching each list item and opening its buy view.
+-- Plan bar: buys the newest bargain list's gear and the buy list's
+-- commodities one after another from a bar under the auction house in
+-- Auctionator's Shopping tab, one key (Space) per step, instead of searching
+-- each list item and opening its buy view.
 --
--- The bar walks the buy list (BuyList.lua's ns.buyListInfo) in order: the
--- commodities bought at the open house (110 at an Alliance auctioneer, 116 at
--- Booty Bay) that still have units to buy. For the current item it opens
--- Auctionator's commodity buy view (the frame the Shopping tab's result rows
--- open), and once its listings are in sets the quantity to the units left to
--- buy that are listed at or under the item's buy limit, so every unit bought
--- is under the limit. Its button (Space while the bar shows) then steps
--- through Auctionator's own purchase: Buy now (the server quotes the price),
--- Continue on the wide-price warning, Accept on the confirmation. It never
--- accepts a quote whose price per unit is over the limit: the bar turns red
--- and Accept is left to a click. Skip (Shift-Space) moves on; skipped items
--- come round again once the rest are done.
+-- The bar walks, at the open house (110 at an Alliance auctioneer, 116 at
+-- Booty Bay), first the newest bargain list made there in the last 3 hours
+-- (AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS, Bargains.lua; those copies sell
+-- within the hour), then the buy list's commodities bought there (BuyList.lua's
+-- ns.buyListInfo), in their lists' order. The plan's gear stays on its
+-- shopping list.
 --
--- Every commodity purchase of a list item (from the bar or not) counts
--- against its quantity, saved per list in AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR,
--- and the bar moves to the next item when an item's units are bought. While
--- an item is open the next item's listings are prefetched (Prefetch.lua), so
--- they show at once. Gear (not commodities) stays on the shopping list.
+-- A bargain is one copy of a key ("<id>" or "<id>:<suffix bonus id>") at or
+-- under its cap. The bar opens Auctionator's item buy view on the item (with
+-- the sell search on its level-0 key, as the Selling tab searches gear, so
+-- every copy is listed), picks the cheapest copy of that exact suffix at or
+-- under the cap, not ours, and opens Auctionator's confirmation for it;
+-- Space accepts (C_AuctionHouse.PlaceBid at the buyout) and the bar moves on.
+--
+-- A commodity opens in Auctionator's commodity buy view; once its listings
+-- are in, the quantity is set to the units left to buy that are listed at or
+-- under the buy limit, so every unit bought is under the limit. Space then
+-- steps through Auctionator's own purchase: Buy now (the server quotes the
+-- price), Continue on the wide-price warning, Accept on the confirmation. The
+-- bar never accepts a quote whose price per unit is over the limit: it turns
+-- red and Accept is left to a click.
+--
+-- Skip (Shift-Space) moves on; skipped lines come round again once the rest
+-- are done. Every purchase of a line (from the bar or not) counts against it,
+-- saved per list in AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR, and the bar moves on
+-- when a line is bought. While a line is open the next one's listings are
+-- prefetched (Prefetch.lua), so they show at once.
 
 local _, ns = ...
 ns = ns or {}
@@ -28,19 +38,18 @@ if not (Auctionator and Auctionator.Constants and Auctionator.Constants.IsForeve
   return
 end
 
-local list = ns.buyListInfo
-if list == nil then
-  return
-end
-
 local BUY_KEY, SKIP_KEY = "SPACE", "SHIFT-SPACE"
 local RED, GREEN = "ff3333", "33ff66"
+local BARGAIN_MAX_AGE = 3 * 3600
+local HOUSE_NAME = {[110] = "Stormwind", [116] = "Booty Bay"}
 
 local house -- 110 or 116 while an auctioneer is open
-local queue = {} -- the list items bought at this house that are commodities
+local queue = {} -- the lines the bar walks at this house
 local index = 1
 local bar, text, buyButton, skipButton
 local lastResults, overLimit, confirming
+local picked -- the copy chosen for the open bargain: result info, or false for none
+local bids = {} -- auction id -> bargain line, for PlaceBid
 
 local function Money(copper)
   return GetMoneyString(math.floor(copper + 0.5), true)
@@ -50,21 +59,61 @@ local function Colour(hex, s)
   return "|cff" .. hex .. s .. "|r"
 end
 
+local function LevelZeroKey(itemID)
+  return {itemID = itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0}
+end
+
+local function KeyString(itemKey)
+  return Auctionator.Utilities.ItemKeyString(itemKey)
+end
+
+-- The newest bargain list made at this house in the last 3 hours, or nil.
+local function BargainList()
+  local store = AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS
+  local best
+  if type(store) == "table" and type(store.lists) == "table" then
+    for _, l in ipairs(store.lists) do
+      if l.house == house and type(l.created) == "number" and time() - l.created < BARGAIN_MAX_AGE
+          and (best == nil or l.created > best.created) then
+        best = l
+      end
+    end
+  end
+  return best
+end
+
+-- Purchases and skips, per list: the buy list by its generated time, the
+-- bargain list by its name.
 local function Saved()
   local s = AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR
-  if type(s) ~= "table" or s.generated ~= list.generated then
-    s = {generated = list.generated, bought = {}, skipped = {}}
+  if type(s) ~= "table" then
+    s = {}
     AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR = s
+  end
+  local plan = ns.buyListInfo
+  if plan and (type(s.plan) ~= "table" or s.plan.generated ~= plan.generated) then
+    s.plan = {generated = plan.generated, bought = {}, skipped = {}}
   end
   return s
 end
 
-local function BuyHouse(item)
-  return item.buy == 116 and 116 or 110
+local function Record(line)
+  local s = Saved()
+  if line.kind == "bargain" then
+    if type(s.bargain) ~= "table" or s.bargain.name ~= line.source then
+      s.bargain = {name = line.source, bought = {}, skipped = {}}
+    end
+    return s.bargain
+  end
+  return s.plan
 end
 
-local function Left(item)
-  return item.qty - (Saved().bought[item.id] or 0)
+local function Left(line)
+  return line.qty - (Record(line).bought[line.sid] or 0)
+end
+
+local function Skipped(line)
+  return Record(line).skipped[line.sid]
 end
 
 local function IsCommodity(itemID)
@@ -75,39 +124,47 @@ local function IsCommodity(itemID)
   return info.isCommodity
 end
 
--- The items the bar walks at this house; nil isCommodity (key info not
--- loaded yet) counts as a commodity until known.
+-- The lines at this house: the bargains, then the buy list's commodities
+-- (nil isCommodity, key info not loaded yet, counts as a commodity until
+-- known).
 local function BuildQueue()
   queue = {}
-  for _, item in ipairs(list.items) do
-    if BuyHouse(item) == house and IsCommodity(item.id) ~= false then
-      table.insert(queue, item)
+  local bargains = BargainList()
+  if bargains then
+    for _, b in ipairs(bargains.items or {}) do
+      local suffix = tonumber(tostring(b.key or ""):match(":(%d+)$")) or 0
+      table.insert(queue, {kind = "bargain", sid = tostring(b.key), id = b.id, name = b.name, max = b.cap,
+        qty = 1, suffix = suffix, source = bargains.name})
+    end
+  end
+  local plan = ns.buyListInfo
+  if plan then
+    for _, item in ipairs(plan.items) do
+      local buy = item.buy == 116 and 116 or 110
+      if buy == house and IsCommodity(item.id) ~= false then
+        table.insert(queue, {kind = "commodity", sid = item.id, id = item.id, name = item.name, max = item.max,
+          qty = item.qty, source = plan.name})
+      end
     end
   end
 end
 
--- The first item from position `from` with units left and not skipped; when
+-- The first line from position `from` with units left and not skipped; when
 -- only skipped ones are left, their skips are cleared and they come round.
 local function Find(from)
-  local s = Saved()
   for pass = 1, 2 do
-    for i = from, #queue do
-      local item = queue[i]
-      if Left(item) > 0 and not s.skipped[item.id] then
-        return i
-      end
-    end
-    for i = 1, from - 1 do
-      local item = queue[i]
-      if Left(item) > 0 and not s.skipped[item.id] then
+    for n = 0, #queue - 1 do
+      local i = (from - 1 + n) % #queue + 1
+      local line = queue[i]
+      if Left(line) > 0 and not Skipped(line) then
         return i
       end
     end
     if pass == 1 then
       local any = false
-      for _, item in ipairs(queue) do
-        if Left(item) > 0 and s.skipped[item.id] then
-          s.skipped[item.id] = nil
+      for _, line in ipairs(queue) do
+        if Left(line) > 0 and Skipped(line) then
+          Record(line).skipped[line.sid] = nil
           any = true
         end
       end
@@ -123,15 +180,33 @@ local function Current()
   return queue[index]
 end
 
-local function BuyFrame()
+local function After(i)
+  return #queue > 0 and (i % #queue + 1) or 1
+end
+
+local function ViewFor(line)
+  if line.kind == "bargain" then
+    return AuctionatorBuyItemFrame
+  end
   return AuctionatorBuyCommodityFrame
 end
 
--- Units listed at or under the item's limit, from the buy frame's results.
-local function UnderLimit(frame, item)
+local function IsOpen(line)
+  local frame = ViewFor(line)
+  if not (frame and frame:IsShown()) then
+    return false
+  end
+  if line.kind == "bargain" then
+    return frame.expectedItemKey ~= nil and KeyString(frame.expectedItemKey) == KeyString(LevelZeroKey(line.id))
+  end
+  return frame.expectedItemID == line.id
+end
+
+-- Units listed at or under the limit, from the commodity buy view's results.
+local function UnderLimit(frame, line)
   local n = 0
   for _, r in ipairs(frame.results or {}) do
-    if r.price > item.max then
+    if r.price > line.max then
       break
     end
     n = n + r.quantity
@@ -139,15 +214,10 @@ local function UnderLimit(frame, item)
   return n
 end
 
-local function IsOpen(item)
-  local frame = BuyFrame()
-  return frame and frame:IsShown() and frame.expectedItemID == item.id
-end
-
 local function Remaining()
   local n = 0
-  for _, item in ipairs(queue) do
-    if Left(item) > 0 then
+  for _, line in ipairs(queue) do
+    if Left(line) > 0 then
       n = n + 1
     end
   end
@@ -156,10 +226,32 @@ end
 
 -- What the button does now, and its label.
 local function Step()
-  local item = Current()
-  local frame = BuyFrame()
-  if item == nil or frame == nil then
+  local line = Current()
+  if line == nil then
     return nil, "Done"
+  end
+  local frame = ViewFor(line)
+  if frame == nil then
+    return nil, "Done"
+  end
+  if line.kind == "bargain" then
+    if not IsOpen(line) then
+      return "open", "Open"
+    end
+    if picked == nil then
+      return nil, "Loading..."
+    end
+    if picked == false then
+      return "skip", "None ≤ cap: skip"
+    end
+    local dialog = frame.BuyDialog
+    if dialog and dialog:IsShown() then
+      if dialog.auctionID ~= picked.auctionID or (dialog.price or math.huge) > line.max then
+        return nil, "Over cap"
+      end
+      return "accept", "Accept " .. Money(dialog.price)
+    end
+    return "confirm", "Buy " .. Money(picked.buyoutAmount)
   end
   if frame.FinalConfirmationDialog and frame.FinalConfirmationDialog:IsShown() then
     if overLimit then
@@ -173,13 +265,13 @@ local function Step()
   if frame.waitingForPurchase then
     return nil, "Quoting..."
   end
-  if not IsOpen(item) then
+  if not IsOpen(line) then
     return "open", "Open"
   end
   if frame.results == nil then
     return nil, "Loading..."
   end
-  if UnderLimit(frame, item) == 0 then
+  if UnderLimit(frame, line) == 0 then
     return "skip", "None ≤ limit: skip"
   end
   return "buy", "Buy " .. (frame.selectedQuantity or 0)
@@ -189,81 +281,170 @@ local function Refresh()
   if bar == nil then
     return
   end
-  local item = Current()
+  local line = Current()
   local action, label = Step()
   buyButton:SetText(label)
   buyButton:SetEnabled(action ~= nil)
-  skipButton:SetEnabled(item ~= nil)
-  if item == nil then
+  skipButton:SetEnabled(line ~= nil)
+  local where = HOUSE_NAME[house] or "this house"
+  if line == nil then
     if #queue == 0 then
-      text:SetText(list.name .. ": no commodities to buy at " .. (house == 116 and "Booty Bay" or "Stormwind") ..
-        " (gear stays on the shopping list)")
+      text:SetText("Nothing to buy at " .. where .. " (no recent bargain list, no buy-list commodities)")
     else
-      text:SetText(list.name .. ": " .. Colour(GREEN, "every commodity bought or skipped") ..
-        " (gear stays on the shopping list)")
+      text:SetText(Colour(GREEN, "Everything bought or skipped at " .. where) .. " (the plan's gear stays on its shopping list)")
     end
     return
   end
-  local line = string.format("%s · %d left · %s: %d to buy at ≤ %s", list.name, Remaining(),
-    item.name, Left(item), Money(item.max))
-  local frame = BuyFrame()
-  if IsOpen(item) and frame.results then
-    line = line .. string.format(" · %d listed at or under", UnderLimit(frame, item))
+  local s
+  if line.kind == "bargain" then
+    s = string.format("%s · %d left · %s at ≤ %s", line.source, Remaining(), line.name, Money(line.max))
+    if IsOpen(line) and picked then
+      s = s .. " · copy at " .. Money(picked.buyoutAmount)
+    elseif IsOpen(line) and picked == false then
+      s = s .. " · " .. Colour(RED, "no copy of this suffix at or under the cap")
+    end
+  else
+    s = string.format("%s · %d left · %s: %d to buy at ≤ %s", line.source, Remaining(), line.name, Left(line),
+      Money(line.max))
+    local frame = ViewFor(line)
+    if IsOpen(line) and frame.results then
+      s = s .. string.format(" · %d listed at or under", UnderLimit(frame, line))
+    end
+    if overLimit then
+      s = s .. " · " .. Colour(RED, "quote over the limit: cancel it")
+    end
   end
-  if overLimit then
-    line = line .. " · " .. Colour(RED, "quote over the limit: cancel it")
-  end
-  text:SetText(line)
+  text:SetText(s)
 end
 
--- Opens the current item in Auctionator's commodity buy view, from the
--- prefetch when it has the listings, and prefetches the next item.
-local function Open()
-  local item = Current()
-  local frame = BuyFrame()
-  if item == nil or frame == nil then
+-- The cheapest copy of the bargain's exact suffix at or under its cap, not
+-- ours, among the client's results for its level-0 key; false for none.
+local function PickCopy(line)
+  local itemKey = LevelZeroKey(line.id)
+  local best
+  for i = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
+    local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
+    local suffix = r and ns.SuffixOf and ns.SuffixOf(r.itemLink)
+    if r and r.buyoutAmount and r.buyoutAmount <= line.max and (r.quantity or 1) == 1
+        and not r.containsOwnerItem and not r.containsAccountItem and suffix == line.suffix
+        and (best == nil or r.buyoutAmount < best.buyoutAmount) then
+      best = r
+    end
+  end
+  return best or false
+end
+
+local function ConfirmCopy(line)
+  bids[picked.auctionID] = line
+  local rowData = Auctionator.Search.GetBuyItemResult(picked)
+  Auctionator.EventBus:RegisterSource(bar, "AuctionatorNeutralHousePlanBar")
+  Auctionator.EventBus:Fire(bar, Auctionator.Buying.Events.ShowItemConfirmation, rowData)
+end
+
+-- The open bargain's results are in (a search or the prefetch): pick its
+-- copy and open the confirmation for it.
+local function OnItemResults(itemKey)
+  local line = Current()
+  if line == nil or line.kind ~= "bargain" or picked ~= nil or not IsOpen(line)
+      or KeyString(itemKey) ~= KeyString(LevelZeroKey(line.id)) then
     return
   end
-  local itemKey = C_AuctionHouse.MakeItemKey(item.id)
-  local info = C_AuctionHouse.GetItemKeyInfo(itemKey)
+  if not C_AuctionHouse.HasFullItemSearchResults(itemKey) and C_AuctionHouse.GetItemSearchResultsQuantity(itemKey) == 0 then
+    return
+  end
+  picked = PickCopy(line)
+  if picked then
+    ConfirmCopy(line)
+  end
+  Refresh()
+end
+
+-- Feeds a buy view the plan bar opened from the prefetch's results.
+local function Deliver(itemKey, commodity)
+  if commodity then
+    local frame = AuctionatorBuyCommodityFrame
+    if frame then
+      frame:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", itemKey.itemID)
+    end
+  else
+    local frame = AuctionatorBuyItemFrame
+    if frame and frame.DataProvider then
+      frame.DataProvider:OnEvent("ITEM_SEARCH_RESULTS_UPDATED", itemKey)
+    end
+    OnItemResults(itemKey)
+  end
+end
+
+local function PrefetchNext()
+  local i = #queue > 1 and Find(After(index))
+  if not i or i == index or ns.PrefetchSearch == nil then
+    return
+  end
+  local line = queue[i]
+  if line.kind == "bargain" then
+    ns.PrefetchSearch(LevelZeroKey(line.id), true, false)
+  else
+    ns.PrefetchSearch(C_AuctionHouse.MakeItemKey(line.id), false, true)
+  end
+end
+
+-- Opens the current line in Auctionator's buy view, from the prefetch when
+-- it has the listings, and prefetches the next line.
+local function Open()
+  local line = Current()
+  if line == nil or ViewFor(line) == nil then
+    return
+  end
+  local itemKey = line.kind == "bargain" and LevelZeroKey(line.id) or C_AuctionHouse.MakeItemKey(line.id)
+  local info = C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(line.id))
   if info == nil then
     -- Not in the client yet: asking loads it, and the next press opens it.
     Refresh()
     return
   end
-  if not info.isCommodity then
+  if line.kind == "commodity" and not info.isCommodity then
     BuildQueue()
-    index = Find(1) or 1
+    index = Find(1) or (#queue + 1)
     Refresh()
     return
   end
-  overLimit = false
-  lastResults = nil
-  ns.prefetchBuying = frame
+  overLimit, lastResults, picked = false, nil, nil
+  ns.prefetchBuying = Deliver
   local ok, err = pcall(function()
     Auctionator.EventBus:RegisterSource(bar, "AuctionatorNeutralHousePlanBar")
-    Auctionator.EventBus:Fire(bar, Auctionator.Buying.Events.ShowCommodityBuy,
-      {itemKey = itemKey, purchaseQuantity = Left(item)}, info)
+    if line.kind == "bargain" then
+      Auctionator.EventBus:Fire(bar, Auctionator.Buying.Events.ShowItemBuy, {itemKey = itemKey}, info)
+    else
+      Auctionator.EventBus:Fire(bar, Auctionator.Buying.Events.ShowCommodityBuy,
+        {itemKey = itemKey, purchaseQuantity = Left(line)}, info)
+    end
   end)
   ns.prefetchBuying = nil
   if not ok then
     error(err, 0)
   end
-  local nextIndex = #queue > 1 and Find(index % #queue + 1)
-  if nextIndex and nextIndex ~= index and ns.PrefetchCommodity then
-    ns.PrefetchCommodity(queue[nextIndex].id)
-  end
+  PrefetchNext()
   Refresh()
 end
 
--- Moves to the next item with units left and opens it.
-local function Advance(from)
+-- Moves to the next line with units left (the queue rebuilt, as a scan may
+-- have made a new bargain list) and opens it.
+local function Advance()
+  local cur = Current()
+  BuildQueue()
+  local from = 1
+  for i, line in ipairs(queue) do
+    if cur and line.kind == cur.kind and line.sid == cur.sid and line.source == cur.source then
+      from = After(i)
+    end
+  end
   local i = Find(from)
   if i == nil then
     index = #queue + 1
-    local frame = BuyFrame()
-    if frame and frame:IsShown() then
-      frame:Hide()
+    for _, frame in ipairs({AuctionatorBuyItemFrame, AuctionatorBuyCommodityFrame}) do
+      if frame and frame:IsShown() then
+        frame:Hide()
+      end
     end
     Refresh()
     return
@@ -273,21 +454,37 @@ local function Advance(from)
 end
 
 local function Skip()
-  local item = Current()
-  if item == nil then
+  local line = Current()
+  if line == nil then
     return
   end
-  Saved().skipped[item.id] = true
-  Advance(index % #queue + 1)
+  Record(line).skipped[line.sid] = true
+  Advance()
+end
+
+local function Bought(line, quantity)
+  local r = Record(line)
+  r.bought[line.sid] = (r.bought[line.sid] or 0) + quantity
+  local cur = Current()
+  if cur and cur.kind == line.kind and cur.sid == line.sid and Left(cur) <= 0 and bar and bar:IsShown() then
+    Advance()
+  else
+    Refresh()
+  end
 end
 
 local function Press()
   local action = Step()
-  local frame = BuyFrame()
+  local line = Current()
+  local frame = line and ViewFor(line)
   if action == "open" then
     Open()
   elseif action == "skip" then
     Skip()
+  elseif action == "confirm" then
+    ConfirmCopy(line)
+  elseif action == "accept" and line.kind == "bargain" then
+    frame.BuyDialog:BuyClicked()
   elseif action == "buy" then
     frame:BuyClicked()
   elseif action == "continue" then
@@ -298,16 +495,17 @@ local function Press()
   Refresh()
 end
 
--- After the buy view's listings come in, the quantity is set once to the
--- units left that are listed at or under the limit.
+-- After the commodity buy view's listings come in, the quantity is set once
+-- to the units left that are listed at or under the limit.
 local function OnUpdateView(frame)
-  local item = Current()
-  if item == nil or frame.expectedItemID ~= item.id or frame.results == nil or frame.results == lastResults then
+  local line = Current()
+  if line == nil or line.kind ~= "commodity" or frame.expectedItemID ~= line.id or frame.results == nil
+      or frame.results == lastResults then
     Refresh()
     return
   end
   lastResults = frame.results
-  local n = math.min(Left(item), UnderLimit(frame, item))
+  local n = math.min(Left(line), UnderLimit(frame, line))
   if n > 0 and frame.selectedQuantity ~= n then
     frame.selectedQuantity = n
     frame:UpdateView()
@@ -317,8 +515,8 @@ end
 
 -- The quote: a price per unit over the limit is never accepted by the bar.
 local function OnQuote(details)
-  local item = Current()
-  overLimit = item ~= nil and details.itemID == item.id and details.unitPrice > item.max
+  local line = Current()
+  overLimit = line ~= nil and line.kind == "commodity" and details.itemID == line.id and details.unitPrice > line.max
   Refresh()
 end
 
@@ -328,13 +526,16 @@ local function OnPurchased()
   if c == nil then
     return
   end
-  local s = Saved()
-  s.bought[c.id] = (s.bought[c.id] or 0) + c.quantity
-  local item = Current()
-  if item and item.id == c.id and Left(item) <= 0 and bar and bar:IsShown() then
-    Advance(index % #queue + 1)
-  else
-    Refresh()
+  for _, line in ipairs(queue) do
+    if line.kind == "commodity" and line.id == c.id then
+      Bought(line, c.quantity)
+      return
+    end
+  end
+  -- A buy-list item not walked at this house still counts.
+  local plan = Saved().plan
+  if plan then
+    plan.bought[c.id] = (plan.bought[c.id] or 0) + c.quantity
   end
 end
 
@@ -379,6 +580,15 @@ local function CreateBar()
   text:SetJustifyH("LEFT")
   bar:SetScript("OnShow", function()
     Bind()
+    -- A scan since the last show may have made a new bargain list.
+    local cur = Current()
+    BuildQueue()
+    index = Find(1) or (#queue + 1)
+    for i, line in ipairs(queue) do
+      if cur and line.kind == cur.kind and line.sid == cur.sid and Left(line) > 0 and not Skipped(line) then
+        index = i
+      end
+    end
     Refresh()
   end)
   bar:SetScript("OnHide", function() ClearOverrideBindings(bar) end)
@@ -386,12 +596,12 @@ local function CreateBar()
 end
 
 local hooked = false
-local function HookBuyFrame()
-  local frame = BuyFrame()
-  if hooked or frame == nil then
+local function HookViews()
+  if hooked or AuctionatorBuyCommodityFrame == nil or AuctionatorBuyItemFrame == nil then
     return
   end
   hooked = true
+  local frame = AuctionatorBuyCommodityFrame
   hooksecurefunc(frame, "UpdateView", function(f) pcall(OnUpdateView, f) end)
   hooksecurefunc(frame, "Hide", function() pcall(Refresh) end)
   if frame.FinalConfirmationDialog then
@@ -400,6 +610,12 @@ local function HookBuyFrame()
   end
   if frame.WidePriceRangeWarningDialog then
     hooksecurefunc(frame.WidePriceRangeWarningDialog, "SetDetails", function() pcall(Refresh) end)
+  end
+  local item = AuctionatorBuyItemFrame
+  hooksecurefunc(item, "Hide", function() pcall(Refresh) end)
+  if item.BuyDialog then
+    hooksecurefunc(item.BuyDialog, "Show", function() pcall(Refresh) end)
+    hooksecurefunc(item.BuyDialog, "Hide", function() pcall(Refresh) end)
   end
 end
 
@@ -425,10 +641,10 @@ local function OnAuctionHouse(tries)
     end
     return
   end
-  HookBuyFrame()
+  HookViews()
   BuildQueue()
   index = Find(1) or (#queue + 1)
-  overLimit, lastResults = false, nil
+  overLimit, lastResults, picked = false, nil, nil
   if AuctionatorShoppingFrame:IsShown() then
     bar:Show()
     Bind()
@@ -436,27 +652,64 @@ local function OnAuctionHouse(tries)
   Refresh()
 end
 
+-- Searches for gear on its level-0 key while the item buy view shows it are
+-- sent as the sell search, which lists every copy (as the Selling tab
+-- searches gear); the bar opens bargains on that key.
+local function RedirectGearSearch()
+  local original = Auctionator.AH.SendSearchQueryByItemKey
+  local sell = Auctionator.AH.SendSellSearchQueryByItemKey
+  if type(original) ~= "function" or type(sell) ~= "function" then
+    return
+  end
+  Auctionator.AH.SendSearchQueryByItemKey = function(itemKey, sorts, ...)
+    local frame = AuctionatorBuyItemFrame
+    if type(itemKey) == "table" and itemKey.itemLevel == 0 and frame and frame:IsShown()
+        and frame.expectedItemKey and KeyString(frame.expectedItemKey) == KeyString(itemKey)
+        and IsCommodity(itemKey.itemID) == false then
+      return Auctionator.AH.SendSellSearchQueryByItemKey(itemKey, sorts, ...)
+    end
+    return original(itemKey, sorts, ...)
+  end
+end
+
+if Auctionator.AH and Auctionator.Utilities and Auctionator.Utilities.ItemKeyString then
+  RedirectGearSearch()
+end
+
 local events = CreateFrame("Frame")
-events:RegisterEvent("AUCTION_HOUSE_SHOW")
+events:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
 events:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
 events:RegisterEvent("COMMODITY_PURCHASE_FAILED")
-events:SetScript("OnEvent", function(_, event)
-  if event == "AUCTION_HOUSE_SHOW" then
-    -- After Auctionator has built its frames.
-    C_Timer.After(0, function() pcall(OnAuctionHouse) end)
+events:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
+events:SetScript("OnEvent", function(_, event, arg)
+  if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
+    if arg == Enum.PlayerInteractionType.Auctioneer then
+      -- After Auctionator has built its frames.
+      C_Timer.After(0, function() pcall(OnAuctionHouse) end)
+    end
   elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
     pcall(OnPurchased)
-  else
+  elseif event == "COMMODITY_PURCHASE_FAILED" then
     confirming = nil
     pcall(Refresh)
+  elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and type(arg) == "table" then
+    pcall(OnItemResults, arg)
   end
 end)
 
--- Every confirmed purchase of a list item counts against its quantity once
--- the server says it succeeded.
+-- Every confirmed purchase of a buy-list commodity counts against its
+-- quantity once the server says it succeeded; a bid on a bargain's copy
+-- counts at once (if it fails, the copy is gone and the bar moves on too).
 hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(itemID, quantity)
   if ns.buyList and ns.buyList[itemID] then
     confirming = {id = itemID, quantity = quantity}
+  end
+end)
+hooksecurefunc(C_AuctionHouse, "PlaceBid", function(auctionID)
+  local line = bids[auctionID]
+  if line then
+    bids[auctionID] = nil
+    pcall(Bought, line, 1)
   end
 end)
 
