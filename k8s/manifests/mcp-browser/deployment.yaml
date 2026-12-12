@@ -1,0 +1,161 @@
+# The browser-sessions MCP server (packages/browser-sessions): starts browser
+# sessions, each an ephemeral Incus VM on lydia exiting through its own
+# Linode, and forwards the browser tools to them. When a session ends it
+# keeps the session's downloads in RGW, and nothing else. On start it adopts
+# the sessions it finds (Linodes tagged browser-sessions and VMs in the Incus
+# project), so one replica, replaced rather than doubled.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: browser-sessions
+  namespace: mcp-browser
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: browser-sessions
+  template:
+    metadata:
+      labels:
+        app: browser-sessions
+        app.kubernetes.io/managed-by: ngarvey-homelab
+    spec:
+      serviceAccountName: browser-sessions
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Native sidecar: keeps the JWT-SVID the server trades for RGW
+        # credentials.
+        - name: spiffe-helper
+          image: ghcr.io/spiffe/spiffe-helper:0.11.0
+          restartPolicy: Always
+          args: ["-config", "/etc/spiffe-helper/helper.conf"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: spiffe-workload-api
+              mountPath: /spiffe-workload-api
+              readOnly: true
+            - name: spiffe-helper-config
+              mountPath: /etc/spiffe-helper
+              readOnly: true
+            - name: svid
+              mountPath: /run/spiffe
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: 8081
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8081
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: mcp
+          # packages/browser-sessions: the tag is the store hash of the image's contents.
+          image: oci.garvey.sh/browser-sessions:zbwd8x1drgp4j39ymg70hng3skicjn9d
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: LINODE_TOKEN_FILE
+              value: /run/secrets/browser-sessions/linode-token
+            - name: INCUS_KEY_FILE
+              value: /run/secrets/browser-sessions/incus-key
+            - name: INCUS_URL
+              value: https://incus.home.garvey.sh:8443
+            # At most as many as lydia's project allows
+            # (homelab.incus.browserSessions.maxSessions).
+            - name: MAX_SESSIONS
+              value: "10"
+            # A session starts only if lydia can hold its VM: its memory and
+            # disk (as in the Incus profile, limits.memory and the root
+            # size) with these reserves still free. Memory a running VM may
+            # still take, up to its limit, counts as used.
+            - name: SESSION_MEMORY_GIB
+              value: "4"
+            - name: SESSION_DISK_GIB
+              value: "20"
+            - name: MEM_RESERVE_GIB
+              value: "16"
+            - name: DISK_RESERVE_GIB
+              value: "50"
+            - name: IDLE_TIMEOUT
+              value: 30m
+            - name: MCP_ALLOWED_HOSTS
+              value: mcp.home.garvey.sh,localhost:*,127.0.0.1:*
+            - name: GOMEMLIMIT
+              value: 200MiB
+            # Sessions' downloads are kept in RGW (bucket browser-downloads),
+            # with credentials from the JWT-SVID through STS.
+            - name: RGW_ENDPOINT
+              value: https://rgw.home.garvey.sh
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: /run/spiffe/jwt_svid.token
+            - name: AWS_ROLE_ARN
+              value: arn:aws:iam::RGW77873637642885287:role/nix-managed/browser-sessions
+            - name: AWS_ROLE_SESSION_NAME
+              value: browser-sessions
+            - name: AWS_ENDPOINT_URL_STS
+              value: https://rgw.home.garvey.sh
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/browser-sessions
+              readOnly: true
+            - name: svid
+              mountPath: /run/spiffe
+              readOnly: true
+      volumes:
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true
+        - name: spiffe-helper-config
+          configMap:
+            name: browser-sessions-spiffe-helper
+        - name: svid
+          emptyDir:
+            medium: Memory
+        # From OpenBao (secret-provider-class.yaml).
+        - name: secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: browser-sessions

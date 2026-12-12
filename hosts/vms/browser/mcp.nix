@@ -20,7 +20,9 @@ in
       # nixpkgs' wrapper sets PLAYWRIGHT_MCP_ISOLATED unless this is set, and
       # isolated over CDP means a fresh context in a second window, without
       # the profile's logins. Set, Playwright drives the default context.
-      "PLAYWRIGHT_MCP_USER_DATA_DIR=/home/claude/.local/share/chromium-claude ${pkgs.playwright-mcp}/bin/playwright-mcp --cdp-endpoint http://127.0.0.1:9222")
+      # Its downloads (and screenshots) go to Chromium's own download folder,
+      # which browser-sessions keeps when the session ends.
+      "PLAYWRIGHT_MCP_USER_DATA_DIR=/home/claude/.local/share/chromium-claude ${pkgs.playwright-mcp}/bin/playwright-mcp --cdp-endpoint http://127.0.0.1:9222 --output-dir /home/claude/Downloads")
     (asSessionUser "browser-mcp-computer" "${computerUseMcp}/bin/computer-use-mcp")
   ];
 }

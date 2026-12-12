@@ -10,6 +10,7 @@
     ../../modules/microvm/smb.nix
     ../../modules/virtualisation/incus.nix
     ../../modules/virtualisation/incus-vms.nix
+    ../../modules/virtualisation/incus-browser-sessions.nix
     ../../modules/virtualisation/incus-metrics.nix
     ../../modules/services/fancontrol.nix
     ../../modules/services/home-assistant.nix
@@ -172,6 +173,12 @@
         # The Incus web UI on the phone (docs/browser-vm.md).
         phone = ../vms/browser/incus-phone.crt;
       };
+    };
+
+    # Ephemeral browser VMs that exit through Linode (packages/browser-sessions).
+    browserSessions = {
+      enable = true;
+      clientCertificate = ../vms/browser-session/incus-client.crt;
     };
   };
 
