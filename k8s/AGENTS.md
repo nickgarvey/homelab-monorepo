@@ -40,7 +40,7 @@ its source and version, and its apply command.
 
 # Secrets
 
-The sops files that `scripts/push-secrets.sh` pushes live under `secrets/`, not
+The sops files that `homelab-secrets push` pushes live under `secrets/`, not
 `manifests/`, so `kubectl apply -f manifests/<app>/` never applies them:
 `secrets/openbao/<namespace>/<serviceAccount>.yaml` for pod secrets served from
 OpenBao, and `secrets/k8s/<namespace>/<name>.yaml` for `v1/Secret` manifests that

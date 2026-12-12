@@ -12,26 +12,42 @@ homelab-esp32-devices).
 | `patches/` | Patches for bugs in upstream software (nixpkgs or the project itself). Each patch starts with a header: Upstream, Upstreamable (and if not, why), How, Written (date, version), Last checked, Remove when. | — |
 | `secrets/` | SOPS secrets for NixOS hosts. (k8s and firmware secrets live in their own directories.) | — |
 | `docs/` | Runbooks and notes for hosts and infrastructure. | — |
-| `devshells/` | The dev shells (`default`, `makernexus`). | — |
+| `devshells/` | The dev shells (`default`, `makernexus`, `pcb`). | — |
 | `packages/` | Software we build: packages, container images, the `deploy` tool. | — |
 | `k8s/` | Kubernetes manifests for the k3s cluster, applied by hand (no in-cluster GitOps controller). | `k8s/AGENTS.md` |
 | `firmware/` | ESP32 device firmware (ESP-IDF) and its dev shell. | — |
 | `agents/` | Agents run in OpenShell sandboxes on k3s: per-agent image, sandbox policy, provider profile and instructions. | `agents/README.md` |
+| `hardware/` | PCB designs, one directory per board: the circuit in SKiDL, the KiCad project, layout scripts and fab outputs. Tools are in `nix develop .#pcb`. | — |
 | `pki/` | The private root CA: its certificate, its sops-encrypted key, and the scripts that create it and sign intermediates. | `pki/README.md` |
+| `.agents/skills/` | Agent skills, one `SKILL.md` per skill. pi reads them here; Claude Code reads them through the `.claude/skills` symlink. | — |
+
+## equipment-business
+
+`~/equipment-business` is a separate private repo whose content is competitive
+data. It uses infra from here (namespace `equipment-business`, RGW roles and
+buckets, Temporal access, browse tasks), and those grants belong here. Nothing
+else about it does: no business strategy, data sources, products, prices or
+findings, and no description of how it uses a service beyond what the grant
+needs (namespace, service account, bucket, access). This covers code, comments,
+docs, examples, test fixtures, commit messages and ait issues. A feature it
+prompts is written here as a general feature, with no examples drawn from it.
+Refer to it only as "equipment-business (that repo's deploy/k8s)".
 
 ## The flake
 
 There is one flake, at the repo root, with one `flake.lock`. `hosts/`,
-`devshells/`, `packages/`, `firmware/`, `agents/` and `pki/` each define their outputs in
-their own `outputs.nix`, and `flake.nix` merges them, failing evaluation if two
-define the same output name. Nix finds the root flake from any subdirectory,
+`devshells/`, `packages/`, `firmware/`, `agents/`, `pki/` and `modules/desktop/wow/`
+each define their outputs in their own `outputs.nix`, and `flake.nix` merges them,
+failing evaluation if two define the same output name. Nix finds the root flake from any subdirectory,
 so `nix run .#deploy` and `nix build .#<pkg>` work from anywhere in the repo.
 
 - `nix develop` gives the default shell: deploy, go, python, kubectl, helm, skopeo,
   jq. The `openshell` CLI is left out (a from-source Rust build that no binary
-  cache has); get it with `nix shell .#openshell`.
+  cache has); talos has it installed, elsewhere get it with
+  `nix shell .#openshell`.
   The only other shells are `.#esp32` (ESP-IDF; needed for anything in
-  `firmware/`) and `.#makernexus`.
+  `firmware/`), `.#pcb` (SKiDL, KiCad, Freerouting; needed for anything in
+  `hardware/`) and `.#makernexus`.
 - There is one `nixpkgs`. Two inputs keep their own locked nixpkgs on purpose:
   `nixpkgs-esp-dev` (pins ESP-IDF for the firmware) and `nixos-raspberrypi`
   (skyforge's vendor kernel must match its userspace). Ceph is held to one major
@@ -65,14 +81,14 @@ narrowest matching subdir; create a new one only when you have ≥2 related file
 |---|---|
 | `core/` | Baseline config applied to virtually every host (NixOS defaults, SSH, locale, CA certs). Currently: `nixos-common`, `nspawn-cleanup`, `server-base` (networkd + systemd-boot + sops defaults for LAN servers; k3s-common builds on it). |
 | `networking/` | Network configuration and shared host-address data. Currently: `networkd`, `network-manager`, `dns`, `zone` (Knot zone file built from the dns.nix data), `lan-hosts`, `ipv6-accept-ra-routes`, `thunderbolt-mesh` (FRR-routed Thunderbolt mesh between the storage nodes). |
-| `desktop/` | Workstation/desktop features (Wayland compositors, audio, packages, udev rules for peripherals). Currently: `common-workstation`, `niri`, `steam`, `upower-overlay`, `printer`, `orca-slicer`, `orca-skyforge` (OrcaSlicer preset host + API key for skyforge), `openscad` (OpenSCAD + BOSL2, and the Claude Code skill for LLM-written parts), `rtl-sdr`, `zot-push` (containers auth.json for pushing to oci.garvey.sh). |
-| `services/` | Host services that don't fit a tighter category. Currently: `smb-automount`, `fancontrol`, `ceph` (mon/mgr/OSD/RGW/MDS on joor/zah/frul, no Rook), `ceph-restore` (restore tools for the Ceph backups the k3s worker makes), `cephfs-mount` (~/local-drive on CephFS, per-host cephx key), `ceph-cluster` (fsid and mon hosts, plain data shared by ceph and cephfs-mount), `home-assistant` (Home Assistant podman pod on lydia: HA, Z-Wave JS, Matter server, OTBR), `ha-cert-probe` (checks the cert Home Assistant serves), `home-assistant-backup` (daily archive of lydia's `/fast/homeassistant` to the `homeassistant-backup` RGW bucket), `netboot-server` (pixiecore PXE for live-netboot), `shutdown-debug` (temporary: console line per device shut down at reboot, to find the driver that hangs), `repo-backup` (daily archive of ~/homelab-monorepo, ait DB included, to CephFS with 30-day retention), `vector-agent` (host metrics pushed to Prometheus), `netconsole` (kernel log over UDP to the k3s receiver in `k8s/manifests/netconsole/`). |
+| `desktop/` | Workstation/desktop features (Wayland compositors, audio, packages, udev rules for peripherals). Currently: `common-workstation`, `umbriel` (Umbriel compositor session with the noctalia shell), `steam`, `upower-overlay`, `printer`, `orca-slicer`, `orca-skyforge` (OrcaSlicer preset host + API key for skyforge), `openscad` (OpenSCAD + BOSL2, and the Claude Code skill for LLM-written parts), `zot-push` (containers auth.json for pushing to oci.garvey.sh), `wow/` (World of Warcraft: Forever on talos, removable as the directory plus its import and its `outputs.nix` line in `flake.nix`: addons pinned in `addons.json` and installed by home-manager, `wow-addon-pin`, the `update-wow-addons` app flake-bot runs daily, the hourly collector-price data addon). |
+| `services/` | Host services that don't fit a tighter category. Currently: `smb-automount`, `fancontrol`, `ceph` (mon/mgr/OSD/RGW/MDS on joor/zah/frul, no Rook), `ceph-restore` (restore tools for the Ceph backups the k3s worker makes), `cephfs-mount` (~/local-drive on CephFS, per-host cephx key), `ceph-cluster` (fsid and mon hosts, plain data shared by ceph and cephfs-mount), `home-assistant` (Home Assistant podman pod on lydia: HA, Z-Wave JS, Matter server, OTBR), `ha-cert-probe` (checks the cert Home Assistant serves), `home-assistant-backup` (daily archive of lydia's `/fast/homeassistant` to the `homeassistant-backup` RGW bucket), `netboot-server` (pixiecore PXE for live-netboot), `repo-backup` (daily archive of ~/homelab-monorepo, ait DB included, to CephFS with 30-day retention), `vector-agent` (host metrics pushed to Prometheus), `netconsole` (kernel log over UDP to the k3s receiver in `k8s/manifests/netconsole/`), `flake-bot` (the flake-update, dev-build and updater-app Temporal worker on wabbajack, `packages/flake-bot`). |
 | `k3s/` | Kubernetes cluster node configuration. Currently: `k3s-common`. |
 | `router/` | Router subsystem (nftables, DHCP, DNS, IPv6 tunnel, NAT64). Exposes a `default.nix` — import the directory. |
 | `containers/` | systemd-nspawn container definitions. Common networking lives in `common.nix`. |
 | `microvm/` | MicroVM guest definitions. |
-| `virtualisation/` | VM hypervisors and their guests. Currently: `incus`, `incus-vms` (VMs a host owns: project, profile, client cert, creation from the seed image), `incus-guest` (baseline for NixOS guests in Incus VMs), `incus-metrics` (Vector scrapes Incus /1.0/metrics with its JWT-SVID). |
-| `llms/` | LLM tooling. Currently: `hf-to-garage` (pushes HuggingFace repos to the `llm-models` bucket), `pi` (terminal coding agent), `thinkrail` (JetBrains' pi IDE, CLI served to the browser). |
+| `virtualisation/` | VM hypervisors and their guests. Currently: `incus`, `incus-vms` (VMs a host owns: project, profile, client cert, creation from the seed image), `incus-guest` (baseline for NixOS guests in Incus VMs), `incus-metrics` (Vector scrapes Incus /1.0/metrics with its JWT-SVID), `incus-browser-sessions` (the restricted project, WireGuard-only bridge and image for packages/browser-sessions). |
+| `llms/` | LLM tooling. Currently: `pi` (terminal coding agent), `thinkrail` (JetBrains' pi IDE, CLI served to the browser). |
 | `home/` | home-manager config. Currently: `ngarvey` (imported by `common-workstation`), and the dotfiles it installs in `dotfiles/`. |
 
 ## NixOS: imports

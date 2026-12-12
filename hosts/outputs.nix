@@ -39,6 +39,23 @@ in
       ];
     };
 
+    # GPD Win Max 2 (HX 370). nixos-hardware has no profile for this model
+    # (gpd-win-max-2-2023 is the 7840U board), so the generic AMD laptop parts.
+    winterhold = nixpkgs.lib.nixosSystem {
+      specialArgs = { inherit inputs; };
+      modules = [
+        disko.nixosModules.disko
+        sops-nix.nixosModules.sops
+        nixos-hardware.nixosModules.common-cpu-amd
+        nixos-hardware.nixosModules.common-cpu-amd-pstate
+        nixos-hardware.nixosModules.common-gpu-amd
+        nixos-hardware.nixosModules.common-pc-laptop
+        nixos-hardware.nixosModules.common-pc-ssd
+        ./winterhold/configuration.nix
+        ./winterhold/disk-config.nix
+      ];
+    };
+
     # Router
     dragonsreach = nixpkgs.lib.nixosSystem {
       specialArgs = { inherit inputs; };
@@ -57,6 +74,7 @@ in
         disko.nixosModules.disko
         nixos-hardware.nixosModules.framework-desktop-amd-ai-max-300-series
         sops-nix.nixosModules.sops
+        microvm.nixosModules.host
         ./wabbajack/configuration.nix
         ./wabbajack/disk-config.nix
       ];
@@ -107,6 +125,19 @@ in
       ];
     };
 
+    # Ephemeral browser-session VMs on lydia, launched by
+    # packages/browser-sessions from this image (not deployed).
+    browser-session = nixpkgs.lib.nixosSystem {
+      specialArgs = { inherit inputs; };
+      modules = [ ./vms/browser-session/configuration.nix ];
+    };
+
+    # Exit for a browser session's traffic: a Linode upload image that
+    # packages/browser-sessions creates one Linode from per session.
+    linode-exit = nixpkgs.lib.nixosSystem {
+      modules = [ ./linode-exit/configuration.nix ];
+    };
+
     # Live boot ISO for installation and rescue
     live-iso = nixpkgs.lib.nixosSystem {
       specialArgs = { inherit inputs; };
@@ -125,6 +156,9 @@ in
   }
   # K3s nodes
   // k3sNodes;
+
+  packages.x86_64-linux.linode-exit-image =
+    inputs.self.nixosConfigurations.linode-exit.config.system.build.image;
 
   checks.x86_64-linux.cert-manager-acme-names = import ../modules/networking/cert-manager-acme-check.nix {
     pkgs = nixpkgs.legacyPackages.x86_64-linux;
