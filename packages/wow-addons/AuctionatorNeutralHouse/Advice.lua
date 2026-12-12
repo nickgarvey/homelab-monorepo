@@ -1,7 +1,8 @@
 -- Advice: what to do with each item the bank alt holds, from
 -- AuctionatorNeutralHouse_Advice (written by `wow-trade advice --write`
 -- through `nix run .#wow-addons -- advice`, hourly and after every plan),
--- with the current buy list (BuyList.lua) for items it doesn't cover yet.
+-- with the newest bargain list (Bargains.lua) and the current buy list
+-- (BuyList.lua) for items it doesn't cover yet.
 -- A list line may be a probe (bought to learn whether the item sells), and
 -- its tooltip and Selling-tab line say "(probe)" in purple.
 -- Each item is "list" on a house at a price, "hold" (not this check: over
@@ -115,11 +116,66 @@ local function EntrySuffix(entry)
   return 0
 end
 
+-- How long a bargain list (Bargains.lua) stands in for the advice: the
+-- ledger gives a buy to a list made at most 24h before it, and the hourly
+-- advice covers the copy once a /reload has saved it.
+local BARGAIN_ADVICE_AGE = 24 * 3600
+
+-- The bargain table's key for an item and its suffix bonus id: "<id>", or
+-- "<id>:<suffix name>" (Bargains.lua's MatchKey); nil when the suffix's name
+-- can't be told.
+local function BargainKey(itemID, suffix)
+  if suffix == 0 then
+    return tostring(itemID)
+  end
+  local u = Auctionator.Utilities or {}
+  local index = u.SuffixBonusIDs and u.SuffixBonusIDs[suffix]
+  local name = index and u.SuffixLabels and u.SuffixLabels[index]
+  return name and (itemID .. ":" .. name) or nil
+end
+
+-- The newest bargain list line (AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS, which a
+-- scan fills at once, with no /reload) for an item and its suffix, made in
+-- the last BARGAIN_ADVICE_AGE, as an advice entry: list on its sell house at
+-- its list price. With the suffix unknown (nil), any line of the item.
+local function BargainEntry(itemID, suffix)
+  local store = AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS
+  if type(store) ~= "table" or type(store.lists) ~= "table" then
+    return nil
+  end
+  local key = false -- any line of the item
+  if suffix ~= nil then
+    key = BargainKey(itemID, suffix)
+    if key == nil then
+      return nil
+    end
+  end
+  local now = time()
+  local best, bestAt
+  for _, l in ipairs(store.lists) do
+    local at = type(l.created) == "number" and l.created or 0
+    if now - at < BARGAIN_ADVICE_AGE and (bestAt == nil or at > bestAt) and type(l.items) == "table" then
+      for _, it in ipairs(l.items) do
+        if it.id == itemID and (key == false or it.key == key) and HOUSES[it.sell or 0] then
+          best, bestAt = it, at
+          break
+        end
+      end
+    end
+  end
+  if best == nil then
+    return nil
+  end
+  return {id = itemID, name = best.name, action = "list", house = best.sell, price = best.list or 0,
+    expiries = 0, target = 0}
+end
+
 -- The advice for an item (and its suffix bonus id, when known: two suffixes
--- of one item sell at very different prices), else what the buy list says,
--- else nil. An entry of the item's suffix wins, then one without bonus ids;
--- with the suffix unknown (nil), the strongest. A known suffix never takes
--- another suffix's entry.
+-- of one item sell at very different prices), else the newest bargain list's
+-- line for that suffix, else what the buy list says, else nil. An entry of
+-- the item's suffix wins, then one without bonus ids; with the suffix
+-- unknown (nil), the strongest. A known suffix never takes another suffix's
+-- entry.
 local function Entry(itemID, suffix)
   if itemID == nil then
     return nil
@@ -141,6 +197,10 @@ local function Entry(itemID, suffix)
     if suffix == nil then
       return entries[1]
     end
+  end
+  local bargain = BargainEntry(itemID, suffix)
+  if bargain then
+    return bargain
   end
   local listed = ns.buyList and ns.buyList[itemID]
   if listed and HOUSES[listed.house or 0] then
@@ -637,7 +697,9 @@ local function HookSelling()
   end
 end
 
-if advice ~= nil or ns.buyList ~= nil then
+-- A scan makes a bargain list while the game runs, so the bargain table
+-- alone is reason to hook.
+if advice ~= nil or ns.buyList ~= nil or type(AUCTIONATOR_NEUTRAL_HOUSE_VALUES) == "table" then
   HookTooltip()
   HookBags()
   HookCommand()

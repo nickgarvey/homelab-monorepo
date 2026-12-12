@@ -1553,9 +1553,11 @@ the game reads it at login or `/reload`.
   Booty Bay, red: stop), a tooltip line ("List on", "Relist on ... at ≤",
   "Stop listing"), and a check after each post that warns in red on a
   stopped item, the wrong house, an auction relisted above its step-down
-  price, or a listing length other than the check interval. Items on the
-  current buy list that the advice doesn't cover yet take the buy list's
-  house and price.
+  price, or a listing length other than the check interval. A copy the
+  advice doesn't cover yet (bought since it was written) takes the sell
+  house and list price of the newest bargain list made in the last 24h
+  that holds its exact suffix, at once, with no /reload; else the current
+  buy list's house and price.
 - **Selling tab:** Auctionator's Selling tab shows the same line beside
   the item's name, and for an auction at the right house the advice's price
   goes in the price box in place of Auctionator's own, with the check

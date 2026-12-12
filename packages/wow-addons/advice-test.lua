@@ -164,6 +164,45 @@ check(lines[2] == "List on: |cffff9a2eBooty Bay|r at 11g 99s 0c", "buy list fall
 check(#Tooltip(40) == 1, "buy list entry without a house: no line")
 check(Tooltip(5750)[2] == "List on: |cff3fa9ffStormwind|r at 60s 70c", "the advice wins over the buy list")
 
+-- 2b. A copy bought from a bargain list made since the advice was written
+-- lists where the newest list made in the last 24h says, for its exact
+-- suffix; it wins over the buy list, and the advice over it.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = ADVICE
+Auctionator.Utilities.SuffixBonusIDs = {[12718] = 5, [12759] = 40}
+Auctionator.Utilities.SuffixLabels = {[5] = "of the Eagle", [40] = "of Holy Wrath"}
+function time() return 200000 end
+AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS = {lists = {
+  {name = "Bargains: Dec 10, 09:00", created = 200000 - 25 * 3600, house = 110, items = {
+    {id = 9783, key = "9783:of Holy Wrath", name = "Raider's Chestpiece", cap = 2000, list = 1, sell = 116},
+    {id = 4000, key = "4000", name = "Old Bargain", cap = 100, list = 500, sell = 110},
+  }},
+  {name = "Bargains: Dec 11, 22:04", created = 200000 - 600, house = 110, items = {
+    {id = 9783, key = "9783:of Holy Wrath", name = "Raider's Chestpiece", cap = 2740, list = 6569, sell = 110},
+    {id = 11998, key = "11998:of the Eagle", name = "Jet Loop", cap = 5000, list = 19950, sell = 110},
+    {id = 5750, key = "5750", name = "Warchief's Girdle", cap = 100, list = 99999, sell = 116},
+  }},
+  {name = "Bargains: Dec 11, 21:00", created = 200000 - 4000, house = 116, items = {
+    {id = 9783, key = "9783:of Holy Wrath", name = "Raider's Chestpiece", cap = 2000, list = 3, sell = 116},
+  }},
+}}
+ns.buyList = {[11998] = {id = 11998, name = "Jet Loop", list = 1, house = 116}}
+Load()
+local function SuffixLink(id, bonus) return "|Hitem:" .. id .. "::::::::1:1491:::1:" .. bonus .. "::::::|h" end
+local function SuffixTip(id, bonus)
+  local out = {}
+  local frame = {AddDoubleLine = function(_, l, r) table.insert(out, l .. ": " .. r) end}
+  Auctionator.Tooltip.ShowTipWithPricingDBKey(frame, {"k"}, SuffixLink(id, bonus), 1)
+  return out
+end
+check(SuffixTip(9783, 12759)[2] == "List on: |cff3fa9ffStormwind|r at 65s 69c",
+  "bargain fallback: the newest list's line for the suffix: " .. tostring(SuffixTip(9783, 12759)[2]))
+check(#SuffixTip(9783, 12718) == 1, "bargain fallback: another suffix of the item gets nothing")
+check(SuffixTip(11998, 12718)[2] == "List on: |cff3fa9ffStormwind|r at 1g 99s 50c", "the bargain list wins over the buy list")
+check(Tooltip(5750)[2] == "List on: |cff3fa9ffStormwind|r at 60s 70c", "the advice wins over the bargain list")
+check(#Tooltip(4000) == 1, "a bargain list over 24h old gives nothing")
+AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS, time = nil, nil
+
 -- 3. Bag rings: blue, orange, red; none for an item without advice.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_ADVICE = ADVICE
