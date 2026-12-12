@@ -186,6 +186,21 @@ check() {
   tripwire Source_ModernAH/AH/Mixins/SearchScan.lua 'self\.searchFunc = function\(\)' "the search scan queues its search as searchFunc"
   tripwire Source_ModernAH/AH/Mixins/SearchScan.lua 'Events\.CommoditySearchResultsReady, itemID' "the search scan fires CommoditySearchResultsReady"
   tripwire Source/AH/Mixins/Queue.lua '^function Auctionator\.AH\.QueueMixin:Remove\(' "the AH queue can remove a queued search"
+  # The plan bar (PlanBar.lua) drives Auctionator's commodity buy view.
+  local buy=Source_ModernAH/Tabs/Buying/Commodity
+  tripwire Source_ModernAH/Core/Mixin.lua '"AuctionatorBuyCommodityFrame",' "the commodity buy view is the global AuctionatorBuyCommodityFrame"
+  tripwire Source_ModernAH/Core/Mixin.lua 'AuctionatorShoppingFrame,' "the commodity buy view sits in AuctionatorShoppingFrame"
+  tripwire "$buy/Mixins/Main.lua" 'eventName == Auctionator\.Buying\.Events\.ShowCommodityBuy then' "the buy view opens on ShowCommodityBuy"
+  tripwire "$buy/Mixins/Main.lua" 'self\.selectedQuantity = rowData\.purchaseQuantity or 1' "the buy view takes its quantity from rowData.purchaseQuantity"
+  tripwire "$buy/Mixins/Main.lua" 'Auctionator\.AH\.SendSearchQueryByItemKey\(self\.itemKey' "the buy view searches through Auctionator.AH.SendSearchQueryByItemKey"
+  for method in OnEvent UpdateView BuyClicked; do
+    tripwire "$buy/Mixins/Main.lua" "^function AuctionatorBuyCommodityFrameTemplateMixin:$method\\(" "the buy view has $method"
+  done
+  tripwire "$buy/Mixins/Main.lua" 'self\.FinalConfirmationDialog:SetDetails\(\{' "the buy view's quote goes to FinalConfirmationDialog:SetDetails"
+  tripwire "$buy/Mixins/Main.lua" 'unitPrice = newUnitPrice,' "the quote carries the price per unit"
+  tripwire "$buy/Mixins/Dialogs.lua" '^function AuctionatorBuyCommodityFinalConfirmationDialogMixin:ConfirmPurchase\(' "the confirmation dialog has ConfirmPurchase"
+  tripwire "$buy/Mixins/Dialogs.lua" '^function AuctionatorBuyCommodityWidePriceRangeWarningDialogMixin:StartPurchase\(' "the wide-price warning has StartPurchase"
+  tripwire "$buy/Frames/Main.xml" 'parentKey="FinalConfirmationDialog"' "the buy view has a FinalConfirmationDialog"
   # The Cancelling tab's rows and list (Cancel.lua).
   tripwire Source_ModernAH/Tabs/ResultsListing/Mixins/CancellingListResultsRow.lua '^function AuctionatorCancellingListResultsRowMixin:Populate\(' "the Cancelling tab's rows have Populate"
   tripwire Source_ModernAH/Tabs/DataProviders/Cancelling.lua 'self:AppendEntries\(results, true\)' "the Cancelling tab lists all auctions in one AppendEntries"

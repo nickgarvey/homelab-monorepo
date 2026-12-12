@@ -13,7 +13,10 @@
 -- sent: the listings panel and the price are fed from those results on the
 -- next frame, as Auctionator's own search would feed them. Anything else
 -- (results gone or partial, too old, an item just posted, the refresh
--- button, the Shopping or Cancelling tabs) searches as before.
+-- button, the Shopping or Cancelling tabs) searches as before. The plan bar
+-- (PlanBar.lua) uses the same prefetch for the buy list: ns.PrefetchCommodity
+-- searches its next item, and the commodity buy view it opens is fed from
+-- those results while ns.prefetchBuying is set.
 --
 -- Each item shown is timed: from its selection, and after a post from the
 -- post and from the server's answer to it, to its results; whether they came
@@ -140,10 +143,9 @@ end
 
 -- Queues the search of the frame's next item, unless it is cached already
 -- or a prefetch is in flight.
-local function Prefetch(frame)
-  if not Enabled() or not Auctionator.Config.Get(Auctionator.Config.Options.SELLING_AUTO_SELECT_NEXT) then
-    return
-  end
+-- Whether a prefetch may be sent now: none in flight, or the one in flight
+-- timed out (then it is dropped).
+local function Free()
   if pending then
     if Now() - pending.at < TIMEOUT then
       return
@@ -152,6 +154,16 @@ local function Prefetch(frame)
       Auctionator.AH.Queue:Remove(pending.fn)
     end
     pending = nil
+  end
+  return true
+end
+
+local function Prefetch(frame)
+  if not Enabled() or not Auctionator.Config.Get(Auctionator.Config.Options.SELLING_AUTO_SELECT_NEXT) then
+    return
+  end
+  if not Free() then
+    return
   end
   local info = NextInfo(frame)
   if info == nil then
@@ -217,8 +229,21 @@ local function Deliver(frame, itemKey, commodity)
 end
 
 -- Whether the Selling tab's search for itemKey was answered from a prefetch.
+-- Feeds Auctionator's commodity buy frame from the client's results, as the
+-- COMMODITY_SEARCH_RESULTS_UPDATED it waits for would.
+local function DeliverBuy(frame, itemKey)
+  C_Timer.After(0, function()
+    frame:OnEvent("COMMODITY_SEARCH_RESULTS_UPDATED", itemKey.itemID)
+  end)
+  return true
+end
+
+-- Whether a search for itemKey was answered from a prefetch: the Selling
+-- tab's (while its DoSearch runs) or the buy frame's opened by the plan bar
+-- (while ns.prefetchBuying is that frame).
 local function FromCache(itemKey)
-  if selling == nil or refreshing or not Enabled() then
+  local buying = ns.prefetchBuying
+  if (selling == nil and buying == nil) or refreshing or not Enabled() then
     return false
   end
   local ks = KeyString(itemKey)
@@ -231,6 +256,9 @@ local function FromCache(itemKey)
   cache[ks] = nil
   if hit == nil or Now() - hit.at >= FRESH or not HasResults(itemKey, hit.commodity) then
     return false
+  end
+  if selling == nil then
+    return hit.commodity and DeliverBuy(buying, itemKey)
   end
   if not Deliver(selling, itemKey, hit.commodity) then
     return false
@@ -411,3 +439,17 @@ local function Hook()
 end
 
 ns.prefetchHooked = Hook()
+
+-- Prefetches a commodity for the plan bar's next item (PlanBar.lua); no-op
+-- while off, while another prefetch is in flight, or when one is fresh.
+function ns.PrefetchCommodity(itemID)
+  if not ns.prefetchHooked or not Enabled() or not Free() then
+    return
+  end
+  local itemKey = C_AuctionHouse.MakeItemKey(itemID)
+  local hit = cache[KeyString(itemKey)]
+  if hit and Now() - hit.at < FRESH then
+    return
+  end
+  SendPrefetch(itemKey, false, true)
+end

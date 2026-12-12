@@ -41,6 +41,7 @@ if type(list) == "table" and type(list.items) == "table" then
     byItem[item.id] = item
   end
   ns.buyList = byItem
+  ns.buyListInfo = list -- name, generated and items in order, for PlanBar.lua
 else
   list = nil
 end

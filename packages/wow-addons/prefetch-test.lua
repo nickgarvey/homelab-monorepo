@@ -96,7 +96,8 @@ local provider, frame
 -- Loads the addon and builds the Selling tab with bag items 1 → 2 → 3 → 4
 -- (3 is gear).
 local function Load()
-  assert(loadfile(path))("AuctionatorNeutralHouse", {})
+  pns = {}
+  assert(loadfile(path))("AuctionatorNeutralHouse", pns)
   provider = {OnEvent = function(_, e, ref) table.insert(providerEvents, {event = e, ref = ref}) end}
   local map = {g = {}}
   local classes = {[1] = 7, [2] = 7, [3] = 4, [4] = 7}
@@ -239,6 +240,24 @@ Answer(2, 5)
 Select(2)
 Tick()
 check(removed[1] == stale and Auctionator.AH.Internals.searchScan.searchFunc == nil, "a search the scan still had queued is dropped")
+
+-- 7. The plan bar: PrefetchCommodity searches an item, and the buy frame's
+-- search while ns.prefetchBuying is set is fed from it.
+Reset()
+Load()
+pns.PrefetchCommodity(5)
+check(#sent == 1 and sent[1].ks == "5 0 0 0" and not sent[1].sell, "PrefetchCommodity sends a plain search for the item")
+Answer(5, 40)
+local buyEvents = {}
+local buyFrame = {OnEvent = function(_, e, ref) table.insert(buyEvents, {event = e, ref = ref}) end}
+pns.prefetchBuying = buyFrame
+Auctionator.AH.SendSearchQueryByItemKey(C_AuctionHouse.MakeItemKey(5))
+pns.prefetchBuying = nil
+check(#auctionatorSent == 0, "the buy frame's search is not sent")
+Tick()
+check(#buyEvents == 1 and buyEvents[1].event == "COMMODITY_SEARCH_RESULTS_UPDATED" and buyEvents[1].ref == 5, "the buy frame gets item 5's results")
+Auctionator.AH.SendSearchQueryByItemKey(C_AuctionHouse.MakeItemKey(5))
+check(#auctionatorSent == 1, "outside the plan bar's open (a refresh after buying) the search is sent")
 
 if failures > 0 then
   io.stderr:write(failures .. " failure(s)\n")
