@@ -1,4 +1,4 @@
-# NInfer inference engine (Qwen3.8-27B, RTX 5090 / sm_120a). Imported by packages/outputs.nix.
+# NInfer inference engine (Qwen4-35B-A3B and other Qwen checkpoints, RTX 5090 / sm_120a). Imported by packages/outputs.nix.
 { nixpkgs, system }:
 let
   # Upstream compiles for sm_120a and nothing else, so there is no point
@@ -16,20 +16,20 @@ let
   ninferFor = system:
     let
       pkgs = pkgsFor system;
-      # 13.1 is the minimum upstream accepts and stays at or under the
-      # driver's advertised CUDA version. The default cudaPackages (12.9)
-      # is too old.
-      cuda = pkgs.cudaPackages_13_1;
+      # 13.4 is upstream's development toolkit and stays at or under the
+      # driver's advertised CUDA version (13.5 on talos). The default
+      # cudaPackages (12.9) is too old.
+      cuda = pkgs.cudaPackages_13_4;
     in
     cuda.backendStdenv.mkDerivation {
       pname = "ninfer";
-      version = "0-unstable-2026-08-28";
+      version = "0-unstable-2026-12-07";
 
       src = pkgs.fetchFromGitHub {
         owner = "Neroued";
         repo = "ninfer";
-        rev = "3a61ef3f8ad58a6ad22d75912e4d0156f59caf2f";
-        hash = "sha256-xpNyxYM8QMuylU9sv4LUdD8/iVxbDiArughk/vvME2s=";
+        rev = "dc60e8e94c3562386389b3ded024223e7000ffd1";
+        hash = "sha256-mVhOHklZs6gLrV1dQ9NEjXoZQZax8KRLqK8VJM3kg1s=";
       };
 
       nativeBuildInputs = [
@@ -46,8 +46,12 @@ let
         cuda.cuda_cudart
         cuda.cuda_nvtx
         cuda.cuda_cccl
+        cuda.cuda_profiler_api
         pkgs.ffmpeg
         pkgs.curl
+        pkgs.libjpeg
+        pkgs.hwloc
+        pkgs.liburing
       ];
 
       cmakeFlags = [
@@ -65,10 +69,15 @@ let
       '';
 
       # Upstream ships no install() rules; the build tree is the product.
+      # The apps link the engine's shared libraries from lib/ through an
+      # $ORIGIN/../lib runpath.
       installPhase = ''
         runHook preInstall
         install -Dm755 apps/ninfer       $out/bin/ninfer
         install -Dm755 apps/ninfer-serve $out/bin/ninfer-serve
+        install -Dm755 apps/ninfer-perplexity $out/bin/ninfer-perplexity
+        mkdir -p $out/lib
+        cp -P lib/*.so* $out/lib/
         runHook postInstall
       '';
 
@@ -80,39 +89,64 @@ let
       };
     };
 
-  # The model artifact is 17 GiB and host-specific, so it stays out of the
-  # image and is bind-mounted at /models. The CUDA driver is likewise a
-  # host concern: the nvidia-container-toolkit CDI device injects the
+  # The model artifact (34 GiB for Qwen4-35B-A3B) is host-specific, so it
+  # stays out of the image. /models is bind-mounted and holds the artifact
+  # and ninfer.toml, the serve config that picks the model and its settings
+  # (upstream's examples/configs/ are the starting point). The config must
+  # set server.host = "0.0.0.0" and port 8080. The CUDA driver is likewise
+  # a host concern: the nvidia-container-toolkit CDI device injects the
   # driver libraries at the /run/opengl-driver/lib path the binaries
   # already carry on their runpath.
   #
-  #   docker run -d --name ninfer --device nvidia.com/gpu=all \
-  #     -v /path/to/qwen3_8_27b.ninfer:/models/model.ninfer:ro \
-  #     -p 8080:8080 ninfer:latest
+  #   docker run -d --name ninfer --restart unless-stopped \
+  #     --device nvidia.com/gpu=all -v /srv/models:/models:ro \
+  #     -p 127.0.0.1:8080:8080 -p '[2001:470:482f::5]:8080:8080' \
+  #     oci.garvey.sh/ninfer:<tag>
   #
-  # --max-context is 8192 by default, which is too small to hold pi's tool
-  # schemas — the agent gets a 400 context_length_exceeded before it says
-  # anything. 128k costs 8.46 GiB of KV cache and leaves ~5 GiB of the
-  # 5090's VRAM free; ~192k is the wall for bf16 KV. Cold prefill runs at
-  # ~2650 tok/s, so a full 128k prompt is ~50 s to first token.
-  # --kv-capacity auto keeps 1 GiB of sizing headroom.
+  # On talos that runs Qwen4-35B-A3B for local pi and, on its LAN address,
+  # for litellm (k8s/manifests/litellm/README.md, "ninfer"). Workstation
+  # docker publishes on loopback unless given an address
+  # (modules/desktop/common-workstation.nix), hence both -p. The image
+  # tag (oci.garvey.sh/ninfer:<tag>) is applied by hand after `docker load`.
+  #
+  # The 5090 also drives talos's display, and ninfer takes all free VRAM but
+  # memory_headroom at startup and never returns it. With 1GiB the desktop
+  # ran out of window buffers within a minute, so talos's ninfer.toml keeps
+  # 3GiB. What is left after the 20.2 GiB of weights and ~1.2 GiB of
+  # runtime then bounds the rest: talos runs upstream's
+  # rtx5090-qwen4-35b-a3b example with max_context = 262144 and
+  # vision.memory_budget = "256MiB" (which reads a 1920x1080 image, ~2k
+  # prompt tokens). One 262k context needs ~2.9 GiB of device KV, so 3GiB
+  # is the most headroom it allows (4GiB fits only 131072, whatever the KV
+  # dtype or concurrency). A config that does not fit fails at startup with
+  # "routed_swiglu CPU: unsupported profile": the planner falls back to
+  # CPU expert offload, which Qwen4 lacks. Stop ninfer before gaming; WoW
+  # alone peaks at ~6.3 GiB.
+  #
+  # The engine reads only v3 artifacts; upstream's
+  # tools/upgrade_ninfer_v2_to_v3.py converts an older download.
   dockerImageFor = system:
     let
       pkgs = pkgsFor system;
-    in
-    pkgs.dockerTools.buildLayeredImage {
-      name = "ninfer";
-      tag = "latest";
-
-      contents = pkgs.buildEnv {
+      ninfer = ninferFor system;
+      imageRoot = pkgs.buildEnv {
         name = "image-root";
         paths = [
-          (ninferFor system)
+          ninfer
           pkgs.cacert
           pkgs.busybox
         ];
         pathsToLink = [ "/bin" "/etc" "/share" ];
       };
+    in
+    # Pushed as oci.garvey.sh/ninfer:<tag>, the tag being the package version
+    # plus the image root's store hash, so a rebuild with new contents gets a
+    # new tag.
+    pkgs.dockerTools.buildLayeredImage {
+      name = "ninfer";
+      tag = "${ninfer.version}-${builtins.substring 11 7 imageRoot.outPath}";
+
+      contents = imageRoot;
 
       fakeRootCommands = ''
         mkdir -p /models /tmp
@@ -123,15 +157,8 @@ let
       config = {
         Cmd = [
           "/bin/ninfer-serve"
-          "/models/model.ninfer"
-          "--host"
-          "0.0.0.0"
-          "--port"
-          "8080"
-          "--max-context"
-          "131072"
-          "--kv-capacity"
-          "auto"
+          "--config"
+          "/models/ninfer.toml"
         ];
         ExposedPorts = { "8080/tcp" = { }; };
         Volumes = { "/models" = { }; };
