@@ -27,6 +27,7 @@ let
       ./buylist-test.lua
       ./bargains-test.lua
       ./advice-test.lua
+      ./prefetch-test.lua
       ./itemdata-test.lua
       ./holdings-test.lua
       ./scantab-test.lua
@@ -58,6 +59,7 @@ in
     lua ${share}/buylist-test.lua ${share}/AuctionatorNeutralHouse/BuyList.lua
     lua ${share}/bargains-test.lua ${share}/AuctionatorNeutralHouse/Bargains.lua
     lua ${share}/advice-test.lua ${share}/AuctionatorNeutralHouse/Advice.lua
+    lua ${share}/prefetch-test.lua ${share}/AuctionatorNeutralHouse/Prefetch.lua
     lua ${share}/itemdata-test.lua ${share}/AuctionatorNeutralHouse/ItemData.lua
     lua ${share}/holdings-test.lua ${share}/AuctionatorNeutralHouse/Holdings.lua
     lua ${share}/holdings-test.lua ${share}/AuctionatorNeutralHouse/Holdings.lua missing

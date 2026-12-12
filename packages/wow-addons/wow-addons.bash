@@ -172,6 +172,20 @@ check() {
   tripwire "$sale" '\[12\] = 1,' "the Selling tab's duration values are 12, 24, 48"
   tripwire Source_ModernAH/Tabs/Selling/Frames/SaleItem.xml 'mixin="AuctionatorSaleItemMixin"' "the Selling tab's item frame uses AuctionatorSaleItemMixin"
   tripwire Source_ModernAH/Tabs/Selling/Frames/SaleItem.xml 'parentKey="TitleArea"' "the Selling tab's item frame has a TitleArea"
+  # The Selling tab's prefetch of the next item (Prefetch.lua).
+  for method in DoSearch ProcessCommodityResults RefreshButtonClicked; do
+    tripwire "$sale" "^function AuctionatorSaleItemMixin:$method\\(" "the Selling tab has $method"
+  done
+  tripwire "$sale" 'Auctionator\.AH\.SendSearchQueryByItemKey\(self\.expectedItemKey' "the Selling tab searches through Auctionator.AH.SendSearchQueryByItemKey"
+  tripwire "$sale" 'Auctionator\.AH\.SendSellSearchQueryByItemKey\(self\.expectedItemKey' "the Selling tab searches gear through Auctionator.AH.SendSellSearchQueryByItemKey"
+  tripwire "$sale" 'itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0' "the Selling tab searches gear on the level-0 key"
+  tripwire Source/Tabs/Selling/Mixins/BagUse.lua 'postingInfo\.nextItem = button\.nextItem' "the Selling tab's next item comes from the bag view's button"
+  tripwire Source/Groups/View.lua 'self\.itemMap\[keyName\]\[button\.itemInfo\.sortKey\] = button' "the bag view maps keyName and sortKey to its buttons"
+  tripwire Source_ModernAH/Tabs/Selling/Frames/Main.xml 'parentKey="CurrentPricesProvider"' "the Selling tab's listings come from CurrentPricesProvider"
+  tripwire Source_ModernAH/Tabs/DataProviders/SearchProvider.lua 'eventName == "COMMODITY_SEARCH_RESULTS_UPDATED" and self\.expectedItemKey' "the listings panel reads commodity results on COMMODITY_SEARCH_RESULTS_UPDATED"
+  tripwire Source_ModernAH/AH/Mixins/SearchScan.lua 'self\.searchFunc = function\(\)' "the search scan queues its search as searchFunc"
+  tripwire Source_ModernAH/AH/Mixins/SearchScan.lua 'Events\.CommoditySearchResultsReady, itemID' "the search scan fires CommoditySearchResultsReady"
+  tripwire Source/AH/Mixins/Queue.lua '^function Auctionator\.AH\.QueueMixin:Remove\(' "the AH queue can remove a queued search"
   # The Cancelling tab's rows and list (Cancel.lua).
   tripwire Source_ModernAH/Tabs/ResultsListing/Mixins/CancellingListResultsRow.lua '^function AuctionatorCancellingListResultsRowMixin:Populate\(' "the Cancelling tab's rows have Populate"
   tripwire Source_ModernAH/Tabs/DataProviders/Cancelling.lua 'self:AppendEntries\(results, true\)' "the Cancelling tab lists all auctions in one AppendEntries"
