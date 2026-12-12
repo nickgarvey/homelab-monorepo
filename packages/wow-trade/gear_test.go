@@ -218,7 +218,11 @@ CREATE TABLE auctions AS SELECT house, auction_id, item_id, bonus, first_seen::T
   (116, 8, 1121, 0, '2026-12-03 01:00:00+00', '2026-12-03 09:00:00+00', 99900, false),
   (116, 9, 1121, 0, '2026-12-03 05:00:00+00', '2026-12-03 06:00:00+00', 89900, true),
   (116, 10, 1121, 0, '2026-12-03 07:00:00+00', '2026-12-03 08:00:00+00', 85000, false),
-  (110, 11, 1121, 0, '2026-12-03 01:00:00+00', '2026-12-03 02:00:00+00', 50000, true)
+  (110, 11, 1121, 0, '2026-12-03 01:00:00+00', '2026-12-03 02:00:00+00', 50000, true),
+  (110, 12, 11992, 12751, '2026-12-10 05:53:42+00', '2026-12-10 06:53:39+00', 81500, true),
+  (110, 13, 11992, 12755, '2026-12-10 06:53:39+00', '2026-12-10 06:53:39+00', 81500, false),
+  (110, 14, 11992, 12726, '2026-12-11 01:00:00+00', '2026-12-11 05:30:06+00', 40000, true),
+  (110, 15, 11992, 12724, '2026-12-11 01:00:00+00', '2026-12-11 05:30:06+00', 40000, true)
 ) t(house, auction_id, item_id, bonus, first_seen, last_seen, unit_price, sale_strict);`
 	cmd := exec.Command("duckdb", "-bail", db)
 	cmd.Stdin = strings.NewReader(script)
@@ -227,7 +231,7 @@ CREATE TABLE auctions AS SELECT house, auction_id, item_id, bonus, first_seen::T
 	}
 	var rows []GearSale
 	if err := runSQLOnDB(db, "gear_sales.sql", map[string]any{
-		"items": []int{286981, 1121}, "repost_h": GearRepostH, "ending": GearRepostEnding,
+		"items": []int{286981, 1121, 11992}, "repost_h": GearRepostH, "ending": GearRepostEnding,
 	}, &rows); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +239,7 @@ CREATE TABLE auctions AS SELECT house, auction_id, item_id, bonus, first_seen::T
 	for _, r := range rows {
 		got[r.AuctionID] = r
 	}
-	if len(rows) != 6 {
+	if len(rows) != 9 {
 		t.Fatalf("rows: %+v", rows)
 	}
 	// 160900 vanished beside the 40899 copies: not the cheapest, and the same ending.
@@ -259,6 +263,15 @@ CREATE TABLE auctions AS SELECT house, auction_id, item_id, bonus, first_seen::T
 	}
 	if s := got[11]; s.House != 110 || !s.genuine() {
 		t.Errorf("110 sale: %+v", s)
+	}
+	// Vermilion Band of the Bandit at 8.15g beside the Knight at 8.15g: one
+	// seller's wall of suffixes.
+	if s := got[12]; !s.SameSeller || s.genuine() {
+		t.Errorf("81500 wall: %+v", s)
+	}
+	// Two suffixes at a round 4g: a common price, not one seller.
+	if s := got[14]; !s.genuine() {
+		t.Errorf("40000: %+v", s)
 	}
 }
 

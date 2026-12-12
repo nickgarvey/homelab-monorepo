@@ -26,9 +26,14 @@ const (
 	// market is not a bargain (the user's review, 2026-12-06).
 	BargainMaxFloorShare = 0.5
 	// BargainRecentH: the list price is at most the median of the key's real
-	// sales of these last hours, and a key with none is left out: a five-day
-	// price lags a market that fell.
+	// sales of these last hours, and a key with fewer (BargainMinRecent) is
+	// left out: a five-day price lags a market that fell.
 	BargainRecentH = 48
+	// BargainMinRecent: real sales of the key in those hours a bargain needs,
+	// so one or two sales (often one seller's reposts) can't set its price
+	// (the user's rule, 2026-12-12: Vermilion Band of the Bandit, listed
+	// from two sales at 7.45g and 8.15g while the ring sold at 4g).
+	BargainMinRecent = 3
 )
 
 // Houses.

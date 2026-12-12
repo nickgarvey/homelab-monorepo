@@ -167,8 +167,8 @@ func valueLine(v ValueRow, in valueInputs, sales []GearSale) (*ValueLine, string
 	if len(genuine) < minGenuine {
 		return nil, "too few real sales"
 	}
-	if len(recent) == 0 {
-		return nil, fmt.Sprintf("no real sale in %dh", BargainRecentH)
+	if len(recent) < BargainMinRecent {
+		return nil, fmt.Sprintf("under %d real sales in %dh", BargainMinRecent, BargainRecentH)
 	}
 	// The advice's step-down prices from the same expected sale.
 	list := expectedSalePrice(recent, int64(math.Floor(v.List)))

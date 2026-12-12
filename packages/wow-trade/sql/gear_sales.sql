@@ -16,7 +16,12 @@
 --                  ending isn't a common one (x.99.xx or round): one seller
 --                  posting the item at several prices, whose vanishes are
 --                  cancels (Death Bindings on 116, 2026-12-03: 2.09g, 4.09g,
---                  15.09g, 16.09g)
+--                  15.09g, 16.09g); or, the same rule on the ending, another
+--                  suffix of the item at the same price (within `ending`
+--                  copper): one seller posting many suffixes at one price,
+--                  cancelling and reposting them (Vermilion Band on 110,
+--                  2026-12-10/12: ten suffixes at 8.15g, most gone within
+--                  the hour)
 
 SET TimeZone = 'UTC';
 
@@ -35,8 +40,9 @@ SELECT s.house, s.item_id, s.bonus, s.auction_id, s.unit_price,
                  AND c.first_seen <= s.last_seen + to_hours(getvariable('repost_h'))) AS cheaper_after,
        s.ending > 100 AND s.ending < 9900 AND EXISTS (
          SELECT 1 FROM a c WHERE c.house = s.house AND c.item_id = s.item_id AND c.auction_id <> s.auction_id
-           AND (c.unit_price < s.unit_price * 0.85 OR c.unit_price > s.unit_price * 1.15)
-           AND abs(c.ending - s.ending) <= getvariable('ending')
+           AND ((c.unit_price < s.unit_price * 0.85 OR c.unit_price > s.unit_price * 1.15)
+                  AND abs(c.ending - s.ending) <= getvariable('ending')
+                OR c.bonus <> s.bonus AND abs(c.unit_price - s.unit_price) <= getvariable('ending'))
            AND c.last_seen >= s.last_seen - to_hours(getvariable('repost_h'))
            AND c.first_seen <= s.last_seen + to_hours(getvariable('repost_h'))) AS same_seller
 FROM a s

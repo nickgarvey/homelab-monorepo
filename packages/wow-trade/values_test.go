@@ -80,10 +80,10 @@ func TestValueLineListFollowsRecentSales(t *testing.T) {
 	v := ValueRow{Route: "110->110", ItemID: 5, Name: "Thing", List: 50000, Deposit: 500, PSell8h: 0.3,
 		StrictSales: 6, HistSource: "variant"}
 	sales := gearSalesOf(110, 5, 0, 48000, 50000, 51000, 52000, 53000)
-	for i := range sales[:3] { // three sold days ago, at the old price
+	for i := range sales[:2] { // two sold days ago, at the old price
 		sales[i].LastSeen = testNow.Add(-72 * time.Hour).Format(time.RFC3339)
 	}
-	sales[3].UnitPrice, sales[4].UnitPrice = 20000, 24000 // the market fell
+	sales[2].UnitPrice, sales[3].UnitPrice, sales[4].UnitPrice = 20000, 22000, 24000 // the market fell
 	l, why := valueLine(v, in, sales)
 	if l == nil || l.List != 22000 {
 		t.Fatalf("list %+v (%s), want the 48h median 2g 20s", l, why)
@@ -91,8 +91,14 @@ func TestValueLineListFollowsRecentSales(t *testing.T) {
 	for i := range sales {
 		sales[i].LastSeen = testNow.Add(-72 * time.Hour).Format(time.RFC3339)
 	}
-	if _, why := valueLine(v, in, sales); why != "no real sale in 48h" {
+	if _, why := valueLine(v, in, sales); why != "under 3 real sales in 48h" {
 		t.Errorf("no recent sale: %q", why)
+	}
+	// two recent sales are too few to price it
+	sales[3].LastSeen = testNow.Format(time.RFC3339)
+	sales[4].LastSeen = testNow.Format(time.RFC3339)
+	if _, why := valueLine(v, in, sales); why != "under 3 real sales in 48h" {
+		t.Errorf("two recent sales: %q", why)
 	}
 	// the list price never goes above the highest real sale
 	l, _ = valueLine(v, in, gearSalesOf(110, 5, 0, 30000, 31000, 40000, 40000, 40000, 34000))

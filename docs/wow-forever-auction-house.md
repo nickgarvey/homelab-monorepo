@@ -418,6 +418,15 @@ in proportion to the units sold
   Armsplints of the Prophet at 55g 28s 46c on 110 (2026-12-06) set a 55g
   gear pick before the gear model left them out (about a quarter of 110's
   strict gear sales were such batches; gear-model README, "Sale labels").
+  One seller posting many suffixes of an item at one unusual price is a
+  wall, and its vanishes are cancels and reposts: on 110 from 2026-12-10 to
+  12-12, Vermilion Bands of 10 suffixes were listed 16 times at exactly 8g
+  15s, most gone within the hour with hours left and a new 8g 15s copy up
+  soon after, while about 20 copies sold at 3g 88s-4g across the suffixes
+  in 48h. Five of the 8g 15s vanishes passed the strict rule and priced the
+  Bandit suffix at 7g 36s, so the bargain list offered a 3g 34s copy.
+  `sql/gear_sales.sql` marks such a sale `same_seller` (another suffix at
+  the same price within 6h, the price ending not round or x.99).
 - **Cross-house moves:** a seller clearing a market to post it on another
   house looks like a buy-out. Wool lots of 640–1,000 vanished from 116 and the
   same lot sizes appeared on the Horde house (113) that hour at a higher price.
@@ -1753,7 +1762,8 @@ them itself the moment a scan ends.
   on 110 itself, or at Booty Bay (116→110). Its list price is the expected
   sale price the advice relists from ([In-game advice](#in-game-advice)):
   the median of the real sales of the last 48h (`BargainRecentH`; a key with
-  none is left out), at most what similar gear sells for (the gear model's
+  fewer than 3 is left out, `BargainMinRecent`, the user's rule of
+  2026-12-12), at most what similar gear sells for (the gear model's
   `values.csv`). Its cap is at most half of that
   (`BargainMaxShare`) and half of the key's 24h median floor at the house
   scanned (`BargainMaxFloorShare`), within the gear rules' own buy limit at
