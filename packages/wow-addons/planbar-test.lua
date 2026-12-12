@@ -213,6 +213,11 @@ Load()
 Press()
 check(fired[1].rowData.itemKey.itemID == 3, "at Booty Bay the bar walks the items bought at 116")
 Reset()
+npcFaction = "Neutral"
+commodity[3] = false
+Load()
+check(bar():IsShown() and buy().text == "Done" and not buy().enabled, "nothing to buy at this house: the bar still shows, its button off")
+Reset()
 npcFaction = "Horde"
 Load()
 check(bar() == nil, "no bar at a Horde auctioneer")

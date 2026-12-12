@@ -195,8 +195,13 @@ local function Refresh()
   buyButton:SetEnabled(action ~= nil)
   skipButton:SetEnabled(item ~= nil)
   if item == nil then
-    text:SetText(list.name .. ": " .. Colour(GREEN, "every commodity bought or skipped") ..
-      " (gear stays on the shopping list)")
+    if #queue == 0 then
+      text:SetText(list.name .. ": no commodities to buy at " .. (house == 116 and "Booty Bay" or "Stormwind") ..
+        " (gear stays on the shopping list)")
+    else
+      text:SetText(list.name .. ": " .. Colour(GREEN, "every commodity bought or skipped") ..
+        " (gear stays on the shopping list)")
+    end
     return
   end
   local line = string.format("%s · %d left · %s: %d to buy at ≤ %s", list.name, Remaining(),
@@ -424,10 +429,6 @@ local function OnAuctionHouse(tries)
   BuildQueue()
   index = Find(1) or (#queue + 1)
   overLimit, lastResults = false, nil
-  if #queue == 0 then
-    bar:Hide()
-    return
-  end
   if AuctionatorShoppingFrame:IsShown() then
     bar:Show()
     Bind()
