@@ -52,11 +52,10 @@ type Limits struct {
 	WagoMax, ForumsMax, TavernMax                int
 }
 
-// DefaultLimits: about a request a second at most; a first run's snapshots
-// (about 20 builds of 16 tables) fit in the wago cap, and the forum's
-// backfill takes a few weeks of runs.
+// DefaultLimits: a first run's snapshots (about 20 builds of 16 tables) fit in
+// the wago cap; the forum, at about three requests a second, is the fastest.
 var DefaultLimits = Limits{
-	WagoInterval: 2 * time.Second, ForumsInterval: 1500 * time.Millisecond, TavernInterval: 3 * time.Second,
+	WagoInterval: 2 * time.Second, ForumsInterval: 300 * time.Millisecond, TavernInterval: 3 * time.Second,
 	WagoMax: 1500, ForumsMax: 3000, TavernMax: 400,
 }
 
@@ -210,7 +209,7 @@ func options(d time.Duration) workflow.ActivityOptions {
 }
 
 // Timeouts per stage: the fetch caps bound the slow ones (3000 requests at
-// 1.5 s is 75 minutes).
+// 0.3 s is 15 minutes).
 var timeouts = map[string]time.Duration{
 	"detect": 5 * time.Minute, "snapshot": 2 * time.Hour, "index": time.Hour,
 	"forums": 3 * time.Hour, "tavern": time.Hour, "tag": time.Hour, "record": time.Minute,

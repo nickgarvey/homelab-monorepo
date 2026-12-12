@@ -98,6 +98,7 @@ func runStages(args []string) error {
 	fs.IntVar(&lim.WagoMax, "wago-max", lim.WagoMax, "wago.tools requests per stage")
 	fs.IntVar(&lim.ForumsMax, "forums-max", lim.ForumsMax, "forum requests")
 	fs.IntVar(&lim.TavernMax, "tavern-max", lim.TavernMax, "Warcraft Tavern requests")
+	fs.DurationVar(&lim.ForumsInterval, "forums-interval", lim.ForumsInterval, "least time between forum requests")
 	fs.Parse(args)
 	stages := fs.Args()
 	if len(stages) == 0 {

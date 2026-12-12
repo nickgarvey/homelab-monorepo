@@ -42,12 +42,13 @@ picked up by the next run with no manual step.
      ids (`index.Minor`).
 4. **forums** and **tavern**: fetch new posts from the US forum's WoW: Forever
    General Discussion, and new Warcraft Tavern Forever articles, politely:
-   - Spacing: at least 1.5 s between forum requests and 3 s between
+   - Spacing: at least 0.3 s between forum requests and 3 s between
      Warcraft Tavern requests.
    - Caps per run: 3000 forum requests and 400 Warcraft Tavern requests.
    - Pushback: a 403, 429 or 5xx stops that source until the next run.
 
-   The forum's backfill of its roughly 34,000 topics takes a few weeks of runs.
+   The forum's backfill of its roughly 37,000 topics takes about 10 runs at
+   the request cap.
 5. **tag**: splits each document into sentences, finds the item, spell, zone,
    item set and talent names in each, and labels the sentence:
    - `classic_value`: a number in the sentence matches the Classic Era value

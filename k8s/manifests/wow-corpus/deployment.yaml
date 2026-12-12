@@ -72,7 +72,7 @@ spec:
       containers:
         - name: worker
           # packages/wow-corpus: the tag is the store hash of the image's contents.
-          image: oci.garvey.sh/wow-corpus:xrbfglnnyx5vzv7av62z1329id2yndx0
+          image: oci.garvey.sh/wow-corpus:j2660jj278nhzrnb9r67v27smyn80bxf
           args:
             - worker
             - --temporal-cert=/run/spiffe/svid.pem
