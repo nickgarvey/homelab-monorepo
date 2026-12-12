@@ -347,6 +347,13 @@ func TestEvalCarryProbe(t *testing.T) {
 	if p.Probe || p.Qty != 5 || p.PSellSource != "own" {
 		t.Errorf("own-good: %+v", p)
 	}
+	// With a fit at the house, the fit is p; the own record still sizes it.
+	hp.Fits = map[int]MarketFit{HouseBlackwater: {OK: true, A: 0.5, B: 0.1}}
+	p, d = evalCarry(thin(), hp, good, 0)
+	if d != nil || p.Qty != 5 || p.PSellSource != "market fit" || p.Evidence.OwnSellThrough == nil {
+		t.Errorf("own-good with fit: %+v %+v", p, d)
+	}
+	hp.Fits = nil
 	// An own record that counts but sells under OwnPoor: no more probes.
 	weak := &OwnStats{HouseKnown: true, Posts: map[int]int{HouseBlackwater: 3}, Sold: map[int]int{HouseBlackwater: 1},
 		Expired: map[int]int{HouseBlackwater: 4}, Cancelled: map[int]int{}, Listed: map[int]int{}}

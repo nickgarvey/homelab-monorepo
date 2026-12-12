@@ -572,9 +572,15 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 			Cap: capN, Listed: listed, Vendors: elsewhere,
 		},
 	}
-	ps, src := pSellMarket(p.Fits, p.Dst, bpi, ahead, qty)
-	pick.PSell, pick.PSellSource = round2(ps), src
 	ownEvidence(pick, ost)
+	// The house's fitted market p replaces the own record where it exists:
+	// on 2026-12-11 it scored a Brier of 0.212 against the own record's 0.273
+	// on items with one. The own record still drops poor sellers and makes
+	// demand evidence above.
+	if f := p.Fits[p.Dst]; f.OK || !ost.Enough() {
+		ps, src := pSellMarket(p.Fits, p.Dst, bpi, ahead, qty)
+		pick.PSell, pick.PSellSource = round2(ps), src
+	}
 	pick.Listings = listingsIn(horizonH, p.IntervalH)
 	pSold, _ := horizonOutcome(pick.PSell, pick.Listings)
 	pick.PSellHorizon = round2(pSold)

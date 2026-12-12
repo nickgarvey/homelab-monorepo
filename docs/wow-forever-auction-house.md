@@ -1218,8 +1218,8 @@ to this one.
   listing against the 58% they sold; it is now the market fit (Market p,
   below). Plan records keep each item's p, its source, flags and evidence
   ([Plan records and attribution](#plan-records-and-attribution)).
-- **Market p** (2026-12-11): a commodity's chance to sell in one listing,
-  where the user's own record doesn't count, is fitted each run on the
+- **Market p** (2026-12-11): a commodity's chance to sell in one listing
+  is fitted each run on the
   user's own posts at that house over the last 3 days (`FitWindow`):
   p = a + b × ln(buys per interval ÷ (units priced under ours + ours)),
   least squares on the share of each post's units sold, weighted by its
@@ -1243,8 +1243,10 @@ to this one.
   - Fitted on the posts before 12-08 and tested on those after, the fit's
     Brier score was 0.215 against the capped ratio's 0.299 (a constant:
     0.233). On items whose own record counted it also beat the own record
-    (0.212 against 0.273): 7 days of own sales lag a market that moves, so
-    the own record still overrides the fit only by the user's rule.
+    (0.212 against 0.273): 7 days of own sales lag a market that moves. So
+    in carry the fit replaces the own record as p (the user's rule of
+    2026-12-11); the own record keeps the drop and demand rules below, and
+    is p only at a house with no fit.
   - The share sold drifts within days: the same 73 items sold 76% of their
     units on 12-03 to 12-06 and 54% on 12-07 to 12-11, though the market's
     real buys of them rose (11-12k units a day on 116 to 15-18k) and our
@@ -1656,8 +1658,10 @@ checks, and why:
   that generic reagent, fishing and trade-goods vendors sell, is dropped
   (Bronze Tube, Dust of Deterioration), and so is one whose every known
   quest or recipe use serves only Alliance (Tough Condor Meat).
-- **Own sell-through** ([Own sell-through](#own-sell-through)) overrides
-  the market. On 2026-12-02 partial fills on 116 showed about 100 Elixir of
+- **Own sell-through** ([Own sell-through](#own-sell-through)) drops
+  what the user could not sell, whatever the market says; carry's p is
+  still the market fit where the house has one (Market p, above). On
+  2026-12-02 partial fills on 116 showed about 100 Elixir of
   Ogre Strength and 40 Mightfish Steak bought a day, yet the user had sold
   0 of 96 and 10 of 70 at the floor. Items they sold out (Flank au Poivre
   80 of 80, Troll's Blood Elixir 8 of 8) are the strongest evidence there is.

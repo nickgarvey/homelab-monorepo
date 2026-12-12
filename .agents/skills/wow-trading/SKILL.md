@@ -142,7 +142,7 @@ The commands apply the rules; you look for what the rules can't see.
   before calling a sweep demand.
 - **Market p.** For commodities it is the `market fit`: fitted each run
   on the user's own posts at that house over 3 days (doc: "Allocation",
-  Market p); `plan` and `flags` print the fit, so quote it. Where it shows
+  Market p), and in carry it replaces the item's own sell-through as p; `plan` and `flags` print the fit, so quote it. Where it shows
   `market`, the house had too few posts and the capped ratio (up to 95%)
   stands in: that p is optimistic. For auctions it is capped at 60% and
   rests on a handful of sales of the exact key. Say when p is market-only. Gear picks in `plan` are the
