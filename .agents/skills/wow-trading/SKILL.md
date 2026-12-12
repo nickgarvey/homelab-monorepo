@@ -90,10 +90,11 @@ give a cap (`--cap GOLD`).
    saved lists, and the advice lists them. `wow-trade values --md` shows the
    table behind it. Both are bought from the plan bar under the auction
    house on the Shopping tab (our addon's PlanBar.lua): it walks the newest
-   bargain list made at that house, then the plan's commodities bought there,
-   with Space per step (open, buy, accept) and Shift-Space to skip, each copy
-   or unit at or under its cap or buy limit. The plan's gear stays on its
-   shopping list.
+   bargain list made at that house, then every item of the plan bought there
+   (commodities and gear, gear one copy at a time, any suffix), with Space
+   per step (open, buy, accept), Shift-Space to skip, and the "Buy list"
+   button (Ctrl-Space) to skip the bargains left and go to the plan's items;
+   each copy or unit at or under its cap or buy limit.
 7. **If over 30 minutes pass before they buy**, have them scan and `/reload`
    again and rerun the `plan` from step 6; the new list replaces the old.
 8. **Listing rules** to remind them of: post only the ringed items (the plan's buys

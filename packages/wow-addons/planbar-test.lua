@@ -50,13 +50,15 @@ end
 local LIST = {
   generated = 500, name = "Plan: Dec 11, 19:35",
   items = {
-    {id = 1, name = "Kilt", qty = 1, max = 6000, buy = 110},          -- gear: not a commodity
     {id = 2, name = "Elixir", qty = 16, max = 3653, buy = 110},
     {id = 3, name = "Gloves", qty = 1, max = 4100, buy = 116},        -- bought at Booty Bay
     {id = 4, name = "Essence", qty = 3, max = 37775, buy = 110},
     {id = 5, name = "Tea", qty = 10, max = 1454, buy = 110},
+    {id = 1, name = "Kilt", qty = 2, max = 6000, buy = 110},          -- gear: not a commodity
   },
 }
+-- The list with only its 110 commodity: nothing on it is bought at Booty Bay.
+local LIST110 = {generated = LIST.generated, name = LIST.name, items = {LIST.items[1]}}
 
 local buyFrame, itemFrame
 
@@ -186,7 +188,7 @@ check(bindings.SPACE == "AuctionatorNeutralHousePlanBuy" and bindings["SHIFT-SPA
 check(buy().text == "Open", "the button starts at Open: " .. tostring(buy().text))
 Press()
 local shows = Shown("show commodity buy")
-check(#shows == 1 and shows[1].rowData.itemKey.itemID == 2 and shows[1].rowData.purchaseQuantity == 16, "Open shows item 2 (gear item 1 and Booty Bay item 3 left out) for 16")
+check(#shows == 1 and shows[1].rowData.itemKey.itemID == 2 and shows[1].rowData.purchaseQuantity == 16, "Open shows item 2 (Booty Bay item 3 left out) for 16")
 check(buyFrame.searchedWhilePrefetchBuying, "the buy view opens while ns.prefetchBuying is set, so a prefetch can answer its search")
 check(ns.prefetchBuying == nil, "ns.prefetchBuying is cleared after")
 check(prefetched[1] and prefetched[1].id == 4 and prefetched[1].commodity and not prefetched[1].sell, "the next item, 4, is prefetched as a commodity")
@@ -232,6 +234,9 @@ handler(nil, "COMMODITY_PURCHASE_SUCCEEDED")
 shows = Shown("show commodity buy")
 check(#shows == 3 and shows[3].rowData.itemKey.itemID == 5, "item 4 bought out: item 5 opens")
 frames.AuctionatorNeutralHousePlanSkip.scripts.OnClick()
+local items = Shown("show item buy")
+check(#items == 1 and items[1].rowData.itemKey.itemID == 1, "after the commodities, the buy list's gear (item 1) opens in the item buy view")
+frames.AuctionatorNeutralHousePlanSkip.scripts.OnClick()
 shows = Shown("show commodity buy")
 check(#shows == 4 and shows[4].rowData.itemKey.itemID == 2 and shows[4].rowData.purchaseQuantity == 7, "after the last item, skipped item 2 comes round for its 7 left")
 
@@ -255,7 +260,7 @@ Press()
 check(Shown("show commodity buy")[1].rowData.itemKey.itemID == 3, "at Booty Bay the bar walks the items bought at 116")
 Reset()
 npcFaction = "Neutral"
-commodity[3] = false
+ns.buyListInfo = LIST110
 Load()
 check(bar():IsShown() and buy().text == "Done" and not buy().enabled, "nothing to buy at this house: the bar still shows, its button off")
 check(frames.text.text:match("^Nothing to buy at Booty Bay"), "and says so: " .. tostring(frames.text.text))
@@ -279,7 +284,7 @@ check(AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR.plan.bought[5] == 4, "a purchase from th
 -- cheapest of its exact suffix at or under the cap, not ours.
 Reset()
 npcFaction = "Neutral"
-commodity[3] = false
+ns.buyListInfo = LIST110
 AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS = {lists = {
   {name = "Bargains: Dec 11, 15:00", created = now - 4 * 3600, house = 116, items = {{id = 7459, key = "7459:12722", name = "Old", cap = 9999}}},
   {name = "Bargains: Dec 11, 19:34", created = now - 600, house = 110, items = {{id = 7459, key = "7459:12722", name = "Stormwind", cap = 9999}}},
@@ -298,7 +303,7 @@ itemResults["9917 0 0 0"] = {
   {auctionID = 5, buyoutAmount = 13000, quantity = 1, itemLink = "item:9917:s12727"},                          -- over the cap
 }
 Press()
-local items = Shown("show item buy")
+items = Shown("show item buy")
 check(#items == 1 and KS(items[1].rowData.itemKey) == "9917 0 0 0", "Open shows the item's level-0 key in the item buy view")
 check(#Shown("sell search") == 1 and #Shown("plain search") == 0, "its search is sent as the sell search, which lists every copy")
 check(prefetched[1] and prefetched[1].id == 7459 and prefetched[1].sell and not prefetched[1].commodity, "the next bargain is prefetched with the sell search")
@@ -320,7 +325,7 @@ check(frames.text.text:match("^Bargains: Dec 11, 19:52 · 1 left · Knight's Pau
 -- 10. A prefetched bargain is fed to the item view on the next frame.
 Reset()
 npcFaction = "Neutral"
-commodity[3] = false
+ns.buyListInfo = LIST110
 AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS = {lists = {{name = "Bargains: Dec 11, 19:52", created = now - 60, house = 116, items = {
   {id = 9917, key = "9917:12727", name = "Tracker's Boots of the Tiger", cap = 12281}}}}}
 Load()
@@ -336,6 +341,57 @@ deliver(C_AuctionHouse.MakeItemKey(9917), false)
 check(itemFrame.providerFed and itemFrame.providerFed[1] == "ITEM_SEARCH_RESULTS_UPDATED", "the prefetch feeds the item view's listings")
 check(#Shown("show item confirmation") == 1 and Shown("show item confirmation")[1].rowData.auctionID == 7, "and its copy is opened for confirmation")
 
+
+-- 11. Buy-list gear: its quantity of copies, any suffix, each the cheapest at
+-- or under the cap that isn't ours, one after another.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR = {plan = {generated = 500, bought = {[2] = 16, [4] = 3, [5] = 10}, skipped = {}}}
+Load()
+check(frames.text.text:match("Kilt: 2 to buy at ≤ 6000c"), "the bar starts at the gear left on the buy list: " .. tostring(frames.text.text))
+itemResults["1 0 0 0"] = {
+  {auctionID = 21, buyoutAmount = 5000, quantity = 1, itemLink = "item:1:s100", containsOwnerItem = true},  -- ours
+  {auctionID = 22, buyoutAmount = 5500, quantity = 1, itemLink = "item:1:s200"},
+  {auctionID = 23, buyoutAmount = 5200, quantity = 1, itemLink = "item:1:s300"},
+  {auctionID = 24, buyoutAmount = 7000, quantity = 1, itemLink = "item:1:s200"},                           -- over the cap
+}
+Press()
+items = Shown("show item buy")
+check(#items == 1 and KS(items[1].rowData.itemKey) == "1 0 0 0", "Open shows the gear's level-0 key in the item buy view")
+check(#Shown("sell search") == 1, "with the sell search")
+handler(nil, "ITEM_SEARCH_RESULTS_UPDATED", C_AuctionHouse.MakeItemKey(1))
+local conf = Shown("show item confirmation")
+check(#conf == 1 and conf[1].rowData.auctionID == 23, "the cheapest copy of any suffix under the cap, not ours, is opened (auction 23)")
+Press()
+check(#bidsPlaced == 1 and bidsPlaced[1].id == 23, "Accept places the buyout bid")
+check(AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR.plan.bought[1] == 1, "the copy counts against the buy list")
+check(#Shown("show item buy") == 2, "one copy left: the item is searched again")
+handler(nil, "ITEM_SEARCH_RESULTS_UPDATED", C_AuctionHouse.MakeItemKey(1))
+conf = Shown("show item confirmation")
+check(#conf == 2 and conf[2].rowData.auctionID == 22, "the next copy is picked, never the one already bid on (auction 22)")
+Press()
+check(AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR.plan.bought[1] == 2 and buy().text == "Done", "both copies bought: the bar is done: " .. tostring(buy().text))
+
+-- 12. "Buy list" skips the bargains left and opens the first buy-list item.
+Reset()
+AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS = {lists = {{name = "Bargains: Dec 11, 19:52", created = now - 60, house = 110, items = {
+  {id = 9917, key = "9917:12727", name = "Tracker's Boots of the Tiger", cap = 12281},
+  {id = 7459, key = "7459:12722", name = "Knight's Pauldrons of the Bear", cap = 5634}}}}}
+Load()
+local jump = frames.AuctionatorNeutralHousePlanJump
+check(bindings["CTRL-SPACE"] == "AuctionatorNeutralHousePlanJump", "Ctrl-Space is bound to Buy list")
+check(jump.enabled and frames.text.text:match("^Bargains"), "on a bargain with buy-list items left, Buy list is on")
+jump.scripts.OnClick()
+shows = Shown("show commodity buy")
+check(#Shown("show item buy") == 0 and #shows == 1 and shows[1].rowData.itemKey.itemID == 2, "Buy list opens the first buy-list item, item 2")
+check(not jump.enabled, "and turns off once off the bargains")
+check(AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR.bargain.skipped["9917:12727"] and AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR.bargain.skipped["7459:12722"], "both bargains are skipped, to come round after the buy list")
+Reset()
+npcFaction = "Neutral"
+ns.buyListInfo = LIST110
+AUCTIONATOR_NEUTRAL_HOUSE_BARGAINS = {lists = {{name = "Bargains: Dec 11, 19:52", created = now - 60, house = 116, items = {
+  {id = 9917, key = "9917:12727", name = "Tracker's Boots of the Tiger", cap = 12281}}}}}
+Load()
+check(not frames.AuctionatorNeutralHousePlanJump.enabled, "nothing on the buy list at this house: Buy list is off")
 if failures > 0 then
   io.stderr:write(failures .. " failure(s)\n")
   os.exit(1)
