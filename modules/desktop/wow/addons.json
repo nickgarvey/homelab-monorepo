@@ -15,11 +15,11 @@
   },
   "cheap-upgrades": {
     "project": 1796167,
-    "file": 10145777,
-    "version": "CheapUpgrades-0.18.22.zip",
-    "fileName": "CheapUpgrades-0.18.22.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10145/777/CheapUpgrades-0.18.22.zip",
-    "hash": "sha256-AQkdtRG6xmsEbwkmE1Pi2xjIOdwEFYJjVfBb07mps80=",
+    "file": 10214797,
+    "version": "CheapUpgrades-0.18.23.zip",
+    "fileName": "CheapUpgrades-0.18.23.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10214/797/CheapUpgrades-0.18.23.zip",
+    "hash": "sha256-OZNOPSGVDb//bFi7FlhSgPdv8pPHfO7O8Jyf6/Obj34=",
     "zipFolders": [
       "CheapUpgrades"
     ],
@@ -29,11 +29,11 @@
   },
   "dbm-core": {
     "project": 3358,
-    "file": 10155845,
-    "version": "12.1.27",
-    "fileName": "DBM-Core-12.1.27.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10155/845/DBM-Core-12.1.27.zip",
-    "hash": "sha256-Nrg8PQBvOcJyZjUMXtRmA6VatDkOJ03rI5FDK6sc5ck=",
+    "file": 10239585,
+    "version": "12.1.28",
+    "fileName": "DBM-Core-12.1.28.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10239/585/DBM-Core-12.1.28.zip",
+    "hash": "sha256-5wBC1XiYpKPdtzrVvXQDuBAkkzWPWL/vEkPqU/5QkBM=",
     "zipFolders": [
       "DBM-Brawlers",
       "DBM-Core",
@@ -84,11 +84,11 @@
   },
   "dbm-vanilla": {
     "project": 16442,
-    "file": 10205406,
-    "version": "DBM-Vanilla_Forever-r840",
-    "fileName": "DBM-Vanilla_Forever-r840.zip",
-    "url": "https://mediafilez.forgecdn.net/files/10205/406/DBM-Vanilla_Forever-r840.zip",
-    "hash": "sha256-Mo3yoEdQSvVHkGIGiXAaD2Tj9APlG+i4Q5NEwHHJAyw=",
+    "file": 10239613,
+    "version": "DBM-Vanilla_Forever-r841",
+    "fileName": "DBM-Vanilla_Forever-r841.zip",
+    "url": "https://mediafilez.forgecdn.net/files/10239/613/DBM-Vanilla_Forever-r841.zip",
+    "hash": "sha256-3qA2gnPEu9BSXK7W1WIIHQlUIee2LLHSHqxouxP/8nI=",
     "zipFolders": [
       "DBM-Azeroth",
       "DBM-Raids-Forever",
