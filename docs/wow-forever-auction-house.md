@@ -269,9 +269,26 @@ class, effects); `game_search` and `game_item` are forever-db's.
   gear were buyout leftovers. Price a commodity from its floor over days, and
   an auction from the prices at which listings left, not from the current
   ask.
-- **Vendors cap prices.** Where a vendor near the auction house sells the
-  item, the auction price cannot stay above the vendor's. For example, Sly
-  Garrett in Booty Bay sells Dust of Deterioration for 94c.
+- **Vendors do not cap prices.** Buyers pay well over a vendor's price
+  rather than walk to it, even when the vendor is in Booty Bay. Measured
+  2026-12-12 over partial fills (certain buys) from 2026-11-29 to 12-12,
+  against Battle.net's `purchase_price` for items forever-db lists a vendor
+  for: on 116 about 740g a day of vendor-sold commodities were bought at or
+  over the vendor price (350g of items from reagent and trade-goods
+  vendors, 355g from other vendors, 32g from food, drink and general-goods
+  vendors). Sly Garrett in Booty Bay sells Dust of Deterioration for 94c,
+  and 116 bought 2,741 units at a median 5.7× that; Rune Thread sold at
+  1.4×, Hot Spices at 3× (about 11,000 units), Junglevine Wine at 3.2×
+  (165 units a day in stacks of 5-20, with no recipe and one quest),
+  Enchanted Leather from the Darkmoon Faire at 13×. The bank alt's own
+  carries of vendor-sold items (Enchanted Leather, Schematic: Thorium
+  Widget, cooking recipes, Darkmoon scrolls) sold far over the vendor price
+  too. Even Cheap Beer, 10c at bartenders, sold 2 units at 69s and 1 at 15s
+  in the same 13 days. So a vendor is not a reason to drop a carry, and
+  `purchase_price` alone is not a vendor (crafted goods carry one too).
+  Carry still drops items sold by reagent, fishing and trade-goods vendors
+  anywhere or by any vendor in a destination town; that rule is untested
+  against these numbers.
 - **Faction-only demand stays on the faction house.** For example, Tough
   Condor Meat and Redridge Goulash are for an Alliance-only quest and recipe.
   Blackwater asks for them can be high without anyone buying.
