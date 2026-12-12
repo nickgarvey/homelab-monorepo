@@ -7,10 +7,7 @@ let
     helium-browser-pkg = inputs.helium-browser.packages.${pkgs.stdenv.hostPlatform.system}.default;
   };
   claude-code = inputs.claude-code-nix.packages.${pkgs.stdenv.hostPlatform.system}.default;
-  # codex-cli-nix still asks for the removed `libz` alias; zlib is its replacement.
-  codex = inputs.codex-cli-nix.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
-    libz = pkgs.zlib;
-  };
+  codex = inputs.codex-cli-nix.packages.${pkgs.stdenv.hostPlatform.system}.default;
   agent-issue-tracker = pkgs.callPackage ../../packages/agent-issue-tracker { };
 
   # Restart kanata and wait (up to 10s) for it to come back up. Run it from a terminal;
