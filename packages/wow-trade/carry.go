@@ -199,10 +199,10 @@ func listingHours(now time.Time, h int) []int {
 	return out
 }
 
-// vendorVerdict applies the vendor rule. A vendor in one of the destination's
-// towns, or a generic reagent or fishing vendor anywhere, caps the price: drop.
-// Other vendors are returned for the evidence.
-func vendorVerdict(vendors []Vendor, dst int) (drop string, elsewhere []string) {
+// vendorVerdict names the nearest vendor evidence: a vendor in one of the
+// destination's towns, or a generic reagent or fishing vendor anywhere, as
+// near; every other vendor as elsewhere. Both are flags, not drops.
+func vendorVerdict(vendors []Vendor, dst int) (near string, elsewhere []string) {
 	for _, v := range vendors {
 		if ignoredVendor(v.NPC) {
 			continue
@@ -392,14 +392,15 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 		// one-offs, not demand.
 		return drop("poor quality")
 	}
-	if why, _ := vendorVerdict(r.Vendors, p.Dst); why != "" {
-		return drop(why)
-	}
 	if why := factionVerdict(r); why != "" {
 		return drop(why)
 	}
-	_, elsewhere := vendorVerdict(r.Vendors, p.Dst)
-	if len(elsewhere) > 0 {
+	// A vendor is evidence, not a drop: buyers on 116 pay well over vendor
+	// prices, even in Booty Bay (doc: "Vendors do not cap prices").
+	near, elsewhere := vendorVerdict(r.Vendors, p.Dst)
+	if near != "" {
+		flags = append(flags, near)
+	} else if len(elsewhere) > 0 {
 		flags = append(flags, "vendor elsewhere")
 	}
 	if r.Scan != nil && r.Scan.Missing {
@@ -506,6 +507,9 @@ func evalCarry(r CarryRow, p CarryParams, own *OwnStats, heldListed int) (*Pick,
 		probe = true
 	default:
 		return drop(fmt.Sprintf("too few buys over the %dh horizon (%.1f)", horizonH, bph))
+	}
+	if probe && r.Fills < ProbeMinFills {
+		return drop(fmt.Sprintf("probe: %d fills on %d in %s, under %d", r.Fills, p.Dst, dur(Lookback), ProbeMinFills))
 	}
 	// The buy limit is the most a unit may cost and still clear every rule:
 	// the minimum net, the jump guard (maxUnit), break-even and ROI. Prices

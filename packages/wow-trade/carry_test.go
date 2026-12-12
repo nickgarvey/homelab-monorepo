@@ -144,11 +144,12 @@ func TestEvalCarryTonight(t *testing.T) {
 		t.Errorf("grey item: %+v %+v", p, d)
 	}
 
-	// Aquadynamic Fish Attractor: Old Man Heming sells it in Booty Bay.
+	// Aquadynamic Fish Attractor: Old Man Heming sells it in Booty Bay, and
+	// 116 still buys it over his price: a flag, not a drop.
 	r = row(6533, "Aquadynamic Fish Attractor", 2000, 500, 0)
 	r.Vendors = []Vendor{{NPC: "Old Man Heming", Subname: "Fisherman", Spawns: []Spawn{{1434, 274, 772}}}}
-	if _, d := evalCarry(r, params, nil, 0); d == nil || !strings.Contains(d.Reason, "Booty Bay") {
-		t.Errorf("vendor rule: %+v", d)
+	if p, d := evalCarry(r, params, nil, 0); d != nil || !strings.Contains(strings.Join(p.Flags, "; "), "Booty Bay") {
+		t.Errorf("vendor flag: %+v %+v", p, d)
 	}
 
 	// Camp Chair: pays only at a price that jumped in the last day.
@@ -332,6 +333,12 @@ func TestEvalCarryProbe(t *testing.T) {
 	r.Fills, r.FillHours = 5, 5
 	if p, d := evalCarry(r, params, nil, 0); d != nil || !p.Probe {
 		t.Errorf("horizon-thin probe: %+v %+v", p, d)
+	}
+	// No fill on the destination over the lookback: no probe (ProbeMinFills).
+	r = thin()
+	r.Buys, r.Fills, r.FillHours, r.WindowBuys, r.WindowFills = 0, 0, 0, 0, 0
+	if _, d := evalCarry(r, params, nil, 0); d == nil || !strings.Contains(d.Reason, "probe: 0 fills") {
+		t.Errorf("no-fill probe: %+v", d)
 	}
 
 	// An own record that counts and sells: the demand rules give way, sized

@@ -286,9 +286,8 @@ class, effects); `game_search` and `game_item` are forever-db's.
   too. Even Cheap Beer, 10c at bartenders, sold 2 units at 69s and 1 at 15s
   in the same 13 days. So a vendor is not a reason to drop a carry, and
   `purchase_price` alone is not a vendor (crafted goods carry one too).
-  Carry still drops items sold by reagent, fishing and trade-goods vendors
-  anywhere or by any vendor in a destination town; that rule is untested
-  against these numbers.
+  Carry flags vendors and drops none for them ([Arbitrage
+  method](#arbitrage-method), Vendors and faction).
 - **Faction-only demand stays on the faction house.** For example, Tough
   Condor Meat and Redridge Goulash are for an Alliance-only quest and recipe.
   Blackwater asks for them can be high without anyone buying.
@@ -1678,10 +1677,18 @@ checks, and why:
   Auctionator scan is from today and newer than the collector, the buy prices come from it, and a pick it prices over its buy
   limit, or doesn't show, is dropped (Orange Dye went from 5.5s back to 10s
   within an hour on 2026-11-29).
-- **Vendors and faction:** an item a vendor sells in a destination town, or
-  that generic reagent, fishing and trade-goods vendors sell, is dropped
-  (Bronze Tube, Dust of Deterioration), and so is one whose every known
-  quest or recipe use serves only Alliance (Tough Condor Meat).
+- **Vendors and faction:** a vendor is a flag, not a drop: one in a
+  destination town, or a generic reagent, fishing or trade-goods vendor
+  anywhere, is named in the flags, any other vendor flags `vendor
+  elsewhere`. Replayed at 22 checks every 8h from 2026-12-02 to 12-09
+  (buy at 110's floor, list at 116's settled floor under carry's price,
+  demand and sizing rules, sold where 116's partial fills reached the price
+  within 72h, leftovers at 0), the items the old vendor drop removed made
+  +27% (town vendors, 86 picks, 52g: Silken Thread, Cherry Grog, Dust of
+  Deterioration) and +54% (generic vendors, 19 picks, 13g: Rune of
+  Teleportation) against +25% for items with no vendor (1,246 picks,
+  2,099g). An item whose every known quest or recipe use serves only
+  Alliance is dropped (Tough Condor Meat).
 - **Own sell-through** ([Own sell-through](#own-sell-through)) drops
   what the user could not sell, whatever the market says; carry's p is
   still the market fit where the house has one (Market p, above). On
@@ -1693,11 +1700,18 @@ checks, and why:
   market's demand: the demand rules no longer drop the item, and it is sized
   from its own sales (units sold in 7 days, scaled to the horizon, at least
   1) when that is more than the 30% rule gives.
-- **Probes (the epsilon).** An item that clears every price, vendor and
+- **Probes (the epsilon).** An item that clears every price and
   faction rule but fails only the demand rules (too few fills, or under one
   unit at 30% of the horizon's buys), with no own record that counts and
   nothing held or listed, becomes a probe: 3 units (enough for an own
-  record), grown until the line nets 35s, at most 20, else dropped. Probes
+  record), grown until the line nets 35s, at most 20, else dropped. A
+  probe needs at least one partial fill on the destination over the 7-day
+  lookback (`ProbeMinFills`). In the same replay (above), probes of items
+  with none sold 10% of their units within 72h and lost 1.18g each with
+  leftovers at 0; with one fill 33%, with 2-3 36%, with 4-6 70%, with 7+
+  82%. Real probes resting on one fill did better than that replay
+  (Runn Tum Tuber, Blood Sausage and Westfall Stew sold out), since partial
+  fills miss thin items bought whole, so the floor stays at one. Probes
   keep the market's p, and so they are bought even when they expect a loss.
   The plan buys them first out of the epsilon ([Allocation](#allocation)): most
   market buys over 7 days first, then cheapest. On 2026-12-06 (8h) 59 items

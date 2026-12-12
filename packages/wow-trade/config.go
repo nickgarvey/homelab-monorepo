@@ -121,6 +121,11 @@ const (
 	EpsilonShare  = 0.04           // of carry's budget in each plan pass, spent on probes first
 	ProbeUnits    = OwnMinResolved // a probe's size: enough units for an own record
 	ProbeMaxUnits = 20             // a probe may grow to this to clear MinLineNet, no further
+	// ProbeMinFills: a probe needs this many partial fills on the destination
+	// over the lookback. Replayed at 22 checks from 2026-12-02 to 12-09
+	// (doc: "Arbitrage method", Probes), probes of items with none sold 10% of
+	// their units in 72h, against 33% with one and 70-80% with four or more.
+	ProbeMinFills = 1
 	// ProbeWindow is how long a probe lists on its plan's house at the plan's
 	// price, whatever its own record says, from the plan that bought it (the
 	// user's rule, 2026-12-08): a thin item needs days of buyers, not the one
@@ -136,8 +141,8 @@ const (
 	HighMaxSpread    = 2.0
 )
 
-// Towns whose vendors cap a destination's prices. Coordinates are forever-db
-// spawn positions (spz: tenths of a percent of the zone map).
+// Towns of a destination whose vendors carry and recipes flag. Coordinates
+// are forever-db spawn positions (spz: tenths of a percent of the zone map).
 type townBox struct {
 	Name           string
 	Map            int
@@ -152,8 +157,8 @@ var destinationTowns = map[int][]townBox{
 	},
 }
 
-// Vendor kinds found in every town: an item they sell is vendor-priced
-// everywhere. Matched as substrings of the NPC's subname, lowercase.
+// Vendor kinds found in every town, flagged like a town vendor. Matched as
+// substrings of the NPC's subname, lowercase.
 var genericVendorKinds = []string{"reagent", "fish", "tackle", "bait", "trade supplies", "trade goods"}
 
 // Vendors that don't count: unreachable or leftover data.
