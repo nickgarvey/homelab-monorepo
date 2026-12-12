@@ -131,6 +131,9 @@ local function Reset()
   }
   AuctionHouseFrame = Frame("AuctionHouseFrame")
   AuctionatorShoppingFrame = Frame("AuctionatorShoppingFrame")
+  -- The Shopping tab's results list, which each buy view hides while it
+  -- shows and shows again when it hides (Auctionator's OnShow and OnHide).
+  AuctionatorShoppingFrame.ResultsListing = Frame()
   buyFrame = Frame("AuctionatorBuyCommodityFrame")
   buyFrame.shown = false
   function buyFrame:UpdateView() self.views = (self.views or 0) + 1 end
@@ -148,6 +151,11 @@ local function Reset()
   function buyFrame.WidePriceRangeWarningDialog:SetDetails() self.shown = true end
   itemFrame = Frame("AuctionatorBuyItemFrame")
   itemFrame.shown = false
+  for _, view in ipairs({buyFrame, itemFrame}) do
+    function view:GetParent() return AuctionatorShoppingFrame end
+    view.scripts.OnShow = function() AuctionatorShoppingFrame.ResultsListing:Hide() end
+    view.scripts.OnHide = function() AuctionatorShoppingFrame.ResultsListing:Show() end
+  end
   itemFrame.DataProvider = {OnEvent = function(_, e, ref) itemFrame.providerFed = {e, ref} end}
   itemFrame.BuyDialog = Frame()
   itemFrame.BuyDialog.shown = false
@@ -236,9 +244,13 @@ check(#shows == 3 and shows[3].rowData.itemKey.itemID == 5, "item 4 bought out: 
 frames.AuctionatorNeutralHousePlanSkip.scripts.OnClick()
 local items = Shown("show item buy")
 check(#items == 1 and items[1].rowData.itemKey.itemID == 1, "after the commodities, the buy list's gear (item 1) opens in the item buy view")
+check(itemFrame:IsShown() and not buyFrame:IsShown() and not AuctionatorShoppingFrame.ResultsListing:IsShown(),
+  "gear after a commodity: the commodity view closes, and the results list stays hidden under the item view")
 frames.AuctionatorNeutralHousePlanSkip.scripts.OnClick()
 shows = Shown("show commodity buy")
 check(#shows == 4 and shows[4].rowData.itemKey.itemID == 2 and shows[4].rowData.purchaseQuantity == 7, "after the last item, skipped item 2 comes round for its 7 left")
+check(buyFrame:IsShown() and not itemFrame:IsShown() and not AuctionatorShoppingFrame.ResultsListing:IsShown(),
+  "a commodity after gear: the item view closes, and the results list stays hidden under the commodity view")
 
 -- 6. The counts are kept per list across a reload; a new list starts over.
 Reset()

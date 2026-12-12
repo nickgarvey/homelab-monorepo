@@ -414,6 +414,30 @@ local function PrefetchNext()
   end
 end
 
+-- Closes the other buy view before view opens. Auctionator opens one view
+-- at a time from its results list, so neither view hides the other: from
+-- the bar, a commodity after gear (or gear after a commodity) drew both, one
+-- over the other. A view's OnHide shows the Shopping tab's results list
+-- again, which view's OnShow hides only when it isn't open already, so an
+-- open view hides it here.
+local function ShowOnly(view)
+  local closed = false
+  for _, frame in ipairs({AuctionatorBuyItemFrame, AuctionatorBuyCommodityFrame}) do
+    if frame ~= view and frame:IsShown() then
+      frame:Hide()
+      closed = true
+    end
+  end
+  local parent = closed and view:IsShown() and view:GetParent()
+  if parent then
+    for _, part in ipairs({parent.ResultsListing, parent.ShoppingResultsInset, parent.ExportCSV}) do
+      if part then
+        part:Hide()
+      end
+    end
+  end
+end
+
 -- Opens the current line in Auctionator's buy view, from the prefetch when
 -- it has the listings, and prefetches the next line.
 local function Open()
@@ -435,6 +459,7 @@ local function Open()
     return
   end
   overLimit, lastResults, picked = false, nil, nil
+  ShowOnly(ViewFor(line))
   ns.prefetchBuying = Deliver
   local ok, err = pcall(function()
     Auctionator.EventBus:RegisterSource(bar, "AuctionatorNeutralHousePlanBar")
