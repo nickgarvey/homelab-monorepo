@@ -715,8 +715,10 @@ func writePlan(r *PlanReport, items []PlanItem, now time.Time) error {
 }
 
 // buyListTSV is the buy list: item id, name, quantity, max buy per unit, list
-// price per unit, the house to list on and the house to buy on, one line per
-// item id (the addon keys by id). Single-item auctions (every method but
+// price per unit, the house to list on, the house to buy on and the key
+// ("<id>" or "<id>:<suffix bonus id>", which the plan bar buys exactly; empty
+// when the plan holds two keys of the item), one line per item id (the addon
+// keys by id). Single-item auctions (every method but
 // carry) come first, in plan order, and commodities last: a lone copy of gear
 // or a recipe can sell while the list is worked through, where a commodity
 // floor is still there at the end.
@@ -729,15 +731,18 @@ func buyListTSV(items []PlanItem) string {
 		sellHouse  int
 		buyHouse   int
 		auction    bool
+		key        string // "" when two keys of the item are merged
 	}
 	var order []int
 	byID := map[int]*line{}
 	for _, it := range items {
 		l := byID[it.ItemID]
 		if l == nil {
-			l = &line{id: it.ItemID, name: it.Name, list_: it.ListUnit, sellHouse: it.SellHouse, buyHouse: it.BuyHouse}
+			l = &line{id: it.ItemID, name: it.Name, list_: it.ListUnit, sellHouse: it.SellHouse, buyHouse: it.BuyHouse, key: it.Key}
 			byID[it.ItemID] = l
 			order = append(order, it.ItemID)
+		} else if l.key != it.Key {
+			l.key = ""
 		}
 		l.qty += it.Qty
 		l.max = max(l.max, it.MaxUnit)
@@ -747,11 +752,11 @@ func buyListTSV(items []PlanItem) string {
 	sort.SliceStable(order, func(i, j int) bool {
 		return byID[order[i]].auction && !byID[order[j]].auction
 	})
-	b.WriteString("# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\tbuy house\n")
+	b.WriteString("# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\tbuy house\tkey\n")
 	for _, id := range order {
 		l := byID[id]
 		name := tsvName(l.name, l.id)
-		fmt.Fprintf(&b, "%d\t%s\t%d\t%d\t%d\t%d\t%d\n", l.id, name, l.qty, l.max, l.list_, l.sellHouse, l.buyHouse)
+		fmt.Fprintf(&b, "%d\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", l.id, name, l.qty, l.max, l.list_, l.sellHouse, l.buyHouse, l.key)
 	}
 	return b.String()
 }

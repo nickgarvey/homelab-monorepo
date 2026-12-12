@@ -10,11 +10,13 @@
 -- gear (BuyList.lua's ns.buyListInfo), in their lists' order.
 --
 -- A bargain is one copy of a key ("<id>" or "<id>:<suffix bonus id>") at or
--- under its cap; buy-list gear is its quantity of copies of the item, any
--- suffix, each at or under its cap. The bar opens Auctionator's item buy view
--- on the item (with the sell search on its level-0 key, as the Selling tab
--- searches gear, so every copy is listed), picks the cheapest copy (of the
--- bargain's exact suffix) at or under the cap, not ours, and opens
+-- under its cap; buy-list gear is its quantity of copies of its key, each at
+-- or under its cap (a list line without a key, as when the plan holds two
+-- suffixes of one item, buys copies whose name is the line's exact name). The
+-- bar opens Auctionator's item buy view on the item (with the sell search on
+-- its level-0 key, as the Selling tab searches gear, so every copy is
+-- listed), picks the cheapest copy of that exact suffix (or name) at or under
+-- the cap, not ours, and opens
 -- Auctionator's confirmation for it; Space accepts (C_AuctionHouse.PlaceBid at
 -- the buyout) and the bar picks the next copy or moves on.
 --
@@ -133,7 +135,7 @@ local function IsCommodity(itemID)
 end
 
 -- The lines at this house: the bargains, then the buy list's items, gear
--- (any suffix) or commodity (nil isCommodity, key info not loaded yet,
+-- (its key's suffix, or its exact name with no key) or commodity (nil isCommodity, key info not loaded yet,
 -- counts as a commodity until known).
 local function BuildQueue()
   queue = {}
@@ -150,8 +152,15 @@ local function BuildQueue()
     for _, item in ipairs(plan.items) do
       local buy = item.buy == 116 and 116 or 110
       if buy == house then
+        local suffix, byName
+        if type(item.key) == "string" then
+          suffix = tonumber(item.key:match(":(%d+)$")) or 0
+        else
+          byName = item.name
+        end
         table.insert(queue, {kind = IsCommodity(item.id) == false and "gear" or "commodity", sid = item.id,
-          id = item.id, name = item.name, max = item.max, qty = item.qty, source = plan.name})
+          id = item.id, name = item.name, max = item.max, qty = item.qty, source = plan.name,
+          suffix = suffix, byName = byName})
       end
     end
   end
@@ -326,7 +335,7 @@ local function Refresh()
       s = s .. " · copy at " .. Money(picked.buyoutAmount)
     elseif IsOpen(line) and picked == false then
       s = s .. " · " .. Colour(RED, line.suffix and "no copy of this suffix at or under the cap"
-        or "no copy at or under the cap")
+        or "no copy of this exact name at or under the cap")
     end
   else
     s = string.format("%s · %d left · %s: %d to buy at ≤ %s", line.source, Remaining(), line.name, Left(line),
@@ -342,17 +351,28 @@ local function Refresh()
   text:SetText(s)
 end
 
--- The cheapest copy (of a bargain's exact suffix; buy-list gear takes any)
--- at or under the line's cap, not ours, among the client's results for its
--- level-0 key; false for none.
+-- Whether a copy is the line's: its exact suffix, or with no suffix known
+-- (a buy-list line without a key) its exact name.
+local function Matches(line, itemLink)
+  if type(itemLink) ~= "string" then
+    return false
+  end
+  if line.suffix ~= nil then
+    return ns.SuffixOf ~= nil and ns.SuffixOf(itemLink) == line.suffix
+  end
+  return line.byName ~= nil and itemLink:match("%[(.-)%]") == line.byName
+end
+
+-- The cheapest copy of the line's exact suffix (or name) at or under its
+-- cap, not ours, among the client's results for its level-0 key; false for
+-- none.
 local function PickCopy(line)
   local itemKey = LevelZeroKey(line.id)
   local best
   for i = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
     local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
-    local suffix = r and ns.SuffixOf and ns.SuffixOf(r.itemLink)
     if r and r.buyoutAmount and r.buyoutAmount <= line.max and (r.quantity or 1) == 1 and not bidOn[r.auctionID]
-        and not r.containsOwnerItem and not r.containsAccountItem and (line.suffix == nil or suffix == line.suffix)
+        and not r.containsOwnerItem and not r.containsAccountItem and Matches(line, r.itemLink)
         and (best == nil or r.buyoutAmount < best.buyoutAmount) then
       best = r
     end

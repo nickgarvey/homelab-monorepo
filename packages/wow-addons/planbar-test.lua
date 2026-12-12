@@ -54,7 +54,7 @@ local LIST = {
     {id = 3, name = "Gloves", qty = 1, max = 4100, buy = 116},        -- bought at Booty Bay
     {id = 4, name = "Essence", qty = 3, max = 37775, buy = 110},
     {id = 5, name = "Tea", qty = 10, max = 1454, buy = 110},
-    {id = 1, name = "Kilt", qty = 2, max = 6000, buy = 110},          -- gear: not a commodity
+    {id = 1, name = "Kilt", qty = 2, max = 6000, buy = 110, key = "1:200"}, -- gear: not a commodity
   },
 }
 -- The list with only its 110 commodity: nothing on it is bought at Booty Bay.
@@ -354,17 +354,18 @@ check(itemFrame.providerFed and itemFrame.providerFed[1] == "ITEM_SEARCH_RESULTS
 check(#Shown("show item confirmation") == 1 and Shown("show item confirmation")[1].rowData.auctionID == 7, "and its copy is opened for confirmation")
 
 
--- 11. Buy-list gear: its quantity of copies, any suffix, each the cheapest at
--- or under the cap that isn't ours, one after another.
+-- 11. Buy-list gear: its quantity of copies of its key's exact suffix, each
+-- the cheapest at or under the cap that isn't ours, one after another.
 Reset()
 AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR = {plan = {generated = 500, bought = {[2] = 16, [4] = 3, [5] = 10}, skipped = {}}}
 Load()
 check(frames.text.text:match("Kilt: 2 to buy at ≤ 6000c"), "the bar starts at the gear left on the buy list: " .. tostring(frames.text.text))
 itemResults["1 0 0 0"] = {
-  {auctionID = 21, buyoutAmount = 5000, quantity = 1, itemLink = "item:1:s100", containsOwnerItem = true},  -- ours
-  {auctionID = 22, buyoutAmount = 5500, quantity = 1, itemLink = "item:1:s200"},
-  {auctionID = 23, buyoutAmount = 5200, quantity = 1, itemLink = "item:1:s300"},
-  {auctionID = 24, buyoutAmount = 7000, quantity = 1, itemLink = "item:1:s200"},                           -- over the cap
+  {auctionID = 21, buyoutAmount = 5000, quantity = 1, itemLink = "item:1:s200[Kilt]", containsOwnerItem = true},  -- ours
+  {auctionID = 22, buyoutAmount = 5500, quantity = 1, itemLink = "item:1:s200[Kilt]"},
+  {auctionID = 23, buyoutAmount = 5200, quantity = 1, itemLink = "item:1:s300[Kilt of the Wolf]"},             -- other suffix
+  {auctionID = 24, buyoutAmount = 7000, quantity = 1, itemLink = "item:1:s200[Kilt]"},                         -- over the cap
+  {auctionID = 25, buyoutAmount = 5900, quantity = 1, itemLink = "item:1:s200[Kilt]"},
 }
 Press()
 items = Shown("show item buy")
@@ -372,16 +373,39 @@ check(#items == 1 and KS(items[1].rowData.itemKey) == "1 0 0 0", "Open shows the
 check(#Shown("sell search") == 1, "with the sell search")
 handler(nil, "ITEM_SEARCH_RESULTS_UPDATED", C_AuctionHouse.MakeItemKey(1))
 local conf = Shown("show item confirmation")
-check(#conf == 1 and conf[1].rowData.auctionID == 23, "the cheapest copy of any suffix under the cap, not ours, is opened (auction 23)")
+check(#conf == 1 and conf[1].rowData.auctionID == 22, "the cheapest copy of the key's suffix under the cap, not ours, is opened (auction 22, not the cheaper other suffix)")
 Press()
-check(#bidsPlaced == 1 and bidsPlaced[1].id == 23, "Accept places the buyout bid")
+check(#bidsPlaced == 1 and bidsPlaced[1].id == 22, "Accept places the buyout bid")
 check(AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR.plan.bought[1] == 1, "the copy counts against the buy list")
 check(#Shown("show item buy") == 2, "one copy left: the item is searched again")
 handler(nil, "ITEM_SEARCH_RESULTS_UPDATED", C_AuctionHouse.MakeItemKey(1))
 conf = Shown("show item confirmation")
-check(#conf == 2 and conf[2].rowData.auctionID == 22, "the next copy is picked, never the one already bid on (auction 22)")
+check(#conf == 2 and conf[2].rowData.auctionID == 25, "the next copy is picked, never the one already bid on (auction 25)")
 Press()
 check(AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR.plan.bought[1] == 2 and buy().text == "Done", "both copies bought: the bar is done: " .. tostring(buy().text))
+
+-- 11b. A gear line without a key buys only copies of its exact name.
+Reset()
+LIST.items[5].key = nil
+AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR = {plan = {generated = 500, bought = {[2] = 16, [4] = 3, [5] = 10}, skipped = {}}}
+Load()
+itemResults["1 0 0 0"] = {
+  {auctionID = 31, buyoutAmount = 5000, quantity = 1, itemLink = "item:1:s300[Kilt of the Wolf]"},
+  {auctionID = 32, buyoutAmount = 5600, quantity = 1, itemLink = "item:1:s200[Kilt]"},
+}
+Press()
+handler(nil, "ITEM_SEARCH_RESULTS_UPDATED", C_AuctionHouse.MakeItemKey(1))
+conf = Shown("show item confirmation")
+check(#conf == 1 and conf[1].rowData.auctionID == 32, "no key: the copy named exactly Kilt is picked (auction 32)")
+Reset()
+LIST.items[5].key = nil
+AUCTIONATOR_NEUTRAL_HOUSE_PLANBAR = {plan = {generated = 500, bought = {[2] = 16, [4] = 3, [5] = 10}, skipped = {}}}
+Load()
+itemResults["1 0 0 0"] = {{auctionID = 33, buyoutAmount = 5000, quantity = 1, itemLink = "item:1:s300[Kilt of the Wolf]"}}
+Press()
+handler(nil, "ITEM_SEARCH_RESULTS_UPDATED", C_AuctionHouse.MakeItemKey(1))
+check(#Shown("show item confirmation") == 0 and buy().text == "None ≤ cap: skip", "no key and only another name listed: nothing is bought: " .. tostring(buy().text))
+LIST.items[5].key = "1:200"
 
 -- 12. "Buy list" skips the bargains left and opens the first buy-list item.
 Reset()

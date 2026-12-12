@@ -160,12 +160,14 @@ func TestPlanName(t *testing.T) {
 
 func TestBuyListTSV(t *testing.T) {
 	got := buyListTSV([]PlanItem{
-		{ItemID: 1, Name: `Odd "name"; x`, Method: "carry", Qty: 2, MaxUnit: 100, ListUnit: 300, SellHouse: 116, BuyHouse: 110},
-		{ItemID: 2, Name: "B", Method: "gear", Qty: 1, MaxUnit: 50, ListUnit: 90, SellHouse: 110, BuyHouse: 116},
-		{ItemID: 1, Name: "A", Method: "carry", Qty: 3, MaxUnit: 120, ListUnit: 300, SellHouse: 116, BuyHouse: 110},
-		{ItemID: 3, Name: "C", Method: "recipes", Qty: 1, MaxUnit: 20, ListUnit: 99, SellHouse: 116, BuyHouse: 110},
+		{ItemID: 1, Key: "1", Name: `Odd "name"; x`, Method: "carry", Qty: 2, MaxUnit: 100, ListUnit: 300, SellHouse: 116, BuyHouse: 110},
+		{ItemID: 2, Key: "2:12745", Name: "B", Method: "gear", Qty: 1, MaxUnit: 50, ListUnit: 90, SellHouse: 110, BuyHouse: 116},
+		{ItemID: 1, Key: "1", Name: "A", Method: "carry", Qty: 3, MaxUnit: 120, ListUnit: 300, SellHouse: 116, BuyHouse: 110},
+		{ItemID: 3, Key: "3", Name: "C", Method: "recipes", Qty: 1, MaxUnit: 20, ListUnit: 99, SellHouse: 116, BuyHouse: 110},
+		{ItemID: 4, Key: "4:5", Name: "D of the Eagle", Method: "gear", Qty: 1, MaxUnit: 30, ListUnit: 60, SellHouse: 116, BuyHouse: 110},
+		{ItemID: 4, Key: "4:12", Name: "D of the Tiger", Method: "gear", Qty: 1, MaxUnit: 40, ListUnit: 70, SellHouse: 116, BuyHouse: 110},
 	})
-	want := "# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\tbuy house\n2\tB\t1\t50\t90\t110\t116\n3\tC\t1\t20\t99\t116\t110\n1\tOdd name, x\t5\t120\t300\t116\t110\n"
+	want := "# item id\tname\tqty\tmax buy\tlist (copper)\tsell house\tbuy house\tkey\n2\tB\t1\t50\t90\t110\t116\t2:12745\n3\tC\t1\t20\t99\t116\t110\t3\n4\tD of the Eagle\t2\t40\t60\t116\t110\t\n1\tOdd name, x\t5\t120\t300\t116\t110\t1\n"
 	if got != want {
 		t.Errorf("got %q", got)
 	}

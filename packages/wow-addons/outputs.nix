@@ -100,23 +100,28 @@ in
     test -f $TMPDIR/out/AuctionatorNeutralHouse_Data.toc
     run | grep -q '^unchanged'
 
-    # buy-list: a TSV with a comment, two items and a blank line; a bad file
-    # leaves the old list in place.
-    printf '# id\tname\tqty\tmax\tlist\n5996\tDraught of Water Breathing\t26\t629\t1350\n249409\tCerulean Dye\t7\t10849\t0\n\n' > $TMPDIR/buy.tsv
+    # buy-list: a TSV with a comment, three items (one with houses and a key)
+    # and a blank line; a bad file leaves the old list in place.
+    printf '# id\tname\tqty\tmax\tlist\n5996\tDraught of Water Breathing\t26\t629\t1350\n249409\tCerulean Dye\t7\t10849\t0\n7448\tSentinel Girdle of Agility\t1\t9877\t14082\t110\t116\t7448:12728\n\n' > $TMPDIR/buy.tsv
     bl() { WOW_DIR=$TMPDIR/wow ${lib.getExe package} buy-list "$@"; }
     bl $TMPDIR/buy.tsv --name "Test carry" --out $TMPDIR/bl
     lua -e "
       dofile('$TMPDIR/bl/BuyList.lua')
       local l = AUCTIONATOR_NEUTRAL_HOUSE_BUYLIST
       assert(l.name == 'Test carry' and l.generated > 0, 'name, stamp')
-      assert(#l.items == 2, 'two items')
+      assert(#l.items == 3, 'three items')
       local i = l.items[1]
       assert(i.id == 5996 and i.name == 'Draught of Water Breathing' and i.qty == 26 and i.max == 629 and i.list == 1350, 'fields')
+      assert(i.key == nil, 'no key')
+      local g = l.items[3]
+      assert(g.key == '7448:12728' and g.buy == 116 and g.house == 110, 'key and houses')
     "
     test -f $TMPDIR/bl/AuctionatorNeutralHouse_BuyList.toc
-    bl status $TMPDIR/bl | grep -q '^Test carry: 2 items'
+    bl status $TMPDIR/bl | grep -q '^Test carry: 3 items'
     printf '5996\tBad\t0\t629\t0\n' > $TMPDIR/bad.tsv
     if bl $TMPDIR/bad.tsv --out $TMPDIR/bl; then echo "bad buy list accepted"; exit 1; fi
+    printf '5996\tWrong key\t1\t629\t0\t116\t110\t5997:12\n' > $TMPDIR/bad.tsv
+    if bl $TMPDIR/bad.tsv --out $TMPDIR/bl; then echo "another item's key accepted"; exit 1; fi
     grep -q 'Test carry' $TMPDIR/bl/BuyList.lua
     test ! -e $TMPDIR/bl/BuyList.lua.new
     bl clear $TMPDIR/bl

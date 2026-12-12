@@ -364,7 +364,8 @@ SQL
 # shopping list at the next auctioneer after a /reload. The input is a TSV,
 # one item per line: item id, name, quantity, max buy per unit, list price per
 # unit (copper; 0 for none) and optionally the house to list on (110, 116, or
-# 0 for unknown). Lines starting with # are skipped.
+# 0 for unknown), the house to buy on (110 or 116) and the item key ("<id>"
+# or "<id>:<suffix bonus id>"; empty for any). Lines starting with # are skipped.
 buylist_addon="AuctionatorNeutralHouse_BuyList"
 
 buy_list() {
@@ -404,15 +405,17 @@ buy_list() {
     }
     /^#/ || /^[[:space:]]*$/ { next }
     {
-      if (NF < 5 || NF > 7) fail("want 5 to 7 tab-separated fields, got " NF)
+      if (NF < 5 || NF > 8) fail("want 5 to 8 tab-separated fields, got " NF)
       house = (NF >= 6) ? $6 : 0
       if (house !~ /^(0|110|116)$/) fail("the sell house must be 110, 116 or 0 (unknown)")
-      buy = (NF == 7) ? $7 : 110
+      buy = (NF >= 7) ? $7 : 110
+      key = (NF == 8) ? $8 : ""
+      if (key !~ /^([0-9]+(:[0-9]+)?)?$/ || (key != "" && key !~ "^" $1 "(:|$)")) fail("the key must be <id> or <id>:<suffix bonus id> of the line'"'"'s item")
       if (buy !~ /^(110|116)$/) fail("the buy house must be 110 or 116")
       if ($1 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/ || $4 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/) fail("id, quantity and prices must be whole numbers")
       if ($3 == 0 || $4 == 0) fail("quantity and max buy must be above 0")
       if ($2 == "" || $2 ~ /["\;^]/) fail("the name must be set and can'"'"'t hold \" \\ ; or ^")
-      printf "    {id = %d, name = \"%s\", qty = %d, max = %d, list = %d, house = %d, buy = %d},\n", $1, $2, $3, $4, $5, house, buy
+      printf "    {id = %d, name = \"%s\", qty = %d, max = %d, list = %d, house = %d, buy = %d%s},\n", $1, $2, $3, $4, $5, house, buy, (key == "" ? "" : ", key = \"" key "\"")
       n++
     }
     END {

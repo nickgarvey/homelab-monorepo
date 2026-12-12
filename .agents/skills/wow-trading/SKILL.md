@@ -91,7 +91,7 @@ give a cap (`--cap GOLD`).
    table behind it. Both are bought from the plan bar under the auction
    house on the Shopping tab (our addon's PlanBar.lua): it walks the newest
    bargain list made at that house, then every item of the plan bought there
-   (commodities and gear, gear one copy at a time, any suffix), with Space
+   (commodities and gear, gear one copy at a time of its exact suffix), with Space
    per step (open, buy, accept), Shift-Space to skip, and the "Buy list"
    button (Ctrl-Space) to skip the bargains left and go to the plan's items;
    each copy or unit at or under its cap or buy limit.
