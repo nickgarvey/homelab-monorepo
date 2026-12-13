@@ -9,7 +9,10 @@
 # role allows s3:* on buckets named <bucketPrefix>*, nothing else; the app
 # creates its own buckets. A read-only role (access = "readonly") may only read
 # and list, on its prefix or, with no prefix, on every bucket of the account
-# (the Ceph backup worker). A client gets credentials with
+# (the Ceph backup worker); with keyPrefix, only one bucket's objects under
+# that key prefix. A create-only role (access = "create") may read,
+# list and add objects but not delete them; PutObject can still overwrite, so
+# refusing that is up to the app. A client gets credentials with
 # AWS_WEB_IDENTITY_TOKEN_FILE + AWS_ROLE_ARN; see "S3 on Ceph RGW" in
 # k8s/manifests/spire/README.md.
 #
@@ -17,8 +20,21 @@
 # of the account. Roles are therefore only made here, by radosgw-admin on a
 # Ceph node, never by anything in the cluster. The reconciler owns every role
 # under the path /nix-managed/: it creates and updates the ones listed and
-# deletes the rest. Roles outside that path are left alone. Import this on one
-# Ceph node.
+# deletes the rest. Roles outside that path are left alone.
+#
+# Every Ceph node (joor, zah, frul) imports this and reconciles, so roles can
+# change with any one of them down. The role set is baked into each node's
+# generation, so a node on an older generation would delete or revert newer
+# roles. To prevent that, the set carries a version number, bumped by hand with
+# every change (two branches bumping it conflict in git, which orders them). A
+# run takes an exclusive RADOS lock on the object rgw-roles-state (pool
+# .rgw.root, namespace rgw-roles), whose xattrs hold the version and hash last
+# applied, and then:
+#   stored version higher           -> this node is stale; skip
+#   same version, different hash    -> forgotten bump or diverged branches; fail
+#   otherwise                       -> reconcile and record its version and hash
+# Rolling roles back means a new commit with a higher version, not deploying an
+# older generation.
 { config, lib, pkgs, ... }:
 
 let
@@ -39,13 +55,33 @@ let
       Condition.StringEquals."${issuer}:sub" = app.spiffeID;
     }];
   };
-  permissions = app: let p = if app.bucketPrefix == null then "" else app.bucketPrefix; in builtins.toJSON {
+  # A read-only role with keyPrefix reaches one bucket (bucketPrefix, as an
+  # exact name) and in it only the objects under keyPrefix: it may read them
+  # and list keys under that prefix, nothing else.
+  permissions = app: if app.keyPrefix != null then builtins.toJSON {
+    Version = "2012-10-17";
+    Statement = [
+      {
+        Effect = "Allow";
+        Action = [ "s3:GetObject" "s3:GetObjectVersion" ];
+        Resource = [ "arn:aws:s3:::${app.bucketPrefix}/${app.keyPrefix}*" ];
+      }
+      {
+        Effect = "Allow";
+        Action = [ "s3:ListBucket" ];
+        Resource = [ "arn:aws:s3:::${app.bucketPrefix}" ];
+        Condition.StringLike."s3:prefix" = [ "${app.keyPrefix}*" ];
+      }
+    ];
+  } else let p = if app.bucketPrefix == null then "" else app.bucketPrefix; in builtins.toJSON {
     Version = "2012-10-17";
     Statement = [{
       Effect = "Allow";
-      Action = if app.access == "readonly" then [
+      Action = let read = [
         "s3:GetObject" "s3:GetObjectVersion" "s3:ListBucket" "s3:ListBucketVersions" "s3:GetBucketLocation"
-      ] else [ "s3:*" ];
+      ]; in if app.access == "readonly" then read
+        else if app.access == "create" then read ++ [ "s3:PutObject" ]
+        else [ "s3:*" ];
       Resource = [
         "arn:aws:s3:::${p}*"
         "arn:aws:s3:::${p}*/*"
@@ -53,15 +89,17 @@ let
     }];
   };
 
-  desired = pkgs.writeText "rgw-roles.json" (builtins.toJSON
+  desiredJSON = builtins.toJSON
     (lib.mapAttrsToList (name: app: {
       inherit name;
       trust = trust app;
       policy = permissions app;
-    }) cfg.apps));
+    }) cfg.apps);
+  desired = pkgs.writeText "rgw-roles.json" desiredJSON;
+  hash = builtins.hashString "sha256" desiredJSON;
 
   prefixes = lib.mapAttrsToList (name: app: { inherit name; p = app.bucketPrefix; })
-    (lib.filterAttrs (_: app: app.access == "readwrite") cfg.apps);
+    (lib.filterAttrs (_: app: app.access != "readonly") cfg.apps);
   # One app's prefix may not start another's: role "cache" (cache*) would
   # otherwise reach every bucket of an app with prefix "cache-x". Read-only
   # roles are exempt: reading is not owning.
@@ -75,7 +113,47 @@ let
       A=${account}
       MANAGED=${managedPath}
       DESIRED=${desired}
+      VERSION=${toString cfg.version}
+      HASH=${hash}
       same() { [ "$(jq -cS . <<<"$1")" = "$(jq -cS . <<<"$2")" ]; }
+
+      state() { rados -p .rgw.root -N rgw-roles "$@"; }
+      OBJ=rgw-roles-state
+      COOKIE="$(uname -n)-$$-$(date +%s%N)"
+      # A lock outlives the rados process that took it, so release it by
+      # breaking our own locker (found by cookie). It also expires after 10 min.
+      release() {
+        locker=$(state lock info "$OBJ" reconcile 2>/dev/null |
+          jq -r --arg c "$COOKIE" '.lockers[]? | select(.cookie == $c) | .name') || true
+        [ -n "$locker" ] && state lock break "$OBJ" reconcile "$locker" --lock-cookie "$COOKIE" || true
+      }
+      got=""
+      for _ in $(seq 60); do
+        if state lock get "$OBJ" reconcile --lock-cookie "$COOKIE" --lock-duration 600 2>/dev/null; then
+          got=1; break
+        fi
+        sleep 5
+      done
+      [ -n "$got" ] || { echo "could not take the rgw-roles lock in 5 min" >&2; exit 1; }
+      trap release EXIT
+
+      # Taking the lock creates the object, so an object without the xattrs is
+      # the first run ever.
+      # Read in full first: grep -q stopping early would fail the pipeline
+      # (pipefail) and look like a first run.
+      attrs=$(state listxattr "$OBJ")
+      if grep -qx version <<<"$attrs"; then
+        stored=$(state getxattr "$OBJ" version)
+        stored_hash=$(state getxattr "$OBJ" hash)
+        if [ "$stored" -gt "$VERSION" ]; then
+          echo "roles at v$stored were applied by a newer generation; this node has v$VERSION; skipping"
+          exit 0
+        fi
+        if [ "$stored" -eq "$VERSION" ] && [ "$stored_hash" != "$HASH" ]; then
+          echo "v$VERSION was applied with a different role set; bump services.rgwRoles.version (modules/services/rgw-roles.nix)" >&2
+          exit 1
+        fi
+      fi
 
       while read -r role; do
         name=$(jq -r .name <<<"$role")
@@ -115,6 +193,11 @@ let
         radosgw-admin role delete --account-id="$A" --role-name="$name" >/dev/null
         echo "$name: deleted (no longer declared)"
       done
+
+      # Hash before version: a run that dies in between leaves an older
+      # version with the new hash, which only lets a newer generation through.
+      state setxattr "$OBJ" hash "$HASH"
+      state setxattr "$OBJ" version "$VERSION"
     '';
   };
 
@@ -129,6 +212,10 @@ let
   };
 in
 {
+  options.services.rgwRoles.version = lib.mkOption {
+    type = lib.types.ints.positive;
+    description = "Version of the role set in apps. Bump it with every change to apps.";
+  };
   options.services.rgwRoles.apps = lib.mkOption {
     description = "RGW STS roles, keyed by role name.";
     default = { };
@@ -147,18 +234,27 @@ in
           description = "The app may create and use every bucket whose name starts with this. null (read-only roles only): every bucket.";
         };
         access = lib.mkOption {
-          type = lib.types.enum [ "readwrite" "readonly" ];
+          type = lib.types.enum [ "readwrite" "create" "readonly" ];
           default = "readwrite";
-          description = "readonly: get and list objects only, no writes, no bucket creation.";
+          description = "readonly: get and list objects only, no writes, no bucket creation. create: readonly plus PutObject (no delete).";
+        };
+        keyPrefix = lib.mkOption {
+          type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._/-]*/");
+          default = null;
+          description = "Read-only roles only: bucketPrefix is then one bucket's exact name, and the role reaches only its objects under this key prefix (ending in /).";
         };
       };
     }));
   };
 
   config = {
-    # The apps. Adding one: an entry here, deploy this host, then give the app
-    # the role's ARN, arn:aws:iam::RGW77873637642885287:role/nix-managed/<name>
-    # (the path is part of the ARN).
+    # The apps. Adding one: an entry here, bump the version, deploy a Ceph node
+    # (joor, zah or frul; the others pick it up on their deploy), then give the
+    # app the role's ARN,
+    # arn:aws:iam::RGW77873637642885287:role/nix-managed/<name> (the path is
+    # part of the ARN). Bump the version with every change to apps, or the
+    # reconciler refuses it.
+    services.rgwRoles.version = 7;
     services.rgwRoles.apps = {
       # The celler Nix binary cache (k8s/manifests/celler).
       celler = { namespace = "celler"; serviceAccount = "celler"; bucketPrefix = "celler"; };
@@ -166,11 +262,55 @@ in
       agents-worker = { namespace = "agents"; serviceAccount = "agents-worker"; bucketPrefix = "agent-sessions"; };
       # The Ceph backup worker (k8s/manifests/ceph-backup) reads every bucket.
       ceph-backup = { namespace = "ceph-backup"; serviceAccount = "ceph-backup-worker"; access = "readonly"; bucketPrefix = null; };
-      # The valkey-operator S3 snapshotting prototype's backup controller
-      # (~/valkey/s3-snapshotting, namespace valkey-testing; not in this repo).
-      valkey-backup = { namespace = "valkey-testing"; serviceAccount = "valkey-backup"; bucketPrefix = "valkey-s3-testing"; };
+      # The static pages server (k8s/manifests/pages) reads the bucket `pages`;
+      # uploads use the RGW user pages-upload, not a role.
+      pages = { namespace = "pages"; serviceAccount = "pages"; bucketPrefix = "pages"; access = "readonly"; };
+      # The WoW books statements (k8s/manifests/wow-books) read the ledger in
+      # the bucket `wow-books`; uploads use the RGW user wow-books-upload.
+      wow-books = { namespace = "wow-books"; serviceAccount = "wow-books"; bucketPrefix = "wow-books"; access = "readonly"; };
+      # The pages MCP server (k8s/manifests/mcp-pages) lists, reads and adds
+      # pages; it may not delete them.
+      pages-mcp = { namespace = "mcp-pages"; serviceAccount = "mcp-pages"; bucketPrefix = "pages"; access = "create"; };
+      # The WoW Forever auction collector (k8s/manifests/mcp-wow-ah) adds
+      # snapshots to the bucket `wow-ah`, kept forever, so it may not delete.
+      wow-ah-collector = { namespace = "mcp-wow-ah"; serviceAccount = "wow-ah-collector"; bucketPrefix = "wow-ah"; access = "create"; };
+      # The auction API (k8s/manifests/mcp-wow-ah) reads them, as
+      # ServiceAccount mcp-wow-ah.
+      wow-ah-mcp = { namespace = "mcp-wow-ah"; serviceAccount = "mcp-wow-ah"; bucketPrefix = "wow-ah"; access = "readonly"; };
+      # The WoW Forever game data service (k8s/manifests/wow-gamedata) adds
+      # forever-db releases and their Parquet tables to the bucket
+      # `wow-gamedata`, kept forever, and overwrites current.json and
+      # status.json there.
+      wow-gamedata = { namespace = "wow-gamedata"; serviceAccount = "wow-gamedata"; bucketPrefix = "wow-gamedata"; access = "create"; };
+      # The same pod reads the collector's recipes in `wow-ah`. A role has one
+      # prefix, so this is a second role trusting the same identity; the pod
+      # assumes each with its own role ARN.
+      wow-gamedata-wow-ah = { namespace = "wow-gamedata"; serviceAccount = "wow-gamedata"; bucketPrefix = "wow-ah"; access = "readonly"; };
+      # The WoW Forever knowledge corpus worker (k8s/manifests/wow-corpus) adds
+      # client snapshots, documents and claims to the bucket `wow-corpus`, kept
+      # forever, and overwrites only its state/ files there.
+      wow-corpus = { namespace = "wow-corpus"; serviceAccount = "wow-corpus"; bucketPrefix = "wow-corpus"; access = "create"; };
+      # The browser-sessions MCP (k8s/manifests/mcp-browser) keeps each session's
+      # downloads in the bucket `browser-downloads` when the session ends, and
+      # sets the bucket's 30-day expiry.
+      browser-sessions = { namespace = "mcp-browser"; serviceAccount = "browser-sessions"; bucketPrefix = "browser-downloads"; };
+      # equipment-business (that repo's deploy/k8s): create-only access to the
+      # bucket `equipment-business`, kept forever. The bucket was made by hand
+      # (k8s/manifests/mcp-wow-ah/README.md shows how): a create-only role
+      # cannot make it.
+      eqb-collector = { namespace = "equipment-business"; serviceAccount = "eqb-collector"; bucketPrefix = "equipment-business"; access = "create"; };
+      # The same service account reads the browser sessions' downloads, and
+      # the outbox files of browse tasks only.
+      eqb-collector-downloads = { namespace = "equipment-business"; serviceAccount = "eqb-collector"; bucketPrefix = "browser-downloads"; access = "readonly"; };
+      eqb-collector-outbox = { namespace = "equipment-business"; serviceAccount = "eqb-collector"; bucketPrefix = "agent-sessions"; keyPrefix = "browser/"; access = "readonly"; };
       # lydia's daily Home Assistant backup (modules/services/home-assistant-backup.nix).
       homeassistant-backup = { spiffeID = "spiffe://home.garvey.sh/host/lydia/homeassistant-backup"; bucketPrefix = "homeassistant-backup"; };
+      # The flake-bot worker on wabbajack (ait nix-b77Zn) owns the bucket
+      # `flake-bot`, whose manifest.json names each host's latest prebuilt dev
+      # system. The worker creates the bucket and gives it a policy letting
+      # anyone read manifest.json, so hosts fetch it without credentials; the
+      # repo is public and the systems come from celler, signature-checked.
+      flake-bot = { spiffeID = "spiffe://home.garvey.sh/host/wabbajack/flake-bot"; bucketPrefix = "flake-bot"; };
     };
 
     assertions = [{
@@ -179,6 +319,9 @@ in
     }] ++ lib.mapAttrsToList (name: app: {
       assertion = app.bucketPrefix != null || app.access == "readonly";
       message = "rgw-roles.nix: ${name} has no bucketPrefix; only a readonly role may reach every bucket.";
+    }) cfg.apps ++ lib.mapAttrsToList (name: app: {
+      assertion = app.keyPrefix == null || (app.access == "readonly" && app.bucketPrefix != null);
+      message = "rgw-roles.nix: ${name} has a keyPrefix; that needs access = \"readonly\" and a bucket in bucketPrefix.";
     }) cfg.apps;
 
     environment.systemPackages = [ reconcile ];

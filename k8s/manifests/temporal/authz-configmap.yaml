@@ -31,7 +31,31 @@ data:
       spiffe://home.garvey.sh/ns/agents/sa/agents-matrix:
         namespaces:
           agents: write
+      # The browse MCP server (manifests/mcp-browse): starts, waits on and
+      # cancels BrowseTask workflows, which agents-worker runs.
+      spiffe://home.garvey.sh/ns/mcp-browse/sa/browse-mcp:
+        namespaces:
+          agents: write
+      # equipment-business (that repo's deploy/k8s): writes to the agents
+      # namespace.
+      spiffe://home.garvey.sh/ns/equipment-business/sa/eqb-collector:
+        namespaces:
+          agents: write
       # The Ceph backup worker (manifests/ceph-backup), in its Temporal namespace.
       spiffe://home.garvey.sh/ns/ceph-backup/sa/ceph-backup-worker:
         namespaces:
           ceph-backup: write
+      # The release-watch worker (manifests/release-watch), in its Temporal namespace.
+      spiffe://home.garvey.sh/ns/release-watch/sa/release-watch:
+        namespaces:
+          release-watch: write
+      # The wow-corpus worker (manifests/wow-corpus), in its Temporal namespace.
+      spiffe://home.garvey.sh/ns/wow-corpus/sa/wow-corpus:
+        namespaces:
+          wow-corpus: write
+      # The flake-bot worker on wabbajack (ait nix-b77Zn), a NixOS service
+      # with a host SPIRE identity (manifests/spire/host-entries.yaml). It
+      # connects through service-lb.yaml.
+      spiffe://home.garvey.sh/host/wabbajack/flake-bot:
+        namespaces:
+          flake-bot: write
