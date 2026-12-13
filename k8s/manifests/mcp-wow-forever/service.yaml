@@ -1,0 +1,20 @@
+# Reached only by the gateway in manifests/mcp, which proxies
+# https://mcp.home.garvey.sh/wow-forever/* here with the /wow-forever prefix
+# stripped.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-wow-forever
+  namespace: mcp-wow-forever
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  ipFamilies: [IPv6]
+  ipFamilyPolicy: SingleStack
+  selector:
+    app: mcp-wow-forever
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8000
+      targetPort: 8000

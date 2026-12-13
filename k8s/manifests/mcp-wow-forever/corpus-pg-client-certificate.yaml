@@ -1,0 +1,29 @@
+# search_corpus's client certificate for corpus-pg: the read-only role
+# wow_corpus_read (manifests/wow-corpus/corpus-pg-cluster.yaml), allowed by
+# policy cluster-wow-corpus-read.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: corpus-pg-client
+  namespace: mcp-wow-forever
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  secretName: corpus-pg-client
+  commonName: wow_corpus_read
+  uris:
+    - spiffe://home.garvey.sh/ns/mcp-wow-forever/sa/mcp-wow-forever
+  usages:
+    - client auth
+    - digital signature
+    - key encipherment
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: cluster-ca
