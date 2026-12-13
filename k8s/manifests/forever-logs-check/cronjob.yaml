@@ -1,0 +1,105 @@
+# Waits for Forever Logs (foreverlogs.gg) to grant our API key the
+# events:read scope, which it grants by hand. Every 2 hours the Job asks for
+# one report (/reports?limit=1), the cheapest call that needs that scope: 12
+# requests a day. It succeeds only when the call returns 200, so while the
+# key lacks the scope (403) every Job fails, and the first successful Job
+# fires ForeverLogsEventsGranted (manifests/prometheus/rules/forever-logs-check.yaml).
+# Any other answer (401 for a revoked key, a network error) also fails the Job
+# and looks the same as waiting; the status line is in the Job's log.
+#
+# The key is FOREVER_LOGS_API_KEY in secrets/openbao/forever-logs-check/forever-logs-check.yaml.
+# Once the alert has fired, delete the namespace, this directory, the rule
+# and the secrets file.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: forever-logs-check
+  namespace: forever-logs-check
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+automountServiceAccountToken: false
+---
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata:
+  name: forever-logs-check
+  namespace: forever-logs-check
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  provider: openbao
+  parameters:
+    roleName: forever-logs-check.forever-logs-check
+    objects: |
+      - objectName: FOREVER_LOGS_API_KEY
+        secretPath: kv/data/k8s/forever-logs-check/forever-logs-check/api
+        secretKey: FOREVER_LOGS_API_KEY
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: forever-logs-check
+  namespace: forever-logs-check
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  schedule: "17 */2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels:
+            app: forever-logs-check
+            app.kubernetes.io/managed-by: ngarvey-homelab
+        spec:
+          serviceAccountName: forever-logs-check
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: check
+              image: alpine:3.24
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -u
+                  key=$(cat /run/secrets/env/FOREVER_LOGS_API_KEY)
+                  status=$(wget -S -O /dev/null -T 30 \
+                    --header "Authorization: Bearer $key" \
+                    "https://foreverlogs.gg/api/public/v1/reports?limit=1" 2>&1 \
+                    | grep -m1 -o 'HTTP/[0-9.]* [0-9]*')
+                  echo "${status:-no HTTP response}"
+                  case "$status" in
+                    *" 200") echo "events:read granted"; exit 0 ;;
+                  esac
+                  exit 1
+              volumeMounts:
+                - name: secrets
+                  mountPath: /run/secrets/env
+                  readOnly: true
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  memory: 64Mi
+          volumes:
+            - name: secrets
+              csi:
+                driver: secrets-store.csi.k8s.io
+                readOnly: true
+                volumeAttributes:
+                  secretProviderClass: forever-logs-check

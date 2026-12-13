@@ -1,0 +1,36 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: forever-logs-check-alerts
+  namespace: prometheus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+    prometheus: prometheus
+spec:
+  groups:
+    - name: forever-logs-check
+      rules:
+        # CronJob forever-logs-check (manifests/forever-logs-check/cronjob.yaml)
+        # succeeds only once our Forever Logs API key can read reports, i.e. has
+        # the events:read scope. It keeps its last successful Job, so this
+        # fires until the namespace is deleted.
+        - alert: ForeverLogsEventsGranted
+          expr: |
+            max by (job_name) (kube_job_status_succeeded{namespace="forever-logs-check"} > 0)
+          labels:
+            severity: warning
+          annotations:
+            summary: "Forever Logs granted our API key the events:read scope"
+            description: "The key can now read reports and combat events (https://foreverlogs.gg/docs/api). Remove the check: `kubectl delete namespace forever-logs-check`, then delete k8s/manifests/forever-logs-check/, this rule and k8s/secrets/openbao/forever-logs-check/."
+
+        # Seven days after the CronJob was created with no grant yet: a nudge
+        # to follow up on the request. Stops once a Job succeeds.
+        - alert: ForeverLogsEventsStillPending
+          expr: |
+            (time() - max(kube_cronjob_created{namespace="forever-logs-check", cronjob="forever-logs-check"}) > 7 * 86400)
+              unless on () (max(kube_job_status_succeeded{namespace="forever-logs-check"}) > 0)
+          labels:
+            severity: warning
+          annotations:
+            summary: "Forever Logs has not granted events:read after {{ $value | humanizeDuration }}: remind them"
+            description: "The events:read request is still pending (our key still gets 403 on /reports). Follow up with Forever Logs about the research-tier key. This repeats every 4 hours until the grant arrives or the check is removed (`kubectl delete namespace forever-logs-check`)."
