@@ -1,0 +1,6 @@
+{
+  "defaultProvider": "litellm",
+  "defaultModel": "browser-driver",
+  "defaultThinkingLevel": "medium",
+  "theme": "dark"
+}

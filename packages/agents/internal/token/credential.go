@@ -2,6 +2,7 @@ package token
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -15,7 +16,10 @@ import (
 // issue makes the grant's credential for id. The files are read for every
 // request, so a rotated secret is handed out as soon as its Secret volume
 // updates.
-func (g *Grant) issue(id spiffeid.ID, now time.Time) (token string, expiresIn time.Duration, err error) {
+func (g *Grant) issue(ctx context.Context, id spiffeid.ID, now time.Time) (token string, expiresIn time.Duration, err error) {
+	if g.OAuth2 != nil {
+		return g.OAuth2.issue(ctx, now)
+	}
 	if g.Static != nil {
 		token, err := readStatic(g.Static.File)
 		return token, g.Static.ExpiresIn, err

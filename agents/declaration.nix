@@ -6,7 +6,7 @@
   gateway = "k8s";
   workspace = "agents";
 
-  profiles.litellm = profiles.piLitellm;
+  profiles.litellm = profiles.litellm;
   providers.litellm.profile = "litellm";
 
   # Habit Helper's data through PostgREST; only habit-helper sandboxes get
@@ -19,10 +19,24 @@
   profiles.habit-admin-api = profiles.habitAdminApi;
   providers.habit-admin-api.profile = "habit-admin-api";
 
-  types.pi = {
-    image = images.pi;
-    policy = ./pi/policy.yaml;
-    providers = [ "litellm" ];
+  # Alpine's package mirror, for apk in pi-box sandboxes (agents/pi-box/).
+  # No agent type uses it: pi-box attaches it to the sandboxes it makes.
+  profiles.alpine-packages = profiles.alpinePackages;
+  providers.alpine-packages.profile = "alpine-packages";
+
+  # The browser-sessions MCP, for pi-box sandboxes that ask for it (`pi-box
+  # new --browser`) and for the browser type; its token comes from agent-token
+  # (grants pi-browser-mcp and browser-browser-mcp).
+  profiles.browser-mcp = profiles.browserMcp;
+  providers.browser-mcp.profile = "browser-mcp";
+
+  # Browse tasks (epic nix-4mZOl): one sandbox per task, made and deleted by
+  # the BrowseTask workflow (packages/agents/internal/browse), never by a
+  # chat. pi drives the browser-sessions MCP and answers once.
+  types.browser = {
+    image = images.browser;
+    policy = ./browser/policy.yaml;
+    providers = [ "litellm" "browser-mcp" ];
   };
 
   # Habit Helper (epic nix-psvkl): tracks the user's habits and supports them,

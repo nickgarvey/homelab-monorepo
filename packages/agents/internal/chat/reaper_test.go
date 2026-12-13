@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 
+	"homelab/agents/internal/browse"
 	"homelab/agents/internal/session"
 )
 
@@ -24,6 +25,7 @@ func TestSandboxReaperSummary(t *testing.T) {
 	var s testsuite.WorkflowTestSuite
 	env := s.NewTestWorkflowEnvironment()
 	env.RegisterActivity(&Activities{})
+	env.RegisterActivity(&browse.Activities{})
 	env.OnActivity("PlanReap", mock.Anything).Return(session.ReapPlan{
 		Expired: []session.ExpiredRef{
 			{SandboxRef: ref("c1", "chat-a-1"), RetentionSeconds: 60},
@@ -45,6 +47,7 @@ func TestSandboxReaperSummary(t *testing.T) {
 			return true, nil
 		})
 	env.OnActivity("MarkVanished", mock.Anything, mock.Anything).Return(true, nil)
+	env.OnActivity("BrowseOrphans", mock.Anything).Return([]string{"browse-abcd1234-1"}, nil)
 
 	env.ExecuteWorkflow(SandboxReaper)
 	if err := env.GetWorkflowError(); err != nil {
@@ -57,6 +60,7 @@ func TestSandboxReaperSummary(t *testing.T) {
 		Stuck:    ReapStep{Done: []string{"chat-c-2"}},
 		Orphans:  ReapStep{Done: []string{"chat-d-1"}, Failed: []string{"chat-e-1"}},
 		Vanished: ReapStep{Done: []string{"chat-f-1"}},
+		Browse:   ReapStep{Done: []string{"browse-abcd1234-1"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("summary %+v, want %+v", got, want)

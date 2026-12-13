@@ -73,7 +73,7 @@ func (a *Activities) RunTurn(ctx context.Context, in TurnInput) (TurnResult, err
 		return TurnResult{}, fmt.Errorf("message is %d bytes, over %d: %w", len(prompt), MaxPromptBytes, ErrInvalid)
 	}
 
-	res, err := a.execHeartbeating(ctx, in.Sandbox, PiArgv(conv, prompt))
+	res, err := a.execHeartbeating(ctx, in.Sandbox, PiArgv(conv), prompt)
 	if errors.Is(err, gateway.ErrNotFound) || errors.Is(err, gateway.ErrLost) || errors.Is(err, gateway.ErrNotReady) {
 		return TurnResult{}, fmt.Errorf("%w: %v", ErrSandboxLost, err)
 	}
@@ -108,7 +108,7 @@ func (a *Activities) header(ctx context.Context, c Conversation, timezone string
 	return Header(a.now(), loc, st), nil
 }
 
-func (a *Activities) execHeartbeating(ctx context.Context, sandbox string, argv []string) (gateway.ExecResult, error) {
+func (a *Activities) execHeartbeating(ctx context.Context, sandbox string, argv []string, stdin string) (gateway.ExecResult, error) {
 	if a.Heartbeat != nil {
 		interval := a.HeartbeatInterval
 		if interval == 0 {
@@ -129,17 +129,24 @@ func (a *Activities) execHeartbeating(ctx context.Context, sandbox string, argv 
 			}
 		}()
 	}
-	return a.Gateway.Exec(ctx, sandbox, argv)
+	return a.Gateway.ExecStdin(ctx, sandbox, argv, stdin)
 }
 
-// PiArgv is the command for one turn. pi has no "--" to end its options: a
-// prompt starting with "-" would be read as an option and one starting with
-// "@" as a file to attach, so such a prompt gets a leading space.
-func PiArgv(conversation, prompt string) []string {
+// PiArgv is the command for one turn, which reads the prompt on stdin: as an
+// argument, a prompt over gateway.MaxArgBytes would be refused.
+func PiArgv(conversation string) []string {
+	return []string{"pi", "-p", "--session-id", conversation}
+}
+
+// PromptArg is a short, fixed prompt as pi's last argument: with a leading
+// space if it starts with "-" or "@", which pi would read as an option or a
+// file to attach. A prompt from anyone else goes on stdin, since it can be
+// over gateway.MaxArgBytes.
+func PromptArg(prompt string) string {
 	if strings.HasPrefix(prompt, "-") || strings.HasPrefix(prompt, "@") {
-		prompt = " " + prompt
+		return " " + prompt
 	}
-	return []string{"pi", "-p", "--session-id", conversation, prompt}
+	return prompt
 }
 
 // PrimedPrompt is a fresh sandbox's first prompt: the earlier messages,

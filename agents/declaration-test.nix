@@ -10,9 +10,9 @@ let
     workspace = "agents";
     profiles.test = profile;
     providers.test.profile = "test";
-    types.pi = {
-      image = images.pi;
-      policy = ./pi/policy.yaml;
+    types.test = {
+      image = images.browser;
+      policy = ./browser/policy.yaml;
       providers = [ "test" ];
     };
   };
@@ -21,27 +21,27 @@ let
   with' = change: _: lib.recursiveUpdate valid change;
 
   bad = {
-    undeclared-provider = with' { types.pi.providers = [ "test" "missing" ]; };
+    undeclared-provider = with' { types.test.providers = [ "test" "missing" ]; };
     undeclared-profile = with' { providers.other.profile = "missing"; };
-    repeated-provider = with' { types.pi.providers = [ "test" "test" ]; };
-    not-an-image = with' { types.pi.image = pkgs.hello; };
+    repeated-provider = with' { types.test.providers = [ "test" "test" ]; };
+    not-an-image = with' { types.test.image = pkgs.hello; };
     stream-not-tarball = with' {
-      types.pi.image = pkgs.dockerTools.streamLayeredImage { name = "x"; };
+      types.test.image = pkgs.dockerTools.streamLayeredImage { name = "x"; };
     };
-    uppercase-type = with' { types.Pi = valid.types.pi; };
+    uppercase-type = with' { types.Pi = valid.types.test; };
     double-hyphen-provider = with' {
       providers.a--b.profile = "test";
     };
     underscore-profile = with' { profiles.a_b = profile; };
     long-workspace = with' { workspace = "a-workspace-name-too-long"; };
     bad-gateway = with' { gateway = "../k8s"; };
-    bad-env-name = with' { types.pi.env."1X" = "y"; };
-    bad-duration = with' { types.pi.session.idleTimeout = "6 hours"; };
-    zero-prime = with' { types.pi.session.primeMessages = 0; };
-    bad-wakeup = with' { types.pi.session.defaultWakeup = "1 day"; };
-    bad-timezone = with' { types.pi.session.timezone = "../etc/passwd"; };
-    bad-memory = with' { types.pi.resources.memory = "lots"; };
-    unknown-option = with' { types.pi.command = [ "pi" ]; };
+    bad-env-name = with' { types.test.env."1X" = "y"; };
+    bad-duration = with' { types.test.session.idleTimeout = "6 hours"; };
+    zero-prime = with' { types.test.session.primeMessages = 0; };
+    bad-wakeup = with' { types.test.session.defaultWakeup = "1 day"; };
+    bad-timezone = with' { types.test.session.timezone = "../etc/passwd"; };
+    bad-memory = with' { types.test.resources.memory = "lots"; };
+    unknown-option = with' { types.test.command = [ "pi" ]; };
   };
 
   evaluates = declaration:

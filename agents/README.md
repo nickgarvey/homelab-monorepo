@@ -35,9 +35,10 @@ declarations fail to evaluate.
 A sandbox has no network access of its own. In OpenShell 0.1 the policy grants
 none, and each provider attached to the sandbox adds the endpoints in its
 profile. The sandbox supervisor's proxy makes the upstream connection, and
-only for the binaries the profile names. This needs our OpenShell build with
-NVIDIA/OpenShell#3702 (`packages/openshell`): stock OpenShell cannot resolve
-names in an IPv6-only cluster. Give endpoints as hostnames, not IPv6 literals.
+only for the binaries the profile names. Names resolve through the
+supervisor's policy DNS, which answers AAAA queries in this IPv6-only cluster
+(`k8s/vendor/openshell/values.yaml`). Give endpoints as hostnames, not IPv6
+literals.
 
 ## Publishing: `agents-apply`
 
@@ -160,7 +161,7 @@ instructions say when to ask for one, with `habit wake-at`.
 ## Matrix
 
 The agents are on Matrix (`matrix.garvey.sh`, `k8s/manifests/matrix`), each
-type as its own user: `@habit-helper:matrix.garvey.sh`, `@pi:matrix.garvey.sh`.
+type as its own user: `@habit-helper:matrix.garvey.sh`, `@habit-admin:matrix.garvey.sh`.
 The bridge, `agents-matrix` (`packages/agents/internal/matrix`), is a Synapse
 application service: Synapse pushes it the events of those users, and it acts
 as them.
@@ -219,83 +220,99 @@ trades the sandbox's JWT-SVID with agent-token for a 5 minute PostgREST JWT
 and injects it, so no secret is in the sandbox, and only sandboxes with the
 `habit-helper` type get one. Requests may read, insert and update; the
 schema is `habit-helper/schema/`, applied by PostgREST's init container. Like
-pi's litellm profile it is a template: `binaries` is the store path of the
+the litellm profile it is a template: `binaries` is the store path of the
 `habit` CLI (`nix build .#habit-cli`), which `nix build .#habit-data-profile`
 fills in, so the CLI is the only program in the sandbox that reaches the
 data. The CLI is documented in `habit-helper/README.md`.
 
-## pi
+## litellm
 
-The pi coding agent (`pkgs.pi-coding-agent`), on `qwen3.8-flash-next` through
-litellm (`k8s/manifests/litellm/`). litellm is the only thing it can reach, and
-only pi's `node` can reach it, and only for `GET /v1/models` and
-`POST /v1/chat/completions`. It cannot fetch packages, clone repositories or
-browse.
+The `litellm` provider is model calls to litellm (`k8s/manifests/litellm/`),
+for every type and for pi-box. Its profile, `litellm-profile.yaml`, lets only
+pi's `node` reach litellm, and only for `GET /v1/models` and
+`POST /v1/chat/completions`.
 
-litellm needs a key. The sandbox holds none: the `litellm` profile's
-credential is a `token_grant`, so the sandbox's supervisor trades its
-JWT-SVID (`spiffe://home.garvey.sh/agent/<type>/<sandbox-id>`) at agent-token
-for the key granted to that type and puts it in each request's
-`Authorization` header ("The token service" in
-`k8s/manifests/agents/README.md`). pi gets litellm's `pi` key, which may
-call `qwen3.8-flash-next` only. A sandbox created without an agent
-type (`openshell sandbox create` by hand) gets no key, so its model calls fail
-with a 502.
+litellm needs a key. The sandbox holds none: the profile's credential is a
+`token_grant`, so the sandbox's supervisor trades its JWT-SVID
+(`spiffe://home.garvey.sh/agent/<type>/<sandbox-id>`) at agent-token for the
+key granted to that type and puts it in each request's `Authorization`
+header ("The token service" in `k8s/manifests/agents/README.md`). Each key
+may call only its own models (`k8s/manifests/litellm/README.md`, "Keys"). A
+sandbox created without an agent type (`openshell sandbox create` by hand)
+gets no key, so its model calls fail with a 502.
 
-- `pi/models.json` and `pi/settings.json` are pi's config, installed in
+- Each type's `models.json` and `settings.json` are pi's config, installed in
   `/sandbox/.pi/agent` (`PI_CODING_AGENT_DIR`). The `apiKey` there is a
   placeholder that the supervisor replaces.
-- `pi/litellm-profile.yaml` is a template. Its `binaries` entry has to be the
-  real path of pi's node, a store path, which `nix build
-  .#pi-agent-litellm-profile` fills in; `agents-apply` publishes the built
-  one, so a nixpkgs update that changes node is picked up by the next run.
-- The image's command is `sleep infinity`: pi runs only when exec'd.
+- `litellm-profile.yaml` is a template. Its `binaries` entry has to be the
+  real path of pi's node, a store path, which `nix build .#litellm-profile`
+  fills in; `agents-apply` publishes the built one, so a nixpkgs update that
+  changes node is picked up by the next run.
 
-### Running pi by hand
+## pi-box
 
-The worker's sandboxes are for sessions; for a one-off, make your own in the
-same workspace, which has the published `litellm` provider. The reaper leaves
-alone sandboxes without the worker's label.
-
-A sandbox created with the CLI has no agent type, so agent-token refuses its
-supervisor a key. Give the supervisor pod the type label by hand before pi's
-first model call; the supervisor's SPIFFE ID follows the label.
-
-`<image ref>` is the one `agents-apply` pushed:
-`nix build .#agents-desired-state && jq -r .types.pi.image.ref result`.
+`pi-box` runs pi interactively in a sandbox of its own, for a model you don't
+want near a workstation's keys: the sandbox holds no credentials (the litellm
+key is added by the supervisor, as for the agent types) and reaches only litellm,
+Alpine's package mirror and, with `--browser`, the browser-sessions MCP. It is
+installed on every workstation with pi
+(`modules/llms/pi.nix`), with bash completion of its commands and box names,
+and needs only your `openshell` login (`openshell gateway login k8s`) and
+push access to oci.garvey.sh. Starting, using and removing boxes changes
+nothing in this repo.
 
 ```sh
-# Start it idle and make it a pi sandbox.
-openshell sandbox create --workspace agents --name pi-work --from <image ref> \
-  --policy agents/pi/policy.yaml --provider litellm --detach
-id=$(kubectl -n openshell get pod agents--pi-work -o jsonpath='{.metadata.annotations.openshell\.ai/sandbox-id}')
-kubectl -n openshell label pod os-supervisor-$id agents.garvey.sh/type=pi
-
-# Interactive
-openshell sandbox exec --workspace agents -n pi-work --tty -- pi
-
-# With a project: upload (honouring .gitignore), run pi in it.
-openshell sandbox upload --workspace agents pi-work ./myproject /sandbox    # lands in /sandbox/myproject
-openshell sandbox exec --workspace agents -n pi-work --tty --workdir /sandbox/myproject -- pi
-
-openshell sandbox download --workspace agents pi-work /sandbox/myproject ./out    # copy results back
-openshell sandbox delete --workspace agents pi-work
+pi-box new --model MODEL [--browser] NAME [DIR]   # make a box for MODEL, copy DIR (default .) into /sandbox/work, open pi
+pi-box open NAME        # pi again, in /sandbox/work (extra args go to pi, but not --model/--models/--provider)
+pi-box shell NAME       # a shell in the box
+pi-box pull NAME        # the box's branches, as refs/remotes/pi-box/NAME/*
+pi-box ls [--names]     # your boxes
+pi-box models           # the models a box may be given
+pi-box stop|start NAME  # stop keeps /sandbox; apk installs are lost
+pi-box rm NAME          # delete the box and its volume
+pi-box browser on|off NAME   # the browser-sessions MCP for the box's pi, or not
 ```
 
-A stop and start makes a new supervisor pod, without the label: label it
-again.
-
-`openshell logs --workspace agents <name> --tail` shows the sandbox's activity,
-including the connections it blocks.
-
-### Getting information into the agent
-
-- **Standing instructions:** `pi/instructions.md`, baked into the image.
-  Changing it needs a new image, and a new sandbox, because the sandbox's
-  `/sandbox` volume is seeded from the image only when it is created. Through
-  `agents-apply` that happens by itself: the type's version changes.
-- **The task:** a session's messages, or for a sandbox of your own, `pi` for
-  an interactive session or `pi -p "<task>"` to answer one prompt and exit.
-- **Files:** `openshell sandbox upload <name> <path> [dest]` into a running
-  sandbox. A directory lands inside `dest`, under its own name. With network
-  access limited to litellm, uploading is the only way code gets in.
+- **Code in and out.** A git repository goes in as its committed history (a
+  bundle, cloned into `/sandbox/work`, uncommitted changes left behind);
+  anything else as plain files. The model commits in the box; `pull` fetches
+  its branches back for you to review and merge. Nothing is pushed anywhere.
+- **Models.** One per box, given with `new --model` and kept for the box's
+  life. `pi-box/models.json` lists the ones a box may be given (those of
+  litellm's `pi` key); `new` writes the box's `models.json` with only the
+  chosen one, and its `settings.json` (`pi-box/settings.json`, which names
+  no model) with that one as the default, so pi in the box has nothing else
+  to pick, and `open` refuses `--model`, `--models` and `--provider`, which pi
+  would otherwise honour for a model it does not list. The key itself would
+  allow the others: the limit is pi-box's, not litellm's.
+- **Packages.** The image (`pi-box/image.nix`) is Alpine, with pi, bash, git
+  and GNU tar from Nix in `/usr/local/bin`. `apk add` works without root: the
+  gateway refuses root sandboxes, so the Alpine tree belongs to the sandbox
+  user and the `apk` wrapper adds `--no-scripts`. The tree lives
+  in `/alpine` with `/usr`, `/etc` and the rest linking into it, because the
+  supervisor's own Landlock layer never allows opening `/` itself, which apk
+  does with its root. Installs go to the container's filesystem, not the
+  volume, so a stop and start drops them.
+- **Network.** `pi-box/alpine-profile.yaml` (provider `alpine-packages`,
+  published by `agents-apply`) lets `/alpine/sbin/apk`, and nothing else,
+  reach `cdn.alpinelinux.org:443`. To give a box more, attach another provider
+  with `openshell --workspace agents sandbox provider attach`.
+- **Browser.** `--browser` (or `pi-box browser on`) attaches the
+  `browser-mcp` provider (`pi-box/browser-mcp-profile.yaml`) and writes
+  `/sandbox/.pi/agent/mcp.json`, so pi gets the browser-sessions MCP
+  (`k8s/manifests/mcp-browser`) as a deferred server. Only pi's node may
+  reach it, and only `/browser/mcp` on `mcp.home.garvey.sh`. The supervisor
+  adds an Authelia access token to each call, which agent-token gets with
+  Authelia's client_credentials grant (grant `pi-browser-mcp`, client
+  `pi-box-browser`), so the box holds no token. Each session the model
+  starts is a Linode Nanode while it lasts; the server allows 10 at once and
+  ends one after 30 idle minutes.
+- **Identity.** A box's pod template carries `agents.garvey.sh/type=pi` (no
+  agent type of that name is declared; the label only picks the SPIFFE ID,
+  and so litellm's `pi` key), which the openshell CLI cannot set, so `pi-box new` creates the sandbox with
+  `pi-box-create` (`packages/agents/cmd/pi-box-create`), an SDK client signed
+  in with your CLI login. Its sandboxes are labelled `managed-by=pi-box`, so
+  agents-worker's reaper leaves them alone; delete them with `pi-box rm`.
+- **The image** is pushed by `pi-box new` when the registry lacks the tag (its
+  store hash), so a changed `image.nix` reaches new boxes after a rebuild of
+  the workstation, with no `agents-apply` run.

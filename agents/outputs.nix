@@ -3,7 +3,7 @@
 # agents/declaration.nix, agents-apply, which publishes it, the images of
 # agents-worker, which runs the chat sessions, and of agent-token, the token
 # service for sandbox credentials, and of Habit Helper's PostgREST, and the
-# habit and habit-admin CLIs.
+# habit and habit-admin CLIs, and pi-box (agents/pi-box/).
 # Imported by the root flake.nix.
 { self, nixpkgs, ... }:
 let
@@ -11,43 +11,18 @@ let
   pkgs = nixpkgs.legacyPackages.${system};
   lib = nixpkgs.lib;
 
-  # The gateway, supervisor and sandbox runtime are our own builds of OpenShell
-  # with NVIDIA/OpenShell#3702 applied (packages/openshell, nix-lNoiG); without
-  # it no sandbox can resolve a name in this IPv6-only cluster. Carrying the
-  # patch is meant to be temporary.
-  patched = builtins.pathExists ../patches/openshell-ipv6-policy-dns.patch;
-  pinExpired = patched
-    && lib.max self.lastModified nixpkgs.lastModified >= 1796083200; # 2026-12-01T00:00:00Z
-  checkPin = lib.throwIf pinExpired ''
-    patches/openshell-ipv6-policy-dns.patch (NVIDIA/OpenShell#3702, nix-lNoiG)
-    expired on 2026-12-01. Move to a release that includes #3702, drop the
-    patch and this check in agents/outputs.nix, or push the deadline out
-    deliberately.
-  '';
-
-  # Our OpenShell build also copies the sandbox template's labels onto the
-  # supervisor pod, so its SPIFFE ID can carry the agent type
-  # (patches/openshell-supervisor-template-labels.patch, nix-q7Q31). Meant to
-  # be temporary too, until upstream takes it.
-  labelsPatched = builtins.pathExists ../patches/openshell-supervisor-template-labels.patch;
-  labelsPinExpired = labelsPatched
-    && lib.max self.lastModified nixpkgs.lastModified >= 1796083200; # 2026-12-01T00:00:00Z
-  checkLabelsPin = lib.throwIf labelsPinExpired ''
-    patches/openshell-supervisor-template-labels.patch (nix-q7Q31) expired on
-    2026-12-01. Move to a release that copies template labels onto the
-    supervisor pod, drop the patch and this check in agents/outputs.nix, or
-    push the deadline out deliberately.
-  '';
-  checkPins = drv: checkLabelsPin (checkPin drv);
-
-  # The provider profile's binaries entry must be the exe that opens the
-  # connection: the node that pi's wrapper execs, resolved past symlinks.
-  # Fails the build if pi stops running under pkgs.nodejs.
-  piLitellmProfile = pkgs.runCommand "pi-agent-litellm-profile.yaml" { } ''
+  # piNodeProfile <name> <template>: a provider profile whose binaries entry is
+  # the exe that opens the connection: the node that pi's wrapper execs,
+  # resolved past symlinks (the browser agent type and pi-box both run
+  # pkgs.pi-coding-agent). Fails the build if pi stops running under
+  # pkgs.nodejs.
+  piNodeProfile = name: template: pkgs.runCommand name { } ''
     grep -qF '${pkgs.nodejs}/bin/node' ${pkgs.pi-coding-agent}/bin/.pi-wrapped
     node=$(readlink -f ${pkgs.nodejs}/bin/node)
-    substitute ${./pi/litellm-profile.yaml} $out --replace-fail @node@ "$node"
+    substitute ${template} $out --replace-fail @node@ "$node"
   '';
+  litellmProfile = piNodeProfile "litellm-profile.yaml" ./litellm-profile.yaml;
+  piBoxBrowserMcpProfile = piNodeProfile "pi-box-browser-mcp-profile.yaml" ./pi-box/browser-mcp-profile.yaml;
 
   # The habit CLI, Habit Helper's only way to its data; its build runs the
   # integration test against PostgREST with this schema.
@@ -76,13 +51,46 @@ let
     substitute ${./habit-admin/admin-api-profile.yaml} $out --replace-fail @habit-admin@ "$cli"
   '';
 
+  # pi-box (agents/pi-box/): interactive pi sessions in OpenShell sandboxes,
+  # started by hand from a workstation. pi-box-create is its one step the
+  # openshell CLI cannot do (packages/agents/cmd/pi-box-create).
+  piBoxCreate = pkgs.callPackage ../packages/agents/pi-box-create.nix { };
+  piBoxImage = import ./pi-box/image.nix { inherit pkgs; };
+  # Tagged like agents-apply tags the agent types' images: by store hash.
+  piBoxImageRef = "oci.garvey.sh/pi-box:${builtins.substring 11 32 piBoxImage.outPath}";
+  piBoxPolicy = pkgs.runCommand "pi-box-policy.json" { nativeBuildInputs = [ pkgs.remarshal ]; } ''
+    remarshal --if yaml --of json ${./pi-box/policy.yaml} $out
+  '';
+  piBoxBin = pkgs.writeShellApplication {
+    name = "pi-box";
+    runtimeInputs = [ self.packages.${system}.openshell piBoxCreate pkgs.skopeo pkgs.git pkgs.gnutar pkgs.jq ];
+    text = ''
+      PI_BOX_IMAGE=${piBoxImageRef}
+      PI_BOX_IMAGE_ARCHIVE=${piBoxImage}
+      PI_BOX_POLICY=${piBoxPolicy}
+      PI_BOX_MODELS=${./pi-box/models.json}
+      PI_BOX_SETTINGS=${./pi-box/settings.json}
+    '' + builtins.readFile ./pi-box/pi-box.sh;
+  };
+  # The command and its bash completion.
+  piBox = pkgs.symlinkJoin {
+    name = "pi-box";
+    paths = [ piBoxBin ];
+    postBuild = ''
+      install -Dm644 ${./pi-box/completion.bash} $out/share/bash-completion/completions/pi-box
+    '';
+    meta.mainProgram = "pi-box";
+  };
+
   # What a declaration can refer to.
-  images.pi = import ./pi/image.nix { inherit pkgs; };
+  images.browser = import ./browser/image.nix { inherit pkgs; };
   images.habitHelper = import ./habit-helper/image.nix { inherit pkgs; habit = habitCli; };
   images.habitAdmin = import ./habit-admin/image.nix { inherit pkgs; habitAdmin = habitAdminCli; };
-  profiles.piLitellm = piLitellmProfile;
+  profiles.litellm = litellmProfile;
   profiles.habitData = habitDataProfile;
   profiles.habitAdminApi = habitAdminApiProfile;
+  profiles.alpinePackages = ./pi-box/alpine-profile.yaml;
+  profiles.browserMcp = piBoxBrowserMcpProfile;
 
   # evalAgents <module>: the declaration evaluated against agents/schema.nix.
   evalAgents = declaration: lib.evalModules {
@@ -114,15 +122,15 @@ let
   };
 
   # Pushed as oci.garvey.sh/agent-token:<tag>, tagged like agents-worker, and
-  # run by k8s/manifests/agents/agent-token-deployment.yaml. It talks only to
-  # the SPIRE agent's socket, so it needs no CA certificates.
+  # run by k8s/manifests/agents/agent-token-deployment.yaml. cacert: oauth2
+  # grants fetch tokens from Authelia, whose certificate is a public one.
   agentTokenImage = pkgs.dockerTools.buildLayeredImage {
     name = "agent-token";
     tag = builtins.substring 11 32 agentsGo.outPath;
     contents = pkgs.buildEnv {
       name = "image-root";
-      paths = [ agentsGo ];
-      pathsToLink = [ "/bin" ];
+      paths = [ agentsGo pkgs.cacert ];
+      pathsToLink = [ "/bin" "/etc" ];
     };
     config = {
       Entrypoint = [ "/bin/agent-token" ];
@@ -141,10 +149,10 @@ let
   };
 in
 {
-  packages.${system} = lib.mapAttrs (_: checkPins) {
-    pi-agent-image = images.pi;
+  packages.${system} = {
+    browser-agent-image = images.browser;
     habit-helper-image = images.habitHelper;
-    pi-agent-litellm-profile = piLitellmProfile;
+    litellm-profile = litellmProfile;
     agents-desired-state = desiredState ./declaration.nix;
     agents-apply = agentsApply;
     agents-worker-image = agentsWorkerImage;
@@ -154,12 +162,15 @@ in
     habit-admin-image = images.habitAdmin;
     habit-admin-api-profile = habitAdminApiProfile;
     habit-admin-cli = habitAdminCli;
+    pi-box = piBox;
+    pi-box-image = piBoxImage;
+    pi-box-create = piBoxCreate;
     # Pushed as oci.garvey.sh/habit-helper-postgrest:<tag> and run by
     # k8s/manifests/habit-helper/deployment.yaml.
     habit-helper-postgrest-image = import ./habit-helper/postgrest-image.nix { inherit pkgs; };
   };
 
-  checks.${system} = lib.mapAttrs (_: checkPins) {
+  checks.${system} = {
     agents-declaration-test = import ./declaration-test.nix { inherit pkgs lib images desiredState; };
     agents-go-tests = agentsGo;
     habit-cli-tests = habitCli;

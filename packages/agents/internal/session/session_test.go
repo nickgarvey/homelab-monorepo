@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -59,6 +60,10 @@ func newWorld(t *testing.T) *world {
 			return gateway.ExecResult{Stdout: []byte(`{"session":"` + name + `"}` + "\n")}, nil
 		}
 		return gateway.ExecResult{ExitCode: 127}, nil
+	}
+	// pi reads its prompt on stdin; ExecFunc gets it as the last argument.
+	w.gw.ExecStdinFunc = func(name string, argv []string, stdin string) (gateway.ExecResult, error) {
+		return w.gw.ExecFunc(name, append(slices.Clone(argv), stdin))
 	}
 	w.Activities = &Activities{
 		Gateway: w.gw,
@@ -429,12 +434,28 @@ func TestTurnHeartbeats(t *testing.T) {
 	}
 }
 
-func TestPiArgv(t *testing.T) {
+func TestPromptArg(t *testing.T) {
 	for prompt, want := range map[string]string{"hi": "hi", "-v": " -v", "@/etc/passwd": " @/etc/passwd"} {
-		argv := PiArgv("c1", prompt)
-		if strings.Join(argv[:4], " ") != "pi -p --session-id c1" || argv[4] != want {
-			t.Errorf("%q: %q", prompt, argv)
+		if got := PromptArg(prompt); got != want {
+			t.Errorf("%q: %q", prompt, got)
 		}
+	}
+}
+
+// A prompt over the gateway's argument limit reaches pi whole, on stdin.
+func TestRunTurnLongPrompt(t *testing.T) {
+	w := newWorld(t)
+	sb := w.ensure(t)
+	var argv []string
+	var stdin string
+	w.gw.ExecStdinFunc = func(_ string, a []string, s string) (gateway.ExecResult, error) {
+		argv, stdin = a, s
+		return gateway.ExecResult{Stdout: []byte("ok")}, nil
+	}
+	long := "-" + strings.Repeat("x", 2*gateway.MaxArgBytes)
+	w.turn(t, &sb, "t1", long)
+	if !slices.Equal(argv, PiArgv("c1")) || stdin != long {
+		t.Errorf("pi ran as %q with %d bytes of stdin", argv, len(stdin))
 	}
 }
 

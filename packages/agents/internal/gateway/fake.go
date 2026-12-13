@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +22,9 @@ type Fake struct {
 	// ExecFunc answers Exec in a Ready sandbox; it returns exit 0 and no
 	// output if nil.
 	ExecFunc func(name string, argv []string) (ExecResult, error)
+	// ExecStdinFunc answers ExecStdin in a Ready sandbox. If nil, ExecStdin
+	// goes through Exec as Client's does, writing stdin to a file first.
+	ExecStdinFunc func(name string, argv []string, stdin string) (ExecResult, error)
 	// Fail, keyed "<method> <name>", makes that call return the error.
 	Fail map[string]error
 	// Stuck: Create and Start leave these sandboxes in phase Starting.
@@ -151,23 +156,41 @@ func (f *Fake) WaitReady(ctx context.Context, name string) error {
 }
 
 func (f *Fake) Exec(ctx context.Context, name string, argv []string) (ExecResult, error) {
-	f.mu.Lock()
-	if err := f.call("exec", name); err != nil {
-		f.mu.Unlock()
+	if err := f.execReady(name); err != nil {
 		return ExecResult{}, err
-	}
-	sb, ok := f.Sandboxes[name]
-	f.mu.Unlock()
-	if !ok {
-		return ExecResult{}, fmt.Errorf("%s: %w", name, ErrNotFound)
-	}
-	if sb.Phase != PhaseReady {
-		return ExecResult{}, notReady(name, sb.Phase, fmt.Errorf("sandbox is not ready (phase: %s)", sb.Phase))
 	}
 	if f.ExecFunc == nil {
 		return ExecResult{}, nil
 	}
 	return f.ExecFunc(name, argv)
+}
+
+func (f *Fake) ExecStdin(ctx context.Context, name string, argv []string, stdin string) (ExecResult, error) {
+	if f.ExecStdinFunc == nil {
+		return execStdin(ctx, f, name, argv, stdin)
+	}
+	if err := f.execReady(name); err != nil {
+		return ExecResult{}, err
+	}
+	return f.ExecStdinFunc(name, argv, stdin)
+}
+
+// execReady records an exec and says why it is refused, if it is.
+func (f *Fake) execReady(name string) error {
+	f.mu.Lock()
+	if err := f.call("exec", name); err != nil {
+		f.mu.Unlock()
+		return err
+	}
+	sb, ok := f.Sandboxes[name]
+	f.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("%s: %w", name, ErrNotFound)
+	}
+	if sb.Phase != PhaseReady {
+		return notReady(name, sb.Phase, fmt.Errorf("sandbox is not ready (phase: %s)", sb.Phase))
+	}
+	return nil
 }
 
 // SetPhase sets a sandbox's phase, as the gateway would on its own.
@@ -176,3 +199,25 @@ func (f *Fake) SetPhase(name, phase string) {
 	defer f.mu.Unlock()
 	f.Sandboxes[name].Phase = phase
 }
+
+// ExecStream answers like Exec, from ExecFunc, streaming the result's
+// stdout.
+func (f *Fake) ExecStream(ctx context.Context, name string, argv []string) (ExecReader, error) {
+	res, err := f.Exec(ctx, name, argv)
+	if err != nil {
+		return nil, err
+	}
+	return &fakeReader{Reader: bytes.NewReader(res.Stdout), res: res}, nil
+}
+
+type fakeReader struct {
+	*bytes.Reader
+	res ExecResult
+}
+
+func (r *fakeReader) Wait() (int, []byte, error) {
+	_, _ = io.Copy(io.Discard, r)
+	return r.res.ExitCode, r.res.Stderr, nil
+}
+
+func (r *fakeReader) Close() error { return nil }

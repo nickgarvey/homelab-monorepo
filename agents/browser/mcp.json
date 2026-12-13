@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "browser": {
+      "url": "https://mcp.home.garvey.sh/browser/mcp",
+      "description": "Disposable Chromium browsers whose traffic exits the internet from a Linode in a region you pick: start_session, wait_session, Playwright and computer-use tools, end_session.",
+      "exposure": "deferred",
+      "toolExposure": {
+        "list_regions": "direct",
+        "start_session": "direct",
+        "wait_session": "direct",
+        "list_sessions": "direct",
+        "end_session": "direct",
+        "browser_navigate": "direct",
+        "browser_snapshot": "direct",
+        "browser_click": "direct",
+        "browser_type": "direct",
+        "browser_fill_form": "direct",
+        "browser_press_key": "direct",
+        "browser_select_option": "direct",
+        "browser_wait_for": "direct",
+        "browser_evaluate": "direct",
+        "browser_navigate_back": "direct"
+      },
+      "timeout": 120
+    }
+  }
+}

@@ -1,3 +1,4 @@
+| `pi-browser-mcp` | `/agent/pi/` | `browser-mcp` | Authelia access token for `https://mcp.home.garvey.sh/browser/mcp` (10 minutes), for pi-box sandboxes with `--browser` (`agents/README.md`, "pi-box") |
 # agents
 
 The agents worker's namespace. The worker runs agent sessions in OpenShell
@@ -69,8 +70,8 @@ To send a message by hand, from the Temporal break-glass path ("Ports" in
 ```sh
 temporal workflow execute-update-with-start --address 127.0.0.1:7236 \
   --namespace agents --task-queue agents --type ChatSession \
-  --workflow-id chat/pi/<conversation> --id-conflict-policy UseExisting \
-  --input '{"Type":"pi","Conversation":"<conversation>"}' \
+  --workflow-id chat/habit-admin/<conversation> --id-conflict-policy UseExisting \
+  --input '{"Type":"habit-admin","Conversation":"<conversation>"}' \
   --update-name message --update-input '{"Text":"hello"}'
 ```
 
@@ -167,11 +168,22 @@ grants:
       keyFile: /etc/agent-token/habit-data/postgrest-jwt-key
       ttl: 5m
       claims: {role: habit_agent, aud: habit-data} # plus sub (the SPIFFE ID), iat and exp, set by the service
+  - name: pi-browser-mcp
+    path: /agent/pi/
+    audience: browser-mcp
+    oauth2:                       # a token from another authorization server, by client_credentials
+      tokenURL: https://auth.home.garvey.sh/api/oidc/token
+      clientID: pi-box-browser
+      secretFile: /etc/agent-token/credentials/pi-box-browser  # client_secret_basic
+      audience: https://mcp.home.garvey.sh/browser/mcp           # sent as `audience`; scope is optional
 ```
 
 `expiresIn` and `ttl` default to 5m and may be 1m to 1h. A static secret must
 be a token68 string (what the supervisor accepts); a JWT key at least 32
-bytes, as for PostgREST's `jwt-secret`. The service refuses to start if two
+bytes, as for PostgREST's `jwt-secret`. An `oauth2` grant's token is kept and
+handed out again until a minute before it expires, and its `expires_in` is
+that remaining time, so the supervisor asks again before it lapses; a failed
+request is not kept. Its client secret never leaves agent-token. The service refuses to start if two
 grants for one audience could match the same ID, if a grant covers
 `/agent/untyped/` (sandboxes created without an agent type, whose creator chose
 no identity), or if a file is missing or invalid. Credential files are read
@@ -182,7 +194,9 @@ deploy/agent-token`. The values are in `secrets/openbao/agents/agent-token.yaml`
 credential files are in one directory, `/etc/agent-token/credentials`: the
 litellm virtual keys (`litellm` and `litellm-habit-admin`) and two throwaway
 test values, `test-static-token` and `test-jwt-key` (`credentials`), that no
-grant uses.
+grant uses. `pi-box-browser` (`authelia`) is the Authelia client secret of
+the `pi-browser-mcp` grant (client `pi-box-browser` in
+`manifests/authelia/configmap.yaml`, which holds its pbkdf2 digest).
 The `habit-data` and `habit-admin` grants (Habit Helper's PostgREST,
 `manifests/habit-helper/README.md`) sign with `postgrest-jwt-key`, mounted at
 `/etc/agent-token/habit-data`; PostgREST holds the same key. The
@@ -193,7 +207,7 @@ The committed grants:
 
 | Grant | SPIFFE IDs | Audience | Credential |
 |---|---|---|---|
-| `pi-litellm` | `/agent/pi/` | `litellm` | `litellm-pi` (alias `pi`: `qwen3.8-flash-next`) |
+| `pi-litellm` | `/agent/pi/` (pi-box) | `litellm` | `litellm-pi` (alias `pi`: `browser-driver`, `qwen4-35b-a3b-wabbajack`, `qwen4-35b-a3b`) |
 | `habit-helper-litellm` | `/agent/habit-helper/` | `litellm` | `litellm-habit-helper` (alias `habit-helper`: `habit-helper`) |
 | `habit-data` | `/agent/habit-helper/` | `habit-data` | JWT with `role: habit_agent` |
 | `habit-admin` | `/ns/agents/sa/agents-matrix` (the bridge's pod) | `habit-data` | JWT with `role: habit_admin` |
@@ -294,7 +308,7 @@ REG=$(sops -d secrets/openbao/agents/agents-matrix.yaml | yq '.secrets.registrat
 printf '%s\n' "$REG" | jq -Rs . \
   | sops set --value-stdin secrets/openbao/matrix/synapse.yaml '["secrets"]["secrets"]["appservice-agents.yaml"]'
 unset REG
-bash scripts/push-secrets.sh secrets/openbao/agents/agents-matrix.yaml \
+homelab-secrets push secrets/openbao/agents/agents-matrix.yaml \
   secrets/openbao/matrix/synapse.yaml
 kubectl -n matrix rollout restart deploy/synapse
 kubectl -n agents rollout restart deploy/agents-matrix
@@ -341,10 +355,10 @@ and its image pushed. Sandboxes reach it only once their supervisor runs our
 image with the root (pki/root.crt) ("Upgrading" in `manifests/openshell/README.md`
 for pushing and pinning it). Its keys must be in OpenBao before the pod
 starts (it fails to mount otherwise), and its OpenBao role must exist
-(`pki/openbao/tofu.sh apply`, which creates one per file in `secrets/openbao/`):
+(`homelab-secrets tofu apply`, which creates one per file in `secrets/openbao/`):
 
 ```sh
-bash scripts/push-secrets.sh secrets/openbao/agents/agent-token.yaml
+homelab-secrets push secrets/openbao/agents/agent-token.yaml
 kubectl apply -f manifests/agents/agent-token-service-account.yaml
 kubectl apply -f manifests/agents/agent-token-secret-provider-class.yaml
 kubectl apply -f manifests/agents/agent-token-certificate.yaml
@@ -355,19 +369,19 @@ kubectl apply -f manifests/agents/agent-token-service.yaml
 kubectl -n agents rollout status deploy/agent-token
 ```
 
-The RGW role takes effect when joor is deployed. `postgres-1` is whichever
+The RGW role takes effect when a Ceph node (joor, zah or frul) is deployed. `postgres-1` is whichever
 instance is primary (`kubectl -n postgres get cluster postgres`).
 
 The Matrix bridge, with Synapse and MAS running (`manifests/matrix`) and the
 agents-worker image that has `agents-matrix` pushed, and its OpenBao role
-(`pki/openbao/tofu.sh apply`):
+(`homelab-secrets tofu apply`):
 
 ```sh
 kubectl apply -f manifests/temporal/authz-configmap.yaml
 kubectl -n temporal rollout restart deploy/temporal
 kubectl apply -f manifests/matrix/configmap.yaml
 kubectl -n matrix rollout restart deploy/synapse
-bash scripts/push-secrets.sh secrets/openbao/agents/agents-matrix.yaml
+homelab-secrets push secrets/openbao/agents/agents-matrix.yaml
 kubectl apply -f manifests/agents/matrix-service-account.yaml \
   -f manifests/agents/matrix-secret-provider-class.yaml \
   -f manifests/agents/matrix-spiffe-helper-configmap.yaml \
