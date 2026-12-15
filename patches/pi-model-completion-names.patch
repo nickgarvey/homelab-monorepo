@@ -1,0 +1,73 @@
+Upstream:      pi (github.com/earendil-works/pi): the editor's autocomplete list
+               (packages/tui/src/components/editor.ts) and the /model argument
+               completions (packages/coding-agent/src/modes/interactive/)
+Upstreamable:  yes
+How:           An issue and PR on earendil-works/pi; the column width and the
+               shortened Fireworks IDs could go separately.
+Written:       2026-12-15, against pi 1.10.0
+Last checked:  2026-12-15
+Remove when:   the list shown while typing `/model <text>` tells Fireworks models
+               apart
+Applied by:    modules/llms/pi.nix (the build fails if the patch stops applying)
+
+The list shown while typing `/model <text>` cuts model IDs to 30 characters, and
+every Fireworks ID starts with accounts/fireworks/models/ (26) or
+accounts/fireworks/routers/ (27), so its models look the same. Show those IDs
+without that path, and let the column grow to 60 for long IDs. Completing an
+entry still inserts the full provider/id.
+
+--- a/packages/coding-agent/src/modes/interactive/interactive-mode.ts	2026-12-15 13:54:33.954621436 -0800
++++ b/packages/coding-agent/src/modes/interactive/interactive-mode.ts	2026-12-15 13:54:34.040998874 -0800
+@@ -200,7 +200,7 @@
+ import { UserMessageSelectorComponent } from "./components/user-message-selector.ts";
+ import { editInExternalEditor } from "./external-editor.ts";
+ import { refreshModelCatalogs } from "./model-catalog-refresh.ts";
+-import { getModelSearchPenalty, getModelSearchText } from "./model-search.ts";
++import { getModelDisplayId, getModelSearchPenalty, getModelSearchText } from "./model-search.ts";
+ import { ProgramResumeReporter } from "./program-resume-reporter.ts";
+ import { type BlockedStatus, dialogBlockedStatus, ProgramStatusReporter } from "./program-status-reporter.ts";
+ import { shareSession } from "./session-share.ts";
+@@ -895,7 +895,7 @@
+ 					getModelSearchText,
+ 					(model) => ({
+ 						value: `${model.provider}/${model.id}`,
+-						label: model.id,
++						label: getModelDisplayId(model.id),
+ 						description: model.label ? `${model.provider} · ${model.label}` : model.provider,
+ 					}),
+ 					getModelSearchPenalty,
+--- a/packages/coding-agent/src/modes/interactive/model-search.ts	2026-12-15 13:54:33.955879837 -0800
++++ b/packages/coding-agent/src/modes/interactive/model-search.ts	2026-12-15 13:54:34.040998874 -0800
+@@ -57,3 +57,8 @@
+ 	const { id, provider } = item;
+ 	return `${provider} ${provider}/${id} ${provider} ${id}${searchSuffix(item)}`;
+ }
++
++/** The model ID without the account path Fireworks puts on every ID, for lists with little room. */
++export function getModelDisplayId(id: string): string {
++	return id.replace(/^accounts\/fireworks\/(?:models|routers)\//, "");
++}
+--- a/packages/tui/src/components/editor.ts	2026-12-15 13:54:33.953732658 -0800
++++ b/packages/tui/src/components/editor.ts	2026-12-15 13:54:34.041749040 -0800
+@@ -250,6 +250,12 @@
+ 	maxPrimaryColumnWidth: 32,
+ };
+ 
++// Arguments and file paths: the column grows past the default to fit long values such as model IDs.
++const ARGUMENT_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
++	minPrimaryColumnWidth: 32,
++	maxPrimaryColumnWidth: 60,
++};
++
+ const ATTACHMENT_AUTOCOMPLETE_DEBOUNCE_MS = 20;
+ const DEFAULT_AUTOCOMPLETE_TRIGGER_CHARACTERS = ["@", "#"];
+ // Unquoted completions end at whitespace or CJK punctuation; quoted paths may contain either.
+@@ -2217,7 +2223,7 @@
+ 		prefix: string,
+ 		items: Array<{ value: string; label: string; description?: string }>,
+ 	): SelectList {
+-		const layout = prefix.startsWith("/") ? SLASH_COMMAND_SELECT_LIST_LAYOUT : undefined;
++		const layout = prefix.startsWith("/") ? SLASH_COMMAND_SELECT_LIST_LAYOUT : ARGUMENT_SELECT_LIST_LAYOUT;
+ 		const list = new SelectList(items, this.autocompleteMaxVisible, this.theme.selectList, layout);
+ 		list.onSelect = (selected) => {
+ 			if (!this.autocompleteProvider) return;
