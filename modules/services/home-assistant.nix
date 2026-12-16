@@ -40,7 +40,7 @@ let
   # restored data needs no migration. Pinned by digest; the tag is a comment.
   images = {
     pause = "registry.k8s.io/pause@sha256:278fb9dbcca9518083ad1e11276933a2e96f23de604a3a08cc3c80002767d24c"; # 3.10.1
-    homeassistant = "ghcr.io/home-assistant/home-assistant@sha256:6785d1eca68747a524c156faae1b139ed415c07357386ae6fe17291986e59e82"; # 2026.11.1
+    homeassistant = "ghcr.io/home-assistant/home-assistant@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d"; # 2026.12.2
     matter = "ghcr.io/matter-js/matterjs-server@sha256:ee149c7c67eff0e90f131e8f0d628f7b099591ec58473c8cda1209e8ae4df66e"; # 1.5.5
     otbr = "docker.io/openthread/border-router@sha256:70d2260eb5022f4c40be4f50195a1952d49041fc766fb3b2f213b06dcdc31a18"; # v2026.10.0
     zwave = "docker.io/zwavejs/zwave-js-ui@sha256:00360afd0b0e833d6166d4127f4ef41d2b24c75f2b2172d32dd4e9d26d613778"; # 11.26.2 (Z-Wave JS 15.32.3)
