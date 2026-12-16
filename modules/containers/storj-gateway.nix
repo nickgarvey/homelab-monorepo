@@ -99,8 +99,8 @@ in
 
       sops.templates."storj-gateway.env".content = ''
         STORJ_ACCESS=${config.sops.placeholder.storj-access-grant}
-        GATEWAY_S3_ACCESS_KEY=${config.sops.placeholder.storj-s3-access-key}
-        GATEWAY_S3_SECRET_KEY=${config.sops.placeholder.storj-s3-secret-key}
+        STORJ_MINIO_ACCESS_KEY=${config.sops.placeholder.storj-s3-access-key}
+        STORJ_MINIO_SECRET_KEY=${config.sops.placeholder.storj-s3-secret-key}
       '';
 
       containers.storj-gateway = {
@@ -215,14 +215,15 @@ in
               Type = "simple";
               User = "storj-gateway";
               Group = "storj-gateway";
+              # The grant and the S3 keys: the gateway reads STORJ_<FLAG> for each flag.
+              # Not arguments, which any local user could read in /proc.
               EnvironmentFile = "/run/storj-gateway.env";
+              # warn: at info the gateway logs both S3 keys at every start.
               ExecStart = ''
                 ${storjGatewayPkg}/bin/gateway run \
-                  --access ''${STORJ_ACCESS} \
-                  --minio.access-key ''${GATEWAY_S3_ACCESS_KEY} \
-                  --minio.secret-key ''${GATEWAY_S3_SECRET_KEY} \
                   --server.address [::]:7777 \
-                  --config-dir /var/lib/storj-gateway
+                  --config-dir /var/lib/storj-gateway \
+                  --log.level warn
               '';
               Restart = "on-failure";
               RestartSec = "10s";
@@ -266,6 +267,8 @@ in
         acceptTerms = true;
         defaults.email = "garvey.nick@gmail.com";
         certs.${cfg.tls.domain} = {
+          # minio rejects P-384 (see storj-tls-import above), the default key type.
+          keyType = "ec256";
           dnsProvider = "rfc2136";
           dnsResolver = cfg.tls.acmeNameserver;
           environmentFile = config.sops.templates."storj-acme.env".path;
