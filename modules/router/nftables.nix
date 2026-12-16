@@ -5,7 +5,7 @@
 let
   cfg = config.routerConfig;
   heCfg = config.routerConfig.heTunnel;
-  ipv4Gateway = (import ../networking/dns.nix { inherit lib; }).ipv4Gateway;
+  inherit (import ../networking/dns.nix { inherit lib; }) ipv4Gateway wanIPv4;
 in
 {
   config = {
@@ -176,6 +176,11 @@ in
             # exposures below as needed. ICMPv6 is allowed for PMTUD / ND.
             ${lib.optionalString heCfg.enable ''
               iifname "${cfg.lanInterface}" oifname "he-ipv6" accept
+              # Not to the k8s LB pool: a packet for a VIP that is not one of its
+              # service ports (any ICMPv6) is not taken by Cilium, and the
+              # announcing node routes it back here, so it would circle between
+              # router and node until its hop limit ran out.
+              iifname "he-ipv6" ip6 daddr 2001:470:482f:2::/112 counter drop
               iifname "he-ipv6" oifname "${cfg.lanInterface}" meta l4proto ipv6-icmp counter accept
               # (no inbound services currently exposed — anything reaching the
               # final drop below is a denied inbound from the public IPv6
@@ -226,6 +231,12 @@ in
             # Anthropic's connector egress range); see
             # k8s/manifests/ipv4-gateway/configmap.yaml.
             iifname "${cfg.wanInterface}" tcp dport 443 dnat to ${ipv4Gateway.v4}:443
+
+            # The same forward for LAN clients that use the public address, such
+            # as a laptop whose VPN supplies public DNS but leaves this address
+            # on the LAN. The client keeps its LAN source address, and replies
+            # come back through siit0, so no source NAT is needed.
+            iifname "${cfg.lanInterface}" ip daddr ${wanIPv4} tcp dport 443 dnat to ${ipv4Gateway.v4}:443
           }
 
           chain postrouting {

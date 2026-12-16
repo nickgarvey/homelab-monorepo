@@ -39,19 +39,24 @@ in rec {
     trmnl-display = { v4 = [ "10.28.0.2" ]; v6 = [ "2001:470:482f:2::5" ]; };
     # A Caddy sidecar in the anki pod terminates TLS on 443 off this LB IP.
     anki          = { v4 = []; v6 = [ "2001:470:482f:2::5003" ]; };
-    # CouchDB for Obsidian LiveSync, and Grafana: Caddy sidecars terminate TLS
-    # on 443 off these LB IPs (k8s/manifests/couchdb, k8s/manifests/grafana).
+    # CouchDB for Obsidian LiveSync: a Caddy sidecar terminates TLS on 443 off
+    # this LB IP (k8s/manifests/couchdb).
     # obsidian-livesync's A record is the IPv4 gateway (ipv4Gateway below), for
     # IPv4-only LAN clients (Android): HAProxy routes the name to CouchDB by SNI.
     obsidian-livesync = { v4 = [ ipv4Gateway.v4 ]; v6 = [ "2001:470:482f:2::5004" ]; };
-    grafana       = { v4 = []; v6 = [ "2001:470:482f:2::5006" ]; };
-    # Authelia (OIDC login for Grafana); Caddy sidecar terminates TLS on 443
-    # (k8s/manifests/authelia). The A record is the WAN front door: the router
-    # forwards WAN :443 to the HAProxy SNI router (k8s/manifests/ipv4-gateway),
-    # which lets only Claude's connector range through, to the MCP gateway; that
-    # forwards just Authelia's discovery and token endpoints. LAN clients use
-    # the AAAA, as the router rejects LAN traffic to its own :443.
-    auth          = { v4 = [ wanIPv4 ]; v6 = [ "2001:470:482f:2::5005" ]; };
+    # The WoW books statements, public (no login); a Caddy sidecar
+    # terminates TLS on 443 (k8s/manifests/wow-books). A record as for pages:
+    # the WAN front door, with the LAN override in garveyShOverrides.
+    # No AAAA: the router drops inbound IPv6 to the LB pool, and publishing one
+    # stops IPv6-only networks (DNS64) from reaching the A record.
+    wow-books     = { v4 = [ wanIPv4 ]; v6 = []; };
+    # Authelia (logins, OIDC and forward auth); its Caddy sidecar terminates TLS
+    # on 443 (k8s/manifests/authelia). The A record is the WAN front door: the
+    # router forwards WAN :443 to the HAProxy SNI router
+    # (k8s/manifests/ipv4-gateway), which lets this name through from any
+    # source. LAN clients get the overrides in garveyShOverrides below.
+    # No AAAA, as for wow-books.
+    auth          = { v4 = [ wanIPv4 ]; v6 = []; };
     # SPIRE's OIDC discovery provider serves the trust domain's JWKS on 443 off
     # this LB IP (k8s/manifests/spire).
     spiffe-oidc   = { v4 = []; v6 = [ "2001:470:482f:2::5007" ]; };
@@ -75,6 +80,11 @@ in rec {
     # The MCP gateway: Caddy that checks Authelia tokens in front of the MCP
     # modules (k8s/manifests/mcp). A record as for auth above.
     mcp           = { v4 = [ wanIPv4 ]; v6 = [ "2001:470:482f:2::5013" ]; };
+    # Static pages from the RGW bucket `pages`, behind an Authelia login; a
+    # Caddy terminates TLS on 443 (k8s/manifests/pages). A record as for
+    # matrix-auth above: HAProxy lets every WAN source through.
+    # No AAAA, as for wow-books.
+    pages         = { v4 = [ wanIPv4 ]; v6 = []; };
     # OpenBao, the private CA's issuing tier, on 8200 (modules/services/openbao.nix).
     # Clients use the shared name; any node serves the whole API (standbys
     # forward to the active node). The per-node names are the Raft peers' API
@@ -86,7 +96,7 @@ in rec {
   };
 
   # The router's DHCP-assigned WAN IPv4: ns1's address, and the public front
-  # door for mcp and auth above. Nothing updates it if the lease
+  # door for mcp, auth, matrix-auth, pages and wow-books above. Nothing updates it if the lease
   # changes; modules/router/wan-dns-drift.nix alerts when it no longer matches.
   wanIPv4 = "64.186.8.205";
 
@@ -115,8 +125,8 @@ in rec {
   #             where cert-manager writes the TXT (cnameStrategy: Follow).
   certManagerAcme = {
     home = [
-      "anki" "auth" "celler" "grafana" "matrix-auth" "mcp" "nightscout"
-      "obsidian-livesync" "prometheus" "spiffe-oidc"
+      "anki" "auth" "celler" "matrix-auth" "mcp" "nightscout"
+      "obsidian-livesync" "pages" "prometheus" "spiffe-oidc" "wow-books"
     ];
     garveySh = [ "jellyfin" "matrix" "oci" "temporal" ];
   };
@@ -134,10 +144,16 @@ in rec {
     "temporal.garvey.sh" = "2001:470:482f:2::5002";
     # Synapse and MAS (k8s/manifests/matrix). Publicly, both have only an A
     # record, wanIPv4, which HAProxy (k8s/manifests/ipv4-gateway) passes from
-    # the WAN. The router rejects LAN traffic to its own :443, so LAN clients
-    # get the IPv4 gateway (HAProxy routes both names by SNI) and the LB AAAA.
+    # the WAN. LAN clients get
+    # the IPv4 gateway (HAProxy routes both names by SNI) and the LB AAAA.
     # Without an A here, blocky forwards A queries upstream and returns wanIPv4.
     "matrix.garvey.sh" = "${ipv4Gateway.v4},2001:470:482f:2::5010";
     "matrix-auth.home.garvey.sh" = "${ipv4Gateway.v4},2001:470:482f:2::5011";
+    # As for matrix-auth: the Authelia portal (k8s/manifests/authelia).
+    "auth.home.garvey.sh" = "${ipv4Gateway.v4},2001:470:482f:2::5005";
+    # As for matrix-auth (k8s/manifests/pages).
+    "pages.home.garvey.sh" = "${ipv4Gateway.v4},2001:470:482f:2::5017";
+    # As for matrix-auth (k8s/manifests/wow-books).
+    "wow-books.home.garvey.sh" = "${ipv4Gateway.v4},2001:470:482f:2::5006";
   };
 }

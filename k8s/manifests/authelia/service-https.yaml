@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: ngarvey-homelab
   annotations:
-    # Matched by the auth AAAA record in modules/networking/dns.nix.
+    # Matched by the auth entry of garveyShOverrides in modules/networking/dns.nix.
     io.cilium/lb-ipam-ips: "2001:470:482f:2::5005"
 spec:
   type: LoadBalancer
