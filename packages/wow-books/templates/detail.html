@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Line}} · {{.Entity}}</title>
+{{template "style"}}
+</head>
+<body>
+{{template "topbar" .}}
+<main class="wrap">
+{{if not .Loaded}}
+  <p class="empty">No ledger has been loaded yet.</p>
+{{else}}
+  <a class="back" href="{{.Back}}">← Back to the statements</a>
+  <section class="sheet">
+    <div class="sheet-head">
+      <div class="entity">{{.Entity}}</div>
+      <h2>{{.Line}}</h2>
+      <div class="basis">{{.Range}} · {{.Count}} · {{if .Owner}}Values{{else}}Amounts{{end}} in {{.Currency}}</div>
+    </div>
+    <div class="scroll">
+    {{if and .Rows .Owner}}
+    <table class="fs">
+      <thead><tr>
+        <th class="label">Date</th><th style="text-align:left">Time</th><th style="text-align:left">Transfer</th>
+        <th style="text-align:left">Item</th><th>Units</th><th>{{if .Contributed}}Priced at, each{{else}}Cost, each{{end}}</th>
+        <th>{{if .Contributed}}Value of items{{else}}Items, at cost{{end}}</th><th>Gold moved</th>
+      </tr></thead>
+      <tbody>
+      {{range .OwnerRows}}
+        <tr>
+          <td class="label">{{.Date}}</td><td style="text-align:left">{{.Time}}</td><td style="text-align:left">{{.What}}</td>
+          <td style="text-align:left">{{.Item}}</td><td>{{.Units}}</td><td>{{.Price}}</td>
+          <td{{if .Items.Neg}} class="neg"{{end}}>{{.Items.Text}}</td><td{{if .Gold.Neg}} class="neg"{{end}}>{{.Gold.Text}}</td>
+        </tr>
+      {{end}}
+        <tr class="total"><td class="label">Total</td><td></td><td></td><td></td><td></td><td></td>
+          <td{{if .ItemsTotal.Neg}} class="neg"{{end}}>{{.ItemsTotal.Text}}</td><td{{if .GoldTotal.Neg}} class="neg"{{end}}>{{.GoldTotal.Text}}</td></tr>
+      </tbody>
+    </table>
+    {{if .Contributed}}<p class="basis">Items are valued at the lowest auction price on the day they came in; no gold was paid for them.</p>{{end}}
+    {{else if .Rows}}
+    <table class="fs">
+      <thead><tr>
+        <th class="label">Date</th><th style="text-align:left">Time</th><th style="text-align:left">Transaction</th>
+        <th style="text-align:left">Description</th><th>Amount</th>
+      </tr></thead>
+      <tbody>
+      {{range .Rows}}
+        <tr>
+          <td class="label">{{.Date}}</td><td style="text-align:left">{{.Time}}</td>
+          <td style="text-align:left">{{.Payee}}</td><td style="text-align:left">{{.Narration}}</td>
+          <td{{if .Amount.Neg}} class="neg"{{end}}>{{.Amount.Text}}</td>
+        </tr>
+      {{end}}
+        <tr class="total"><td class="label">Total</td><td></td><td></td><td></td>
+          <td{{if .Total.Neg}} class="neg"{{end}}>{{.Total.Text}}</td></tr>
+      </tbody>
+    </table>
+    {{else}}
+      <p class="empty">No transactions moved this line in the period.</p>
+    {{end}}
+    </div>
+  </section>
+{{end}}
+</main>
+</body>
+</html>

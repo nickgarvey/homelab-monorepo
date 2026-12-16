@@ -1,0 +1,88 @@
+{{define "style"}}
+<style>
+/* Styled after a 10-K annual report: white paper, black type, a Times
+   serif throughout, thin black rules, no colour. */
+:root {
+  --ink: #000; --muted: #333; --rule: #000; --hover: #f2f2f2;
+  --serif: "Times New Roman", Times, "Liberation Serif", "Nimbus Roman", serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { background: #fff; }
+body { margin: 0; font: 15px/1.4 var(--serif); color: var(--ink);
+       font-variant-numeric: tabular-nums lining-nums; }
+a { color: var(--ink); }
+.topbar { border-bottom: 1px solid var(--rule); }
+.topbar-inner { max-width: 1200px; margin: 0 auto; padding: 12px 32px; display: flex; align-items: baseline;
+                justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.brand { font-size: 17px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.brand span { font-weight: 400; margin-left: 12px; text-transform: none; letter-spacing: 0; }
+.asof { font-size: 13px; color: var(--muted); }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 18px 32px 64px; }
+.settings { border-bottom: 1px solid var(--rule); }
+.settings-inner { max-width: 1200px; margin: 0 auto; padding: 10px 32px 12px; display: flex; flex-wrap: wrap;
+                  gap: 10px 22px; align-items: flex-end; font-size: 13px; }
+.settings label { display: flex; flex-direction: column; gap: 2px; font-weight: 700; }
+.settings select, .settings input[type=date] { font: 400 14px var(--serif); color: var(--ink); background: #fff;
+                  border: 1px solid var(--rule); border-radius: 0; padding: 2px 4px; min-height: 26px; }
+.settings button { font: 700 14px var(--serif); color: #fff; background: var(--ink); border: 1px solid var(--ink);
+                  border-radius: 0; padding: 3px 14px; min-height: 26px; cursor: pointer; }
+.settings .reset { font: 700 14px var(--serif); color: var(--ink); border: 1px solid var(--ink); text-decoration: none;
+                  padding: 3px 14px; min-height: 26px; box-sizing: border-box; display: inline-flex; align-items: center; }
+.tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin: 4px 0 8px; font-size: 14px; }
+.tabs a { text-decoration: none; }
+.tabs a:hover { text-decoration: underline; }
+.notice { border: 1px solid var(--rule); padding: 8px 12px; margin: 10px 0 14px; font-size: 14px; }
+.sheet { margin: 0; padding: 34px 0 26px; border-bottom: 1px solid var(--rule); }
+.sheet:last-of-type { border-bottom: 0; }
+.sheet-head { text-align: center; padding: 0 0 16px; line-height: 1.35; }
+.sheet-head .entity { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.sheet-head h2 { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin: 0; }
+.sheet-head .basis { font-size: 14px; font-style: italic; }
+.scroll { overflow-x: auto; }
+table.fs { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+table.fs th, table.fs td { padding: 2px 10px; white-space: nowrap; }
+table.fs thead th { text-align: right; vertical-align: bottom; font-weight: 700; padding-bottom: 3px;
+                    border-bottom: 1px solid var(--rule); }
+table.fs thead th small { display: block; font-weight: 400; font-style: italic; font-size: 12.5px; min-height: 1em; }
+table.fs .label { text-align: left; position: sticky; left: 0; background: #fff; min-width: 320px; z-index: 1; }
+table.fs thead th.label { border-bottom: 0; }
+table.fs td { text-align: right; }
+table.fs .tot { font-weight: 700; }
+table.fs tr.line td.label { padding-left: 26px; }
+table.fs tr.head td { padding-top: 12px; font-weight: 700; }
+table.fs tr.sub td.label { padding-left: 40px; }
+table.fs tr.sub td:not(.label) { border-top: 1px solid var(--rule); }
+table.fs tr.total td { font-weight: 700; }
+table.fs tr.total td:not(.label) { border-top: 1px solid var(--rule); border-bottom: 3px double var(--rule); }
+table.fs tr.total td { padding-top: 3px; padding-bottom: 3px; }
+table.fs tr.pct td, table.fs tr.memo td { font-style: italic; }
+table.fs tr.pct td.label, table.fs tr.memo td.label { padding-left: 26px; }
+table.fs tr.memo td { padding-top: 14px; }
+table.fs tbody tr:not(.head):hover td { background: var(--hover); }
+table.fs td.neg { color: inherit; }
+table.fs td a { color: inherit; text-decoration: none; }
+table.fs td a:hover { text-decoration: underline; }
+.notes { margin: 30px 0 0; font-size: 14px; line-height: 1.5; }
+.notes h3 { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; text-align: center; margin: 0 0 12px; }
+.notes ol { padding-left: 22px; margin: 0; }
+.notes li { margin: 0 0 8px; text-align: justify; }
+.notes b { font-weight: 700; }
+.back { display: inline-block; margin: 6px 0 4px; font-size: 14px; }
+.empty { text-align: center; padding: 30px; font-style: italic; }
+@media print {
+  .topbar, .settings, .tabs, .back { display: none; }
+  .wrap { padding: 0; max-width: none; }
+  .sheet { border: 0; page-break-after: always; padding-top: 0; }
+  table.fs .label { position: static; }
+  table.fs tbody tr:hover td { background: none; }
+}
+</style>
+{{end}}
+
+{{define "topbar"}}
+<header class="topbar"><div class="topbar-inner">
+  <div class="brand">{{.Entity}}<span>Financial Statements</span></div>
+  <div class="asof">{{if .Loaded}}Ledger generated {{.Generated}}{{if .Snapshot}} · holdings snapshot {{.Snapshot}}{{end}} · in {{.Currency}}{{end}}</div>
+</div></header>
+{{end}}

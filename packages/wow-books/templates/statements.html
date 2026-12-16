@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Entity}} · Financial Statements</title>
+{{template "style"}}
+</head>
+<body>
+{{template "topbar" .}}
+{{if .Loaded}}
+<form class="settings" method="get" action="./" id="settings">
+  <div class="settings-inner">
+    <label>Period
+      <select name="interval">{{range .Settings.Interval}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <label>Week starts on
+      <select name="week_start">{{range .Settings.WeekStart}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <label>Date range
+      <select name="range">{{range .Settings.Range}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <label>From <input type="date" name="from" value="{{.Settings.From}}" min="{{.Settings.Min}}" max="{{.Settings.Max}}"></label>
+    <label>To <input type="date" name="to" value="{{.Settings.To}}" min="{{.Settings.Min}}" max="{{.Settings.Max}}"></label>
+    <label>Columns
+      <select name="order">{{range .Settings.Order}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <button type="submit">Apply</button>
+    <a class="reset" href="./">Reset</a>
+  </div>
+</form>
+<script>
+// Apply each change at once; editing a date switches the range to Custom.
+(function () {
+  var f = document.getElementById("settings");
+  f.addEventListener("change", function (e) {
+    if (e.target.type === "date") { f.elements.range.value = "custom"; }
+    f.submit();
+  });
+})();
+</script>
+{{end}}
+<main class="wrap">
+{{if .LoadError}}<p class="notice">The latest ledger could not be loaded{{if .Loaded}}, so these are the last good books{{end}}: {{.LoadError}}</p>{{end}}
+{{if not .Loaded}}
+  <p class="empty">No ledger has been loaded yet.</p>
+{{else}}
+  <nav class="tabs">{{range .Statements}}<a href="#{{.ID}}">{{.Title}}</a>{{end}}</nav>
+  {{if .Truncated}}<p class="notice">Only the latest periods are shown. Choose a shorter range, or a longer period, to see earlier ones.</p>{{end}}
+
+  {{$page := .}}
+  {{range .Statements}}
+  <section class="sheet" id="{{.ID}}">
+    <div class="sheet-head">
+      <div class="entity">{{$page.Entity}}</div>
+      <h2>{{.Title}}</h2>
+      <div class="basis">{{.Basis}} · {{$page.Range}} · {{.Units}}</div>
+    </div>
+    <div class="scroll">
+    <table class="fs">
+      <thead><tr>
+        <th class="label"></th>
+        {{range .Columns}}<th>{{.Label}}<small>{{.Sub}}</small></th>{{end}}
+        {{if .ShowTotal}}<th class="tot">Total<small>all periods</small></th>{{end}}
+      </tr></thead>
+      <tbody>
+      {{$st := .}}
+      {{range .Rows}}
+        <tr class="{{.Kind}}">
+          <td class="label">{{.Label}}</td>
+          {{if eq .Kind "head"}}
+            {{range $st.Columns}}<td></td>{{end}}{{if $st.ShowTotal}}<td class="tot"></td>{{end}}
+          {{else}}
+            {{range .Cells}}<td{{if .Neg}} class="neg"{{end}}>{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</td>{{end}}
+            {{if $st.ShowTotal}}<td class="tot{{if .Total.Neg}} neg{{end}}">{{.Total.Text}}</td>{{end}}
+          {{end}}
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  {{end}}
+
+  <section class="notes">
+    <h3>Notes to the financial statements</h3>
+    <ol>
+      <li><b>Inventory.</b> Carried at cost, first in, first out. Stock that came in at no cost is valued at that
+        day's lowest auction price. Market value is at each period's last price{{if .MarketCost}}; stock with no
+        price is included at cost{{end}}.{{if .Unvalued}} Carried at nil (no cost and never listed): {{.Unvalued}}.{{end}}</li>
+      <li><b>Revenue and fees.</b> Auction sales are shown at the full price and recorded when the proceeds are
+        collected. Auction house fees are the house's cut and deposits not returned; deposits on live auctions
+        are an asset.</li>
+      <li><b>Owner transactions.</b> Gold and items received from the owner's other characters are contributions;
+        those sent to them are draws. Neither is income or expense.</li>
+    </ol>
+  </section>
+{{end}}
+</main>
+</body>
+</html>

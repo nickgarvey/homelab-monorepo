@@ -1,0 +1,14 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wow-books-tls
+  namespace: wow-books
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  secretName: wow-books-tls
+  dnsNames:
+    - wow-books.home.garvey.sh
+  issuerRef:
+    name: letsencrypt-rfc2136-prod
+    kind: ClusterIssuer

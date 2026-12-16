@@ -1,0 +1,46 @@
+# Caddy for wow-books.home.garvey.sh: TLS, then the wow-books server on the
+# pod's loopback. The statements and ratios are public, no login; search
+# engines are asked not to index them (X-Robots-Tag). The transaction pages
+# (/detail) list items and prices, which would show where they are bought and
+# sold: they need an Authelia login, two factors, ngarvey only (the
+# wow-books.home.garvey.sh rule in k8s/manifests/authelia/configmap.yaml).
+# Authelia's ext-authz endpoint, not forward-auth, for the reason
+# k8s/manifests/pages/caddy-configmap.yaml gives.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wow-books-caddy
+  namespace: wow-books
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+data:
+  Caddyfile: |
+    {
+      # The reload container reaches the admin API on the pod's loopback.
+      admin 127.0.0.1:2019
+      auto_https off
+    }
+    https://wow-books.home.garvey.sh {
+      tls /certs/tls.crt /certs/tls.key
+
+      @detail path /detail /detail/*
+      forward_auth @detail https://authelia-https.authelia.svc.cluster.local {
+        uri /api/authz/ext-authz/{uri}
+        copy_headers Remote-User
+        header_up Host {host}
+        transport http {
+          tls_server_name auth.home.garvey.sh
+        }
+      }
+
+      header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy same-origin
+        X-Robots-Tag "noindex, nofollow"
+        -Server
+      }
+
+      reverse_proxy http://[::1]:8080
+    }
