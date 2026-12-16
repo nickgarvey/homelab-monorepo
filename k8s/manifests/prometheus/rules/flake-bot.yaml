@@ -1,0 +1,130 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: flake-bot-alerts
+  namespace: prometheus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+    prometheus: prometheus
+spec:
+  groups:
+    - name: flake-bot
+      rules:
+        # The flake-bot worker on wabbajack (packages/flake-bot, ait
+        # nix-b77Zn), pushed by Vector. The metrics are the state of each
+        # workflow's newest runs, read from Temporal (namespace flake-bot):
+        # FlakeLockUpdate (daily flake update onto dev), DevBuild (each dev
+        # commit, published for hosts to pull) and WowAddonUpdate (the daily
+        # updater apps, such as update-wow-addons, landing their pins on dev). alertmanager-config.yaml
+        # repeats these once a day.
+        #
+        # They are about the bot failing to run, not about what it found: an
+        # update or a dev commit that does not build is not the bot's fault,
+        # and alerts only by going stale (FlakeBotUpdateStale,
+        # FlakeBotDevBuildStale). An update needing review arrives as a
+        # GitHub pull request; FlakeBotPRWaiting says when one is open.
+
+        # The newest run failed for a reason of the bot's own: a step that
+        # kept failing (git, nix, S3, GitHub, the fixer's VM) or a timeout.
+        # Left out: what a run found (BuildFailed, PatchConflict, FixFailed:
+        # an update or dev commit that does not build, even after the fixer;
+        # UpdaterStuck, its own alert), FixerBudget and FixerUnavailable (their own
+        # alerts), and runs
+        # someone stopped.
+        - alert: FlakeBotRunErrored
+          expr: homelab_flake_bot_last_run_failed{reason!~"BuildFailed|PatchConflict|FixFailed|UpdaterStuck|FixerBudget|FixerUnavailable|Terminated|Canceled"} == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The flake-bot's {{ $labels.workflow }} failed to run ({{ $labels.reason }})"
+            description: "The newest {{ $labels.workflow }} run failed for a reason of the bot's own. Its failure (which step, the error) is in the Temporal UI, namespace flake-bot; `journalctl -u flake-bot` on wabbajack; for the fixer, `journalctl -u flake-bot-fixer -u microvm@flake-fixer`. ForeignCommits: the bot's flake-update branch holds commits it did not make, which would have gone into the pull request; close the pull request without merging (or, with none, delete flake-update in /var/lib/flake-bot/repo) and the next run starts over from dev."
+
+        # litellm refused the fixer: its flake-fixer key spent its $20 for
+        # the 30 days (k8s/manifests/litellm/register-keys-job.yaml).
+        - alert: FlakeBotFixerBudget
+          expr: homelab_flake_bot_last_run_failed{workflow="FlakeLockUpdate", reason="FixerBudget"} == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The flake-bot fixer is out of budget"
+            description: "litellm refused the flake-fixer key for its budget, so a broken flake update was not fixed. The key's spend and next reset: /key/info with that key (k8s/manifests/litellm/README.md). Fix the update by hand on dev, or raise max_budget in register-keys-job.yaml and re-run the Job."
+
+        # litellm could not authenticate: the flake-fixer key, or litellm's own
+        # Anthropic key (ANTHROPIC_API_KEY), was rejected. Every fixer attempt
+        # fails until a person replaces it.
+        - alert: FlakeBotFixerUnavailable
+          expr: homelab_flake_bot_last_run_failed{workflow="FlakeLockUpdate", reason="FixerUnavailable"} == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The flake-bot fixer cannot reach its model"
+            description: "A model call failed to authenticate, so a broken flake update was not fixed. The error is the end of the fixer's output in the run's result (Temporal UI, namespace flake-bot) and in /var/lib/flake-bot/fixer/out/output.txt on wabbajack. An upstream key rejected (e.g. Anthropic's \"invalid x-api-key\"): replace it as in k8s/manifests/litellm/README.md, \"Anthropic\"; the flake-fixer key rejected: re-run the litellm-register-keys Job."
+
+        # An updater says something has been stuck long enough to need a
+        # person. For update-wow-addons: an addon that has failed to update for
+        # 7 days straight (a new Auctionator that breaks AuctionatorNeutralHouse,
+        # a Questie waiting on a QuestieDB contract, a zip that changed shape, or
+        # CurseForge/GitHub not answering). Failures shorter than that do not
+        # alert; the updater tracks them itself.
+        - alert: FlakeBotUpdaterStuck
+          expr: homelab_flake_bot_last_run_failed{workflow="WowAddonUpdate", reason="UpdaterStuck"} == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "A flake-bot updater has been stuck for a while"
+            description: "The newest WowAddonUpdate's output in the Temporal UI (namespace flake-bot) names the updater and what keeps failing. For WoW addons: `wow-addon-pin list` shows failingSince; the wow-addon-update skill covers an Auctionator that fails the compatibility check; `wow-addon-pin hold` stops one being tried."
+
+        # A daily run, so three days means at least two runs that did not
+        # succeed: the bot not running, or updates that do not build even
+        # after the fixer (no pull request comes then). A run that finds
+        # nothing new, or opens a pull request, counts as success.
+        - alert: FlakeBotUpdateStale
+          expr: time() - homelab_flake_bot_last_success_timestamp_seconds{workflow="FlakeLockUpdate"} > 3 * 86400
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "No successful flake update for {{ $value | humanizeDuration }}"
+            description: "Schedule flake-lock-update and its runs in the Temporal UI (namespace flake-bot): a run that failed with FixFailed or BuildFailed has the failed targets, the build log tail and each fixer attempt in its result. `journalctl -u flake-bot` on wabbajack."
+
+        # The bot's pull request (branch flake-bot/update into dev) is open:
+        # an update that builds only with the fixer's commits, which wait for
+        # a person. The bot updates it each day while it is open. Read from
+        # GitHub by the worker; 0 when none is open.
+        - alert: FlakeBotPRWaiting
+          expr: time() - homelab_flake_bot_pr_opened_timestamp_seconds > 12 * 3600 and homelab_flake_bot_pr_opened_timestamp_seconds > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "A flake update pull request has waited {{ $value | humanizeDuration }}"
+            description: "github.com/nickgarvey/homelab-monorepo/pulls, branch flake-bot/update. Before merging, check that its commits are the lock update and the fixer's commits listed in its body, and nothing else. Merge to land it; close without merging to reject, and the next run starts over from dev."
+
+        # DevBuild runs every 15 minutes and skips commits it has built, so a
+        # success is normally minutes old; a full rebuild after a nixpkgs
+        # bump can take hours, hence the margin. A dev commit that does not
+        # build does not show here: its run publishes what built, and the
+        # next runs skip that commit.
+        - alert: FlakeBotDevBuildStale
+          expr: time() - homelab_flake_bot_last_success_timestamp_seconds{workflow="DevBuild"} > 12 * 3600
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "No successful dev build for {{ $value | humanizeDuration }}"
+            description: "Hosts are offered no new updates. Schedule dev-build and its runs in the Temporal UI (namespace flake-bot); `journalctl -u flake-bot` on wabbajack."
+
+        # The worker is down or Vector on wabbajack cannot scrape it (its
+        # process metric, there before any run has closed). Silence would
+        # look like everything building.
+        - alert: FlakeBotMetricsMissing
+          expr: absent(process_start_time_seconds{job="flake-bot"})
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "No flake-bot metrics for an hour"
+            description: "`systemctl status flake-bot` and `journalctl -u flake-bot` on wabbajack; `curl -s 127.0.0.1:9478/metrics` there; Vector's log (`journalctl -u vector`)."
