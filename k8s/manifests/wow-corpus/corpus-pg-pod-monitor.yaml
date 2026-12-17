@@ -1,0 +1,15 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: corpus-pg
+  namespace: wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  # Written here because the Cluster's enablePodMonitor is deprecated.
+  selector:
+    matchLabels:
+      cnpg.io/cluster: corpus-pg
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 60s

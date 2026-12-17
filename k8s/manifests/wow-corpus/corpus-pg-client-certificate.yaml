@@ -1,0 +1,28 @@
+# The worker's client certificate for corpus-pg: role wow_corpus
+# (corpus-pg-cluster.yaml), allowed by policy cluster-wow-corpus.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wow-corpus-pg-client
+  namespace: wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  secretName: wow-corpus-pg-client
+  commonName: wow_corpus
+  uris:
+    - spiffe://home.garvey.sh/ns/wow-corpus/sa/wow-corpus
+  usages:
+    - client auth
+    - digital signature
+    - key encipherment
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: cluster-ca

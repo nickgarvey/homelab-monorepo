@@ -1,0 +1,66 @@
+# corpus-pg's server and streaming_replica certificates, issued by the cluster
+# CA as for the shared postgres (manifests/postgres/server-certificate.yaml,
+# replication-certificate.yaml): clients verify the server against the CA
+# they get their own certificates from, and the cluster validates client
+# certificates against that CA, so it cannot sign its own replica one.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: corpus-pg-server
+  namespace: wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  secretName: corpus-pg-server-spiffe
+  secretTemplate:
+    labels:
+      cnpg.io/reload: "true"
+  dnsNames:
+    - corpus-pg-rw.wow-corpus.svc
+    - corpus-pg-rw.wow-corpus.svc.cluster.local
+    - corpus-pg-r.wow-corpus.svc
+    - corpus-pg-r.wow-corpus.svc.cluster.local
+    - corpus-pg-ro.wow-corpus.svc
+    - corpus-pg-ro.wow-corpus.svc.cluster.local
+  usages:
+    - server auth
+    - digital signature
+    - key encipherment
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: cluster-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: corpus-pg-replication
+  namespace: wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  secretName: corpus-pg-replication-spiffe
+  secretTemplate:
+    labels:
+      cnpg.io/reload: "true"
+  commonName: streaming_replica
+  usages:
+    - client auth
+    - digital signature
+    - key encipherment
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: cluster-ca

@@ -1,0 +1,56 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: wow-corpus-alerts
+  namespace: prometheus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+    prometheus: prometheus
+spec:
+  groups:
+    - name: wow-corpus
+      rules:
+        # The worker (manifests/wow-corpus) runs every six hours; each stage
+        # records its last success in state/status.json and on /metrics.
+        - alert: WowCorpusStageFailing
+          expr: max by (stage) (wow_corpus_stage_failed) > 0
+          for: 13h
+          labels:
+            severity: warning
+          annotations:
+            summary: "wow-corpus stage {{ $labels.stage }} has failed for over 12 hours"
+            description: "state/status.json in the wow-corpus bucket has the error, and the Temporal UI the run (namespace wow-corpus). A snapshot the gate refused (a table lost over 10% of its rows) leaves client/product=<p>/build=<v>/_rejected.json: look at what wago.tools exports for that build before removing it. The other stages keep running."
+
+        - alert: WowCorpusStale
+          expr: time() - max(wow_corpus_stage_last_success_timestamp_seconds{stage="tag"}) > 2 * 86400 or absent(wow_corpus_stage_last_success_timestamp_seconds{stage="tag"})
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "The WoW Forever corpus has not been updated for two days"
+            description: "Either the worker is not running (kubectl -n wow-corpus get pods; the Schedule wow-corpus-update in Temporal) or its runs fail (WowCorpusStageFailing). With no metrics at all, Prometheus cannot scrape it."
+
+        # A fetch that ends early (a site's 403/429/5xx, or the run's request
+        # cap) is not a failure: the next run goes on from its cursor. During
+        # the forum's first weeks the cap ends every run; afterwards a stop
+        # that persists means a site is refusing us.
+        - alert: WowCorpusSourceRefusing
+          expr: max by (stage) (wow_corpus_fetch_stopped) > 0
+          for: 3d
+          labels:
+            severity: warning
+          annotations:
+            summary: "wow-corpus stage {{ $labels.stage }} has ended its fetch early for three days"
+            description: "state/status.json has the reason (stopped). \"request cap\" during a backfill is expected; HTTP 403 or 429 means the site is refusing the worker: check its robots.txt and terms before anything else, and lower the rate in packages/wow-corpus/internal/worker (DefaultLimits) rather than retrying harder."
+
+        # The auction collector reads the live client build from Battle.net's
+        # static namespace (wowah_static_namespace_build); wago.tools lists a
+        # build within hours of it going live.
+        - alert: WowCorpusBehindGame
+          expr: max(wowah_static_namespace_build) > max(wow_corpus_latest_build_number{product="wowf"})
+          for: 24h
+          labels:
+            severity: warning
+          annotations:
+            summary: "WoW Forever build {{ $value }} is live, but the corpus has not seen it for a day"
+            description: "wago.tools has not listed the build (check https://wago.tools/api/builds, product wowf), or the worker's detect stage is failing (WowCorpusStageFailing)."

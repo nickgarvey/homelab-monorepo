@@ -1,0 +1,75 @@
+# corpus-pg: the WoW corpus's own Postgres with pgvector (ait nix-vuUmz.15),
+# kept apart from the shared postgres that Temporal and litellm depend on, so
+# vector index builds and their memory never compete with them. It holds the
+# corpus chunks and their Qwen3-Embedding-4B vectors (table chunks, HNSW
+# index), written by the wow-corpus worker and read by the WoW Forever MCP.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: corpus-pg
+  namespace: wow-corpus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  # Clients connect to corpus-pg-rw.wow-corpus.svc:5432. One instance, as for
+  # the shared postgres: Ceph replicates the volume.
+  instances: 1
+  # No PodDisruptionBudget, as for the shared postgres: a drain moves it.
+  enablePDB: false
+  # The same pinned image as the shared postgres; it ships pgvector.
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie
+  storage:
+    storageClass: ceph-rbd
+    # The loaded table is about 4.5 GB, 1.3 GB of it the HNSW index.
+    size: 20Gi
+  # A parallel HNSW build keeps its graph in /dev/shm, sized to
+  # maintenance_work_mem below; the 64 MB default fails it.
+  ephemeralVolumesSizeLimit:
+    shm: 3Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 2Gi
+    limits:
+      memory: 7Gi
+  bootstrap:
+    initdb:
+      database: corpus
+      owner: wow_corpus
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS vector
+  certificates:
+    # As for the shared postgres (manifests/postgres/cluster.yaml): roles log
+    # in with client certificates from the cluster CA, mapped by their whole
+    # subject DN through the spiffe map below.
+    clientCASecret: corpus-pg-client-ca
+    replicationTLSSecret: corpus-pg-replication-spiffe
+    serverCASecret: corpus-pg-client-ca
+    serverTLSSecret: corpus-pg-server-spiffe
+  managed:
+    roles:
+      # The wow-corpus worker: owns the corpus database (bootstrap) and runs
+      # the schema migrations. Certificate login only.
+      - name: wow_corpus
+        ensure: present
+        login: true
+      # Readers (the WoW Forever MCP). The worker's migrations grant it
+      # SELECT. Certificate login only.
+      - name: wow_corpus_read
+        ensure: present
+        login: true
+  postgresql:
+    parameters:
+      # Enough to keep the HNSW index (1.3 GB) cached.
+      shared_buffers: 2GB
+      effective_cache_size: 5GB
+      maintenance_work_mem: 2GB
+      max_parallel_maintenance_workers: "2"
+    pg_hba:
+      - hostssl corpus wow_corpus all cert clientname=DN map=spiffe
+      - host all wow_corpus all reject
+      - hostssl corpus wow_corpus_read all cert clientname=DN map=spiffe
+      - host all wow_corpus_read all reject
+    pg_ident:
+      - spiffe "CN=wow_corpus" wow_corpus
+      - spiffe "CN=wow_corpus_read" wow_corpus_read

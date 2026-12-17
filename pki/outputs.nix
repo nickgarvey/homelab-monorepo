@@ -6,6 +6,7 @@ let
   # the PEM, and the certificate it must be.
   copies = [
     { file = ../k8s/manifests/postgres/client-ca.yaml; path = ''.stringData."ca.crt"''; crt = ./root.crt; }
+    { file = ../k8s/manifests/wow-corpus/corpus-pg-client-ca.yaml; path = ''.stringData."ca.crt"''; crt = ./root.crt; }
     { file = ../k8s/manifests/litellm/postgres-ca.yaml; path = ''.data."ca.crt"''; crt = ./root.crt; }
     { file = ../k8s/vendor/spire/values.yaml; path = ''."spire-server".nodeAttestor.x509POP.caBundle.bundle''; crt = ./dns-ca.crt; }
   ];
