@@ -1,0 +1,16 @@
+# Prometheus scrapes the collector's /metrics (wowah_*), which the rules in
+# manifests/prometheus/rules/wow-ah.yaml alert on.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: wow-ah-collector
+  namespace: mcp-wow-ah
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  selector:
+    matchLabels:
+      app: wow-ah-collector
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 60s

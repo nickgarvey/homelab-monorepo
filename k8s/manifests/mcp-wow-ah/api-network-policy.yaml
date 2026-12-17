@@ -1,0 +1,56 @@
+# The API has no authentication of its own, so only the WoW Forever MCP front
+# end (namespace mcp-wow-forever) may call it; Prometheus scrapes /metrics on
+# the same port. It may reach only RGW and DNS. The namespace is excluded from
+# manifests/cilium/pod-ingress-default-deny.yaml, whose allow-from-cluster
+# would otherwise widen this.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: wow-ah-api
+  namespace: mcp-wow-ah
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "Auction API: ingress from mcp-wow-forever and Prometheus; egress to RGW and DNS only"
+  endpointSelector:
+    matchLabels:
+      app: wow-ah-api
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-wow-forever
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: prometheus
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # kubelet probes, from this pod's own node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+            - port: "8081"
+              protocol: TCP
+  egress:
+    # https://rgw.home.garvey.sh (S3 and STS) on the k3s nodes joor, zah, frul.
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP

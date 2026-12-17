@@ -1,0 +1,2 @@
+{"_links":{"self":{"href":"https://us.api.blizzard.com/data/wow/profession/333?namespace=static-1.60.1_70399-forever-us"}},"id":333,"name":"Enchanting","type":{"type":"PRIMARY","name":"Primary"},
+"skill_tiers":[{"key":{"href":"https://us.api.blizzard.com/data/wow/profession/333/skill-tier/2940?namespace=static-1.60.1_70399-forever-us"},"name":"Enchanting","id":2940}]}

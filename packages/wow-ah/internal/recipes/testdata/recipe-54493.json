@@ -1,0 +1,6 @@
+{"_links":{"self":{"href":"https://us.api.blizzard.com/data/wow/recipe/54493?namespace=static-1.60.1_70399-forever-us"}},"id":54493,"name":"Savory Turtle Stew",
+"media":{"key":{"href":"https://us.api.blizzard.com/data/wow/media/recipe/54493?namespace=static-1.60.1_70399-forever-us"},"id":54493},
+"crafted_item":{"key":{"href":"https://us.api.blizzard.com/data/wow/item/250068?namespace=static-1.60.1_70399-forever-us"},"name":"Savory Turtle Stew","id":250068},
+"reagents":[{"reagent":{"key":{"href":"https://us.api.blizzard.com/data/wow/item/3712?namespace=static-1.60.1_70399-forever-us"},"name":"Turtle Meat","id":3712},"quantity":3},
+{"reagent":{"key":{"href":"https://us.api.blizzard.com/data/wow/item/3713?namespace=static-1.60.1_70399-forever-us"},"name":"Soothing Spices","id":3713},"quantity":3}],
+"crafted_quantity":{"value":1}}

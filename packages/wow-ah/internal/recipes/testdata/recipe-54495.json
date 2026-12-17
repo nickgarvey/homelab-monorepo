@@ -1,0 +1,5 @@
+{"_links":{"self":{"href":"https://us.api.blizzard.com/data/wow/recipe/54495?namespace=static-1.60.1_70399-forever-us"}},"id":54495,"name":"Bear Bruscitti",
+"crafted_item":{"key":{"href":"https://us.api.blizzard.com/data/wow/item/250070?namespace=static-1.60.1_70399-forever-us"},"name":"Bear Bruscitti","id":250070},
+"reagents":[{"reagent":{"key":{"href":"https://us.api.blizzard.com/data/wow/item/3731?namespace=static-1.60.1_70399-forever-us"},"name":"Lion Meat","id":3731},"quantity":2},
+{"reagent":{"key":{"href":"https://us.api.blizzard.com/data/wow/item/3713?namespace=static-1.60.1_70399-forever-us"},"name":"Soothing Spices","id":3713},"quantity":1}],
+"crafted_quantity":{"value":1}}
