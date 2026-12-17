@@ -12,17 +12,69 @@ metadata:
 data:
   config.yaml: |
     model_list:
-      - model_name: qwen3.8-flash-next
+      # Qwen4-35B-A3B on llama.cpp on wabbajack's iGPU
+      # (hosts/wabbajack/configuration.nix). llama-server takes no key.
+      - model_name: qwen4-35b-a3b-wabbajack
         litellm_params:
-          model: openai/qwen3.8-flash-next
+          model: openai/qwen4-35b-a3b-wabbajack
           api_base: http://wabbajack.home.garvey.sh:8080/v1
           api_key: sk-unused
-      # DeepSeek V4 Flash, for the pi agent, under its own name so it can move
-      # back to qwen3.8-flash-next (or elsewhere) on its own.
-      - model_name: pi
+      # The WoW corpus search models on wabbajack's iGPU
+      # (hosts/wabbajack/corpus-search.nix, ait nix-vuUmz.14). llama-server
+      # takes no key. Questions get the instruction prefix the corpus was
+      # embedded for (k8s/manifests/wow-corpus/README.md); documents none.
+      - model_name: qwen3-embedding-4b
         litellm_params:
-          model: deepseek/deepseek-v4-flash
-          api_key: os.environ/DEEPSEEK_API_KEY
+          model: openai/qwen3-embedding-4b
+          api_base: http://wabbajack.home.garvey.sh:8081/v1
+          api_key: sk-unused
+      # Through litellm's vLLM rerank route, which posts to {api_base}/rerank
+      # in the shape llama-server's /rerank takes.
+      - model_name: qwen3-reranker-0.6b-wow
+        litellm_params:
+          model: hosted_vllm/qwen3-reranker-0.6b-wow
+          api_base: http://wabbajack.home.garvey.sh:8082
+          api_key: sk-unused
+      # Qwen4-35B-A3B on the ninfer container on talos's RTX 5090
+      # (packages/ninfer/outputs.nix). Down whenever talos is off or the
+      # container is stopped. ninfer checks NINFER_API_KEY (README.md, "ninfer").
+      - model_name: qwen4-35b-a3b
+        litellm_params:
+          model: openai/qwen4-35b-a3b
+          api_base: http://talos.home.garvey.sh:8080/v1
+          api_key: os.environ/NINFER_API_KEY
+      # Amazon Ergo 1.0 on Bedrock (text only), through Bedrock's
+      # OpenAI-compatible endpoint with a Bedrock API key in
+      # AWS_BEARER_TOKEN_BEDROCK (README.md, "Bedrock"). The global inference
+      # profile, routed to any region and cheaper than the us. one; the base
+      # id amazon.ergo-1.0 takes no on-demand calls.
+      # Prices are given so virtual-key spend is counted: Bedrock's Global
+      # CRIS Standard tier. Cache reads cost 3% of input and are most of a
+      # long agent run's input, so without their price spend is counted
+      # many times too high.
+      - model_name: ergo
+        litellm_params:
+          model: openai/global.amazon.ergo-1.0
+          api_base: https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1
+          api_key: os.environ/AWS_BEARER_TOKEN_BEDROCK
+        model_info:
+          input_cost_per_token: 0.000001
+          output_cost_per_token: 0.000003
+          cache_read_input_token_cost: 0.00000003
+          cache_creation_input_token_cost: 0.00000125
+      # DeepSeek V4.1 Flash 1214 on Fireworks (sees images), through Fireworks'
+      # OpenAI-compatible endpoint, with the key in FIREWORKS_API_KEY
+      # (README.md, "Fireworks"). Prices are given so virtual-key spend is
+      # counted, as for ergo.
+      - model_name: deepseek-v4p1-flash-1214
+        litellm_params:
+          model: openai/accounts/fireworks/models/deepseek-v4p1-flash-1214
+          api_base: https://api.fireworks.ai/inference/v1
+          api_key: os.environ/FIREWORKS_API_KEY
+        model_info:
+          input_cost_per_token: 0.00000015
+          output_cost_per_token: 0.0000006
+          cache_read_input_token_cost: 0.000000003
       # GPT-6.1 Sol, for the habit-helper agent, with the key in
       # OPENAI_API_KEY (from OpenBao). Through OpenAI's Responses API: on Chat
       # Completions the model refuses function tools while it reasons.
@@ -30,12 +82,44 @@ data:
         litellm_params:
           model: openai/responses/gpt-6.1-sol
           api_key: os.environ/OPENAI_API_KEY
-      # The same model, for the habit-admin agent, under its own name so either
-      # can move on its own.
+      # DeepSeek V4 Flash again, for the habit-admin agent, under its own name
+      # so it can move on its own.
       - model_name: habit-admin
         litellm_params:
           model: deepseek/deepseek-v4-flash
           api_key: os.environ/DEEPSEEK_API_KEY
+      # Claude Sonnet 5.5, for the flake-bot's fixer on wabbajack (ait
+      # nix-b77Zn), with the key in ANTHROPIC_API_KEY. Its virtual key has a
+      # spending budget (register-keys-job.yaml), so the prices are given here
+      # rather than left to litellm's price map: a model missing from that map
+      # costs 0 and would never reach the budget.
+      - model_name: flake-fixer
+        litellm_params:
+          model: anthropic/claude-sonnet-5-5
+          api_key: os.environ/ANTHROPIC_API_KEY
+        model_info:
+          input_cost_per_token: 0.000002
+          output_cost_per_token: 0.00001
+          cache_read_input_token_cost: 0.0000001
+      # Claude Sonnet 5.5, for the wow-corpus hotfix stage, which reads
+      # Blizzard's forum posts into a list of changes
+      # (packages/wow-corpus/internal/hotfix, ait nix-vuUmz.12). Prices as for
+      # flake-fixer, so the wow-corpus key's budget counts.
+      - model_name: wow-corpus-hotfix
+        litellm_params:
+          model: anthropic/claude-sonnet-5-5
+          api_key: os.environ/ANTHROPIC_API_KEY
+        model_info:
+          input_cost_per_token: 0.000002
+          output_cost_per_token: 0.00001
+          cache_read_input_token_cost: 0.0000001
+    router_settings:
+      # Names that stand for another model. browser-driver is the browser
+      # agent's model (browse tasks), also offered to pi-box, under its own
+      # name so it can move on its own. A key allowed the alias may call it
+      # without being allowed the model behind it.
+      model_group_alias:
+        browser-driver: deepseek-v4p1-flash-1214
     litellm_settings:
       drop_params: true
     general_settings:
