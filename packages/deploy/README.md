@@ -56,7 +56,7 @@ nix run .#deploy -- --hosts ro
 | `--build` | flag | false | Build only; deploy nothing. Without `--hosts` it builds every host. |
 | `--mode` | `safe` \| `switch` \| `boot` | `safe` | See modes below. |
 | `--reboot` | `never` \| `auto` \| `always` \| `ask` | `never` | See reboot table below. `--mode boot` accepts only `never` and `always`. |
-| `--force` | flag | false | Skip safety pre-checks (e.g. active print on printer hosts). |
+| `--force` | flag | false | Skip safety pre-checks (active print on printer hosts, NVIDIA driver update during a game, OpenBao Raft quorum). |
 | `--on-failure` | `stop` \| `continue` | `stop` | What to do with the hosts still queued when one fails. A k3s failure always stops. |
 | `--copy-jobs` | int | 4 | Concurrent closure copies. |
 | `--max-jobs` | int | (nix.conf) | Passed to `nix build`. 0 leaves it to nix. |
@@ -108,7 +108,7 @@ Summary:
 | fus / ro / dah | 10–12 | ✓ | ✓ | control plane; SSH + IPv6 gateway ping |
 | joor / zah / frul | 13–15 | ✓ | ✓ | k3s agents + Ceph nodes (Ceph gate, below); SSH + IPv6 gateway ping |
 | wabbajack | 20 | – | ✓ | build helper (held, below); SSH + gateway ping + IPv6 gateway ping |
-| talos | 21 | – | ✓ | SSH + gateway ping |
+| talos | 21 | – | ✓ | SSH + gateway ping; NVIDIA game check (below) |
 | lydia | 30 | – | ✓ | build helper (held, below); SSH + gateway ping |
 | browser | 31 | – | ✓ | Incus VM on lydia (`Parent`, below); SSH only |
 | dovahkiin | 40 | – | build only | deploys only when named explicitly |
@@ -164,6 +164,37 @@ restarting does not start re-replication however long it takes.
 The queries run over SSH on the host itself; each storage node holds the admin
 keyring. Serial activation (below) is what makes this a rolling gate.
 
+### Drain before reboot (k3s nodes)
+
+Before rebooting a host with `K8sHealthCheck` (fus/ro/dah/joor/zah/frul), in
+every mode, the tool drains its node (`drain.go`):
+
+```
+kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --timeout=600s
+```
+
+so single-replica workloads (celler, Postgres, …) restart on another node within
+a minute or so instead of being down for the whole reboot. Once the host answers
+SSH again the node is uncordoned, whether or not it came back in time.
+
+- **Evictions a PodDisruptionBudget refuses are retried** until the timeout.
+  The ones that do this on purpose are Longhorn's instance-manager budgets,
+  which hold while the node has the last healthy replica of a volume
+  (`node-drain-policy: block-if-contains-last-replica`). That happens right
+  after the previous control-plane node's reboot, until its replicas rebuild,
+  so the drain is also the wait for that.
+- **A failed drain fails the host**: the node is uncordoned, it is not
+  rebooted (the warning says the reboot is still owed), and, as for any k3s
+  failure, the rest of the rollout stops.
+- **Pods with no controller are not forced.** kubectl refuses to drain a node
+  that has one, and the drain fails instead of deleting something nothing would
+  recreate.
+- The single-instance CNPG clusters set `enablePDB: false`
+  (`k8s/manifests/postgres/cluster.yaml`, `k8s/manifests/wow-corpus/corpus-pg-cluster.yaml`).
+  Their budget could only ever refuse, and would stall every drain of their node.
+- An interrupted run (Ctrl-C mid-reboot) can leave a node cordoned:
+  `kubectl get nodes` shows `SchedulingDisabled`; `kubectl uncordon <node>`.
+
 ### Printer pre-check (skyforge)
 
 During the precheck pass, any host in the `printer` group is asked over SSH
@@ -172,6 +203,25 @@ loopback, since it is not reachable from the network — before anything is
 built. If the
 printer is busy, the host is **skipped** (not failed). Pass `--force` to
 override and deploy regardless.
+
+### NVIDIA game check (talos)
+
+Activating another NVIDIA driver version swaps the userspace libraries while the
+old kernel module stays loaded until a reboot, so anything that then opens the
+GPU fails. A host with `NvidiaGameCheck` (`nvidia.go`) is therefore **skipped**
+(not failed) when both hold:
+
+- the driver version in the new system differs from the one behind the host's
+  `/run/opengl-driver`, and
+- Steam is running a game: it starts each one, non-Steam shortcuts included,
+  under a process named `reaper`. A launcher started from Steam (Battle.net)
+  counts as a game for as long as it is open. Games started outside Steam are
+  not seen.
+
+It is checked in the precheck pass, before anything is built, and in `safe` mode
+again right before activation, since a game may have started during the build. If
+the host cannot be asked about games, it is skipped. `--mode boot` activates
+nothing and is not checked. Pass `--force` to override.
 
 ## Precheck pass
 
@@ -195,6 +245,8 @@ This decides these things before the first build runs:
   a reboot from an earlier one.
 - **Mid-print** printer hosts are skipped without having built the most
   expensive closure in the fleet first. `--force` overrides.
+- **Hosts mid-game** that would get another NVIDIA driver version are skipped.
+  `--force` overrides.
 - **Unreachable** hosts fail in seconds instead of after a multi-minute build.
 - **VMs** their parent does not declare fail; VMs whose parent failed or was
   skipped here are skipped.
@@ -348,7 +400,8 @@ Per host, once its closure is already on the target:
 6. Persist: nix-env --set + switch-to-config boot  │
 7. Disarm watchdog                                ─┘
 
-8. Reboot if needed (per the decision table above) + k8s health (if applicable)
+8. Reboot if needed (per the decision table above; k3s nodes drained first)
+   + k8s health (if applicable)
 ```
 
 A host the precheck found already up to date skips straight to step 8, since it

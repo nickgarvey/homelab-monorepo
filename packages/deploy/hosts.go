@@ -30,7 +30,10 @@ type Host struct {
 	CephHealthCheck bool
 	// OpenBaoHealthCheck gates the deploy on the OpenBao Raft cluster: see openbao.go.
 	OpenBaoHealthCheck bool
-	Groups             []string
+	// NvidiaGameCheck skips the host if the deploy would change its NVIDIA
+	// driver version while a game is running: see nvidia.go.
+	NvidiaGameCheck bool
+	Groups          []string
 	// Default hosts are deployed when --hosts is not given. The rest are still
 	// built on such a run, and deployed only when named in --hosts.
 	Default    bool
@@ -114,7 +117,8 @@ var AllHosts = []Host{
 	{
 		Name: "talos", FlakeName: "talos",
 		Order: 21, Groups: []string{"workstation"}, Default: true,
-		ConnChecks: []ConnCheck{CheckSSH, CheckPingGateway},
+		NvidiaGameCheck: true,
+		ConnChecks:      []ConnCheck{CheckSSH, CheckPingGateway},
 	},
 	{
 		Name: "lydia", FlakeName: "lydia",
@@ -131,6 +135,11 @@ var AllHosts = []Host{
 	{
 		Name: "dovahkiin", FlakeName: "dovahkiin",
 		Order: 40, Groups: []string{"workstation"}, Default: false,
+		ConnChecks: []ConnCheck{CheckSSH},
+	},
+	{
+		Name: "winterhold", FlakeName: "winterhold",
+		Order: 41, Groups: []string{"workstation"}, Default: false,
 		ConnChecks: []ConnCheck{CheckSSH},
 	},
 	{

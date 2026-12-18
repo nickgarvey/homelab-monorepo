@@ -30,6 +30,9 @@ const (
 type Toplevel struct {
 	Drv string `json:"drv"`
 	Out string `json:"out"`
+	// NvidiaVersion is the NVIDIA driver version in the system; only evaluated
+	// for hosts with NvidiaGameCheck.
+	NvidiaVersion string `json:"nvidia"`
 }
 
 // ResolveToplevels returns each host's toplevel derivation and output path,
@@ -122,11 +125,17 @@ func resolveToplevel(ctx context.Context, r Runner, h Host) (Toplevel, error) {
 // and a dirty tree disables it), and the concurrent evals otherwise contend on
 // its sqlite lock and log "database is busy" for every host.
 func EvalArgv(h Host) []string {
+	attr, apply := ".config.system.build.toplevel", "t: { drv = t.drvPath; out = t.outPath; }"
+	if h.NvidiaGameCheck {
+		attr = ".config"
+		apply = "c: let t = c.system.build.toplevel; in " +
+			"{ drv = t.drvPath; out = t.outPath; nvidia = c.hardware.nvidia.package.version; }"
+	}
 	return []string{
 		"nix", "eval", "--json",
 		"--option", "eval-cache", "false",
-		".#nixosConfigurations." + h.FlakeName + ".config.system.build.toplevel",
-		"--apply", "t: { drv = t.drvPath; out = t.outPath; }",
+		".#nixosConfigurations." + h.FlakeName + attr,
+		"--apply", apply,
 	}
 }
 

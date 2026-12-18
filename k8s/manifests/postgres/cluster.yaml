@@ -13,6 +13,11 @@ spec:
   # behind, so committed writes are lost when the old primary is rewound.
   # If the node goes down, Postgres is down until it is back.
   instances: 1
+  # No PodDisruptionBudget: with one instance it can only refuse eviction, which
+  # would stall the deploy tool's drain before a reboot. Evicted, the pod
+  # restarts on another node (the ceph-rbd volume follows), down for about a
+  # minute rather than for the whole reboot.
+  enablePDB: false
   # Pinned minor, so an image bump is a reviewed change rather than a pull.
   imageName: ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie
   storage:

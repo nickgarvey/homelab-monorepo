@@ -23,6 +23,9 @@ type Plan struct {
 	// UpToDate reports that the host already runs SystemPath and already boots
 	// it, so building and copying the closure would be a no-op.
 	UpToDate bool
+	// NvidiaVersion is the driver version the deploy would activate, for hosts
+	// with NvidiaGameCheck; "" turns that check off.
+	NvidiaVersion string
 }
 
 // PrecheckResult is one host's outcome from the precheck pass.
@@ -31,7 +34,8 @@ type PrecheckResult struct {
 	Plan Plan
 	// Skip means the host is not deployed this run.
 	Skip bool
-	// Failed distinguishes a fault (unreachable) from a policy skip (printing).
+	// Failed distinguishes a fault (unreachable) from a policy skip (printing,
+	// or gaming across a driver update).
 	// Only meaningful when Skip is set.
 	Failed bool
 	// Reason explains Skip, for the plan table and the summary.
@@ -76,7 +80,7 @@ func PrecheckAll(r Runner, hosts []Host, tops map[string]Toplevel, force bool) [
 
 func precheckHost(r Runner, host Host, top Toplevel, force bool) PrecheckResult {
 	systemPath := top.Out
-	res := PrecheckResult{Host: host, Plan: Plan{SystemPath: top.Out, DrvPath: top.Drv}}
+	res := PrecheckResult{Host: host, Plan: Plan{SystemPath: top.Out, DrvPath: top.Drv, NvidiaVersion: top.NvidiaVersion}}
 
 	// Unreachable is a failure, not a skip: the same as today, just discovered
 	// before the build instead of after it.
@@ -96,6 +100,13 @@ func precheckHost(r Runner, host Host, top Toplevel, force bool) PrecheckResult 
 		if !idle {
 			res.Skip = true
 			res.Reason = fmt.Sprintf("print active (state=%s), --force to override", state)
+			return res
+		}
+	}
+
+	if !force {
+		if reason, blocked := nvidiaGameBlocks(r, host, res.Plan); blocked {
+			res.Skip, res.Reason = true, reason
 			return res
 		}
 	}

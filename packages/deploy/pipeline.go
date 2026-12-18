@@ -44,8 +44,9 @@ const (
 	StatusCopyFailed
 	StatusDeployFailed
 	StatusCancelled
-	// StatusSkipped is a VM not attempted because its parent failed: see
-	// parentGate. Not a failure of its own.
+	// StatusSkipped is a VM not attempted because its parent failed (see
+	// parentBlocks), or a host on which a game started before its NVIDIA driver
+	// could be updated (see nvidiaGameBlocks). Not a failure of its own.
 	StatusSkipped
 )
 
@@ -314,6 +315,16 @@ func drainActivations(
 		if p.Host.Parent != "" && !awaitVMAfterParent(ctx, p.Host) {
 			fail(p)
 			return
+		}
+		// The precheck asked the same, but a game may have started during the
+		// build.
+		if !ctx.Force {
+			if reason, blocked := nvidiaGameBlocks(ctx.Runner, p.Host, p.Plan); blocked {
+				say("[activate] ⊘ %s: %s; not deploying it\n", p.Host.Name, reason)
+				res.skip(p.Host.Name, StatusSkipped, reason)
+				dropSSHMaster(ctx.Runner, p.Host)
+				return
+			}
 		}
 		ok := Deploy(ctx, p.Host, ModeSafe, p.Plan)
 		// Close this host's master now that nothing else will talk to it.

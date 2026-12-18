@@ -45,8 +45,9 @@ type DeployContext struct {
 	// trimmed. Empty means unknown, which isLocalHost treats as "cannot rule
 	// out that the target is this machine".
 	LocalMachineID string
-	// Force skips the safety gates that refuse a deploy: the OpenBao Raft gate
-	// (see openbao.go) here, the printer check in the precheck pass.
+	// Force skips the safety gates that refuse a deploy: the OpenBao Raft
+	// gate (openbao.go), the printer check (printer.go) and the NVIDIA game
+	// check (nvidia.go).
 	Force bool
 	// rebootedHosts names the hosts this run has rebooted, so a VM deployed
 	// after its parent knows to wait for itself to come back. Written and read
@@ -537,6 +538,18 @@ const (
 )
 
 func rebootAndWait(ctx *DeployContext, host Host) bool {
+	if host.K8sHealthCheck {
+		if !drainNode(ctx, host) {
+			uncordonNode(ctx, host)
+			msg := fmt.Sprintf("%s not rebooted: drain failed; reboot owed", host.Name)
+			fmt.Printf("  ✗ %s\n", msg)
+			ctx.appendWarning(msg)
+			return false
+		}
+		// Uncordoned however the reboot goes: a node left cordoned after a
+		// failed run would quietly keep the cluster a node short.
+		defer uncordonNode(ctx, host)
+	}
 	fmt.Printf("  Rebooting %s...\n", host.FQDN())
 	// SSH will drop; ignore errors. Not retried, for the same reason: the
 	// connection dying here is the expected outcome, not a fault to redial.

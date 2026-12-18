@@ -43,7 +43,7 @@ func parseArgs(argv []string) (CLIArgs, error) {
 	hostsCSV := fs.String("hosts", "", hostsFlagUsage(AllHosts))
 	modeStr := fs.String("mode", "safe", "Deploy mode: safe|switch|boot")
 	rebootStr := fs.String("reboot", "never", "Reboot behavior: never|auto|always|ask (-mode boot allows only never|always)")
-	force := fs.Bool("force", false, "Skip safety gates (active print on printer hosts, OpenBao Raft quorum)")
+	force := fs.Bool("force", false, "Skip safety gates (active print on printer hosts, NVIDIA driver update during a game, OpenBao Raft quorum)")
 	self := fs.Bool("self", false, "Deploy to the host running this command (equivalent to -hosts $(hostname))")
 	build := fs.Bool("build", false, "Only build configurations for the selected hosts; do not deploy or activate anything")
 	copyJobs := fs.Int("copy-jobs", defaultCopyJobs, "Concurrent closure copies")
@@ -203,6 +203,13 @@ func run() int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		return 1
+	}
+	if args.Mode == ModeBoot {
+		// Nothing is activated, so the running driver is left alone.
+		for name, t := range paths {
+			t.NvidiaVersion = ""
+			paths[name] = t
+		}
 	}
 	extraDrvs := make([]string, 0, len(buildOnly))
 	for _, h := range buildOnly {
