@@ -143,6 +143,23 @@ a reboot, or list it as a follow-up. The human decides when hosts reboot. Only
 raise a reboot when the task itself cannot finish without one (e.g. a kernel
 module or kernel parameter the change depends on).
 
+## Branches and landing
+
+`main` is the only long-lived branch; there is no `dev`. Several agents work
+on the repo at once, so:
+
+1. Do every change, however small, on its own branch in a fresh worktree
+   under `.claude/worktrees/`, branched from `main`. Commits there can be
+   messy.
+2. When the work is finished, consolidate the branch into one commit per
+   piece of work (one ticket, one commit) in the shape below, and check that the consolidated tree is identical to
+   the one you tested (`git diff <old-tip> <new-tip>` is empty).
+3. Rebase onto the latest `main` and land by fast-forward only: `git fetch .
+   <branch>:main`, or `git merge --ff-only <branch>` in the checkout that has
+   `main`. Confirm with `git log --oneline -3 main`.
+
+Agents never push; the human pushes `main`.
+
 ## Commit messages
 
 Use this shape, with the subject on the first line:
