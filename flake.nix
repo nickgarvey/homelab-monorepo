@@ -102,6 +102,7 @@
       (import ./agents/outputs.nix inputs)
       (import ./factory/outputs.nix inputs)
       (import ./pki/outputs.nix inputs)
+      (import ./k8s/outputs.nix inputs)
       (import ./modules/desktop/wow/outputs.nix inputs)
     ];
 }

@@ -1,0 +1,158 @@
+# Vector on every node: tails each container's log file under /var/log/pods,
+# strips secrets and ships the lines to VictoriaLogs (configmap.yaml) as
+# spiffe://home.garvey.sh/ns/vector/sa/vector.
+#
+# The JWT-SVID: spiffe-helper keeps it in /run/vector-token. Vector reads it
+# through its directory secret backend, which it resolves only when it loads
+# its config, so that directory is also a config path (--config-dir) and
+# --watch-config reloads Vector each time spiffe-helper writes a new token.
+# The token file has no config extension, so Vector reads nothing else from
+# it.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: vector
+  namespace: vector
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  selector:
+    matchLabels:
+      app: vector
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: vector
+        app.kubernetes.io/managed-by: ngarvey-homelab
+    spec:
+      serviceAccountName: vector
+      # Every node, the control-plane nodes included.
+      tolerations:
+        - operator: Exists
+      # Lets Vector send what it holds in memory before it stops; the disk
+      # buffer keeps the rest for the next pod.
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        # Native sidecar: starts before Vector and keeps the token fresh. Its
+        # startup probe passes once the token file is written, so Vector never
+        # starts without one.
+        - name: spiffe-helper
+          image: ghcr.io/spiffe/spiffe-helper:0.11.0
+          restartPolicy: Always
+          args: ["-config", "/etc/spiffe-helper/helper.conf"]
+          securityContext:
+            # Same user as Vector, which reads the token (mode 0600).
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: spiffe-workload-api
+              mountPath: /spiffe-workload-api
+              readOnly: true
+            - name: spiffe-helper-config
+              mountPath: /etc/spiffe-helper
+              readOnly: true
+            - name: token
+              mountPath: /run/vector-token
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: 8081
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8081
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: vector
+          # Upstream image, pinned; the same version as nixpkgs' vector, which
+          # the flake check vector-k8s-config tests the transforms with.
+          image: timberio/vector:0.63.0-distroless-libc
+          args:
+            # Both files of configmap.yaml. A directory, as in Vector's Helm
+            # chart: the kubelet updates a ConfigMap by swapping a symlink
+            # inside it, which a watch on the directory sees.
+            - --config-dir=/etc/vector
+            - --config-dir=/run/vector-token
+            - --watch-config
+          env:
+            # kubernetes_logs tails only this node's pods.
+            - name: VECTOR_SELF_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # The API server by name: Vector's Kubernetes client fails the
+            # hostname check on the IPv6 service address the kubelet sets
+            # (fd43::1, "hostname mismatch"), though the certificate holds both.
+            - name: KUBERNETES_SERVICE_HOST
+              value: kubernetes.default.svc.cluster.local
+          securityContext:
+            # The log files are root's, mode 0640. As their owner, root reads
+            # them without any capability.
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: metrics
+              containerPort: 9598
+          volumeMounts:
+            - name: config
+              mountPath: /etc/vector
+              readOnly: true
+            - name: token
+              mountPath: /run/vector-token
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/vector
+            - name: pod-logs
+              mountPath: /var/log/pods
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: config
+          configMap:
+            name: vector
+        - name: token
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        # File checkpoints and the disk buffer, kept across pod restarts.
+        - name: data
+          hostPath:
+            path: /var/lib/vector-k8s
+            type: DirectoryOrCreate
+        - name: pod-logs
+          hostPath:
+            path: /var/log/pods
+            type: Directory
+        # The SPIRE agent's Workload API socket.
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true
+        - name: spiffe-helper-config
+          configMap:
+            name: vector-spiffe-helper

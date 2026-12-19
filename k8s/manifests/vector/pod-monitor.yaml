@@ -1,0 +1,16 @@
+# Vector's own metrics (vector_*: events in and out, sink errors, buffer
+# size) from every DaemonSet pod.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: vector
+  namespace: vector
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  selector:
+    matchLabels:
+      app: vector
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 60s

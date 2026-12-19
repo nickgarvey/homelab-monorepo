@@ -1,0 +1,137 @@
+# Vector's config, in two files Vector merges:
+#
+# - vector.yaml: where logs come from (every container's log file on the
+#   node) and where they go (VictoriaLogs, behind a disk buffer).
+# - transforms.yaml: what happens in between, the record VictoriaLogs
+#   stores and the secret stripping. The flake check vector-k8s-config
+#   (k8s/outputs.nix) runs the unit tests in tests/transforms.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vector
+  namespace: vector
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+data:
+  vector.yaml: |
+    # A hostPath (daemonset.yaml): the file checkpoints and the disk buffer
+    # survive a pod restart.
+    data_dir: /var/lib/vector
+
+    # The JWT-SVID spiffe-helper keeps in /run/vector-token. Vector reads it
+    # when it loads this config, and reloads when the file changes.
+    secret:
+      spiffe:
+        type: directory
+        path: /run/vector-token
+        remove_trailing_whitespace: true
+
+    sources:
+      # Every container's log file under /var/log/pods on this node, with the
+      # pod's metadata from the API server.
+      pods:
+        type: kubernetes_logs
+        use_apiserver_cache: true
+      vector_metrics:
+        type: internal_metrics
+
+    sinks:
+      # https://docs.victoriametrics.com/victorialogs/data-ingestion/vector/
+      # The http sink to /insert/jsonline rather than the elasticsearch sink:
+      # only the http sink has bearer auth. It sends Content-Type
+      # application/x-ndjson.
+      victorialogs:
+        type: http
+        inputs: [redact]
+        uri: https://logs.home.garvey.sh/insert/jsonline?_msg_field=_msg&_time_field=_time&_stream_fields=source,host
+        method: post
+        encoding:
+          codec: json
+        framing:
+          method: newline_delimited
+        compression: gzip
+        auth:
+          strategy: bearer
+          token: SECRET[spiffe.jwt_svid.token]
+        batch:
+          max_bytes: 4194304
+          timeout_secs: 2
+        # Logs wait on the node while VictoriaLogs is unreachable. When the
+        # buffer is full Vector stops reading the log files; kubelet rotates
+        # them at 10Mi, so a long outage loses the oldest lines of busy pods.
+        buffer:
+          type: disk
+          max_size: 2147483648
+          when_full: block
+        # A failed check would only log; the buffer covers an outage.
+        healthcheck:
+          enabled: false
+
+      prometheus:
+        type: prometheus_exporter
+        inputs: [vector_metrics]
+        address: "[::]:9598"
+
+  transforms.yaml: |
+    transforms:
+      # The record VictoriaLogs stores, in the field scheme every log sender
+      # shares: source and host are the stream fields (the sink's
+      # _stream_fields), the rest are ordinary fields. The pod's other
+      # metadata (labels, annotations, UIDs) is dropped.
+      shape:
+        type: remap
+        inputs: [pods]
+        source: |
+          k = object!(.kubernetes)
+          . = {
+            "_msg": .message,
+            "_time": .timestamp,
+            "source": "k8s",
+            "host": k.pod_node_name,
+            "namespace": k.pod_namespace,
+            "pod": k.pod_name,
+            "container": k.container_name,
+            "stream": .stream,
+          }
+          app = k.pod_labels."app.kubernetes.io/name" || k.pod_labels.app
+          if app != null {
+            .app = app
+          }
+
+      # Strips known secret patterns from every field before it leaves the
+      # node. The source is an exact copy of modules/services/log-redact.vrl,
+      # which the hosts' vector-agent uses; the flake check vector-k8s-config
+      # (k8s/outputs.nix) fails if the two differ, so change that file and
+      # copy it here.
+      redact:
+        type: remap
+        inputs: [shape]
+        source: |
+          # Strips known secret patterns from every string field of a log event before
+          # it leaves the host (modules/services/vector-agent.nix). Each line is one
+          # pattern and what replaces it; add patterns here.
+          . = map_values(., recursive: true) -> |v| {
+            if is_string(v) {
+              s = string!(v)
+              # PEM private keys, to the END line or, if cut off, the end of the field.
+              s = replace(s, r'-----BEGIN [A-Z ]*PRIVATE KEY-----(?s:.*?)(-----END [A-Z ]*PRIVATE KEY-----|\z)', "[REDACTED PRIVATE KEY]")
+              # JWTs (JWT-SVIDs, OIDC tokens, k8s service account tokens).
+              s = replace(s, r'\beyJ[A-Za-z0-9_-]{4,}\.eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*', "[REDACTED JWT]")
+              # Authorization header values.
+              s = replace(s, r'(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}', "$1 [REDACTED]")
+              # Passwords in URLs (scheme://user:password@host).
+              s = replace(s, r'(?i)\b([a-z][a-z0-9+.-]*://[^/\s:@]+):[^/\s@]+@', "$1:[REDACTED]@")
+              # age secret keys (sops).
+              s = replace(s, r'AGE-SECRET-KEY-1[0-9A-Z]{58}', "[REDACTED AGE KEY]")
+              # AWS (and RGW STS) access key IDs.
+              s = replace(s, r'\b(AKIA|ASIA)[A-Z0-9]{16}\b', "[REDACTED AWS KEY ID]")
+              # Tokens with a well-known prefix: GitHub, Anthropic/OpenAI-style sk- keys.
+              s = replace(s, r'\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,})', "[REDACTED TOKEN]")
+              # key=value and key: value pairs whose key names a secret (covers AWS
+              # secret keys, client secrets, passwords on command lines).
+              s = replace(s, r'(?i)\b([a-z0-9_-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key))(["\x27]?\s*[:=]\s*["\x27]?)[^\s"\x27&,;]+', "$1$2[REDACTED]")
+              s
+            } else {
+              v
+            }
+          }

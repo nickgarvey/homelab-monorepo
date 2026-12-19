@@ -1,0 +1,96 @@
+# Unit tests for configmap.yaml's transforms.yaml, run by the flake check
+# vector-k8s-config (k8s/outputs.nix): `nix build .#checks.x86_64-linux.vector-k8s-config`.
+# Not a Kubernetes manifest; `kubectl apply -f manifests/vector/` does not
+# read this directory.
+
+# Stands in for the kubernetes_logs source, which needs a cluster.
+sources:
+  pods:
+    type: demo_logs
+    format: json
+
+tests:
+  - name: a pod's line becomes the shared record shape
+    inputs:
+      - insert_at: shape
+        type: vrl
+        source: |
+          . = {
+            "message": "listening on :8080",
+            "timestamp": t'2026-12-18T10:00:00Z',
+            "stream": "stderr",
+            "file": "/var/log/pods/x/y/0.log",
+            "kubernetes": {
+              "pod_namespace": "zot",
+              "pod_name": "zot-0",
+              "container_name": "zot",
+              "pod_node_name": "zah",
+              "pod_uid": "1234",
+              "pod_labels": {"app.kubernetes.io/name": "zot", "pod-template-hash": "abc"},
+            },
+          }
+    outputs:
+      - extract_from: redact
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(., {
+                "_msg": "listening on :8080",
+                "_time": t'2026-12-18T10:00:00Z',
+                "source": "k8s",
+                "host": "zah",
+                "namespace": "zot",
+                "pod": "zot-0",
+                "container": "zot",
+                "stream": "stderr",
+                "app": "zot",
+              })
+
+  - name: app falls back to the app label, and is absent without either
+    inputs:
+      - insert_at: shape
+        type: vrl
+        source: |
+          . = {"message": "a", "timestamp": t'2026-12-18T10:00:00Z', "stream": "stdout",
+               "kubernetes": {"pod_namespace": "n", "pod_name": "p", "container_name": "c",
+                              "pod_node_name": "fus", "pod_labels": {"app": "celler"}}}
+      - insert_at: shape
+        type: vrl
+        source: |
+          . = {"message": "b", "timestamp": t'2026-12-18T10:00:00Z', "stream": "stdout",
+               "kubernetes": {"pod_namespace": "n", "pod_name": "p", "container_name": "c",
+                              "pod_node_name": "fus"}}
+    outputs:
+      - extract_from: redact
+        conditions:
+          - type: vrl
+            source: |
+              if ._msg == "a" { assert_eq!(.app, "celler") } else { assert!(!exists(.app)) }
+
+  - name: secrets in a pod's line are stripped before the sink
+    inputs:
+      - insert_at: shape
+        type: vrl
+        source: |
+          . = {
+            "message": "GET /x Authorization: Bearer abcdefgh12345678 token=s3cr3tvalue url=postgres://app:hunter2@db:5432/app jwt=eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln key AKIAABCDEFGHIJKLMNOP AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+            "timestamp": t'2026-12-18T10:00:00Z',
+            "stream": "stdout",
+            "kubernetes": {"pod_namespace": "n", "pod_name": "p", "container_name": "c", "pod_node_name": "joor"},
+          }
+    outputs:
+      - extract_from: redact
+        conditions:
+          - type: vrl
+            source: |
+              m = string!(._msg)
+              assert!(!contains(m, "abcdefgh12345678"), m)
+              assert!(!contains(m, "s3cr3tvalue"), m)
+              assert!(!contains(m, "hunter2"), m)
+              assert!(!contains(m, "eyJzdWIiOiJ4In0"), m)
+              assert!(!contains(m, "AKIAABCDEFGHIJKLMNOP"), m)
+              assert!(!contains(m, "AGE-SECRET-KEY-1Q"), m)
+              assert!(contains(m, "GET /x"), m)
+              assert!(contains(m, "postgres://app:[REDACTED]@db:5432/app"), m)
+              assert_eq!(.namespace, "n")
+              assert_eq!(.host, "joor")

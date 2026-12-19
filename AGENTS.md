@@ -37,7 +37,7 @@ Refer to it only as "equipment-business (that repo's deploy/k8s)".
 ## The flake
 
 There is one flake, at the repo root, with one `flake.lock`. `hosts/`,
-`devshells/`, `packages/`, `firmware/`, `agents/`, `factory/`, `pki/` and `modules/desktop/wow/`
+`devshells/`, `packages/`, `firmware/`, `agents/`, `factory/`, `pki/`, `k8s/` and `modules/desktop/wow/`
 each define their outputs in their own `outputs.nix`, and `flake.nix` merges them,
 failing evaluation if two define the same output name. Nix finds the root flake from any subdirectory,
 so `nix run .#deploy` and `nix build .#<pkg>` work from anywhere in the repo.
