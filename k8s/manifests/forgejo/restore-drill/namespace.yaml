@@ -1,0 +1,8 @@
+# The Forgejo restore drill's scratch namespace (../README.md, "Restore
+# drill"). Everything in it is a copy; the drill ends by deleting it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: forgejo-restore-test
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab

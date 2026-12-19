@@ -206,8 +206,186 @@ kubectl -n forgejo rollout restart deploy/forgejo
   ```
 - **Restarts** take Forgejo down for a few seconds: one replica, `Recreate`,
   because the volume is ReadWriteOnce.
-- **Backups:** postgres is in its daily backups (`manifests/postgres/README.md`);
-  the bucket and the volume are ait nix-eWI6l.1.5.
+- **Backups:** below.
+
+## Backups
+
+Each store is backed up by a path that already covers every app; nothing here
+opts in.
+
+| State | Backed up by | When, how long |
+|---|---|---|
+| `forgejo-data` | the ceph-backup worker (`manifests/ceph-backup`), which snapshots every RBD image in Ceph: Kopia snapshot tagged `namespace:forgejo` `pvc:forgejo-data` | daily from 10:00 UTC, 14 daily snapshots, on Garage and copied to Storj |
+| bucket `forgejo` | the same worker, which reads every bucket of the `k8s` RGW account except `celler`: Kopia snapshot tagged `bucket:forgejo`, taken after the volume's in the same run | as above |
+| database `forgejo` | the shared postgres's backups (`manifests/postgres/README.md`, "Backups"): a base backup of the whole cluster and continuous WAL, so any point in time | base backup daily at 03:00 UTC, 14 days |
+| `SECRET_KEY` and the other secrets | `secrets/openbao/forgejo/forgejo.yaml` in git | — |
+
+`docs/ceph-backup.md` covers the worker's snapshots and its alerts: an item
+not backed up for a day, or never, fires `CephBackupNotCovered` or its
+siblings. To see when each was last backed up:
+
+```sh
+homelab_ceph_backup_last_success_timestamp_seconds{kind="rbd",name="forgejo/forgejo-data"}
+homelab_ceph_backup_last_success_timestamp_seconds{kind="rgw",name="forgejo"}
+```
+
+Each copy is crash-consistent on its own, and the three are taken at
+different times. A restore lines them up on the volume's snapshot: the
+database is recovered to a minute before it, so every repository the database
+knows is on the volume, and the bucket snapshot of the same run is newer
+still, so every object the database refers to is in it. The bucket copy holds
+object names and contents only (`docs/ceph-backup.md`), which is all Forgejo
+reads back. `secret-key` decrypts what Forgejo encrypted in the database (2FA,
+OAuth2 client secrets, mirror credentials): a restore keeps the one in
+OpenBao.
+
+## Restore drill
+
+Brings up a second Forgejo in the namespace `forgejo-restore-test` on copies
+of all three stores, checks it, and deletes it. Nothing live is written to;
+the live postgres and Forgejo are only read. The manifests are in
+`restore-drill/`, which `kubectl apply -f manifests/forgejo/` does not apply.
+Commands run from `k8s/` unless they say "on a storage node" (joor, zah or
+frul). About half an hour.
+
+1. Pick the snapshots. On a storage node, the newest volume and bucket
+   snapshots with their start times:
+   ```sh
+   sudo ceph-restore-kopia snapshot list --all --json | jq -r '.[]
+     | select((.tags["tag:namespace"] == "forgejo" and .tags["tag:pvc"] == "forgejo-data")
+              or .tags["tag:bucket"] == "forgejo")
+     | "\(.startTime) \(.id) \(.tags["tag:pvc"] // .tags["tag:bucket"])"' | sort | tail -4
+   ```
+   Take a `forgejo-data` snapshot (`DATA_SNAP`) and the `forgejo` bucket
+   snapshot right after it (`BUCKET_SNAP`, the same run). The database
+   target is a minute before the volume snapshot started:
+   ```sh
+   TARGET=$(date -u -d "<DATA_SNAP startTime> - 1 minute" '+%Y-%m-%d %H:%M:%S+00')
+   ```
+   It must be inside the postgres recovery window:
+   `kubectl -n postgres get objectstore postgres-backups -o jsonpath='{.status.serverRecoveryWindow}'`.
+   Note the live numbers to compare with later (read-only):
+   ```sh
+   kubectl -n postgres exec postgres-1 -c postgres -- psql -U postgres -d forgejo -Atc \
+     'select (select count(*) from repository), (select count(*) from "user"), (select count(*) from issue), (select count(*) from attachment), (select count(*) from lfs_meta_object)'
+   ```
+2. Namespace and empty volumes, then fill the volumes. `ceph-restore` takes
+   any snapshot ID, so the bucket snapshot goes onto a volume too:
+   ```sh
+   kubectl apply -f manifests/forgejo/restore-drill/namespace.yaml -f manifests/forgejo/restore-drill/pvcs.yaml
+   ```
+   On a storage node:
+   ```sh
+   sudo ceph-restore forgejo-restore-test forgejo-data <DATA_SNAP>
+   sudo ceph-restore forgejo-restore-test forgejo-bucket <BUCKET_SNAP>
+   ```
+   (Size `forgejo-bucket` in `pvcs.yaml` to at least
+   `sudo radosgw-admin bucket stats --bucket forgejo`'s size first.)
+3. The database: the whole shared postgres, recovered to `TARGET` into the
+   scratch cluster `forgejo-db` (as in `manifests/postgres/README.md`,
+   "Restore"). Copy in the backup bucket's key, then apply:
+   ```sh
+   kubectl -n postgres get secret postgres-backups-s3 -o json \
+     | jq '{apiVersion,kind,type,data,metadata:{name:.metadata.name,namespace:"forgejo-restore-test"}}' \
+     | kubectl apply -f -
+   kubectl apply -f manifests/forgejo/restore-drill/objectstore.yaml
+   sed "s/TARGET_TIME/$TARGET/" manifests/forgejo/restore-drill/cluster.yaml | kubectl apply -f -
+   kubectl -n forgejo-restore-test wait --for=condition=Ready cluster/forgejo-db --timeout=30m
+   kubectl -n forgejo-restore-test logs forgejo-db-1 -c postgres | grep -i 'recovery stopping'
+   ```
+   The last line shows the transaction recovery stopped before, at `TARGET`.
+4. A password for the restored `forgejo` role (it logs in with a certificate
+   on the live cluster) and fresh Forgejo secrets, in the Secret
+   `forgejo-drill-secrets`:
+   ```sh
+   D=$(mktemp -d)
+   for s in SECRET_KEY INTERNAL_TOKEN JWT_SECRET LFS_JWT_SECRET; do
+     f=$(echo "$s" | tr A-Z_ a-z-)
+     nix run ..#forgejo -- generate secret "$s" > "$D/$f"
+   done
+   openssl rand -hex 24 | tr -d '\n' > "$D/db-password"
+   kubectl -n forgejo-restore-test exec -i forgejo-db-1 -c postgres -- \
+     psql -U postgres -v ON_ERROR_STOP=1 -v pw="$(cat "$D/db-password")" <<'SQL'
+   ALTER ROLE forgejo PASSWORD :'pw';
+   SQL
+   kubectl -n forgejo-restore-test create secret generic forgejo-drill-secrets --from-file="$D"
+   rm -r "$D"
+   ```
+5. Forgejo on the copies. Its `app.ini` (`restore-drill/configmap.yaml`)
+   turns off mirrors and sends webhooks only to loopback, so the copy acts on
+   nothing outside the namespace:
+   ```sh
+   kubectl apply -f manifests/forgejo/restore-drill/configmap.yaml -f manifests/forgejo/restore-drill/deployment.yaml
+   kubectl -n forgejo-restore-test rollout status deploy/forgejo
+   kubectl -n forgejo-restore-test exec deploy/forgejo -- forgejo admin user create --admin \
+     --username drill-admin --email drill-admin@localhost.invalid --random-password --must-change-password=false
+   kubectl -n forgejo-restore-test port-forward deploy/forgejo 3000:3000 &
+   ```
+6. Check it:
+   - `kubectl -n forgejo-restore-test exec deploy/forgejo -- forgejo doctor check --run check-db-version,check-db-consistency,storages,synchronize-repo-heads`
+     passes. `storages` prints how many attachments, LFS objects and avatars
+     are in the restored bucket; they and the counts of
+     ```sh
+     kubectl -n forgejo-restore-test exec forgejo-db-1 -c postgres -- psql -U postgres -d forgejo -Atc \
+       'select (select count(*) from repository), (select count(*) from "user"), (select count(*) from issue), (select count(*) from attachment), (select count(*) from lfs_meta_object)'
+     ```
+     match the live numbers from step 1, less what changed since the snapshot.
+   - At http://localhost:3000, signed in as `drill-admin` with the printed
+     password: Site administration lists every repository and user; an issue
+     with an attachment shows it, and avatars load.
+   - Every repository clones and is whole, with the refs live had at the
+     snapshot (`git ls-remote` against `ssh://git@git.home.garvey.sh/<owner>/<repo>.git`
+     for live):
+     ```sh
+     git clone --mirror http://drill-admin:<password>@localhost:3000/<owner>/<repo>.git /tmp/drill-<repo>.git
+     git -C /tmp/drill-<repo>.git fsck --full
+     git -C /tmp/drill-<repo>.git lfs fetch --all     # repositories with LFS
+     ```
+   Expected: 2FA and the Authelia login do not work here (the drill's
+   `SECRET_KEY` is not the live one, and the login source points at
+   git.home.garvey.sh).
+7. Clean up, and note the drill below:
+   ```sh
+   kill %1
+   kubectl delete namespace forgejo-restore-test    # the copies' volumes go with it
+   rm -rf /tmp/drill-*.git
+   ```
+
+Drills done: none yet.
+
+## Restore
+
+The drill's steps 1 to 3 make the copies; these put them back into the live
+Forgejo. Restore only the stores that were lost or damaged, but keep them
+lined up as in "Backups": a database recovered past the volume's snapshot
+can refer to repositories and commits the volume does not have.
+
+1. Stop Forgejo: `kubectl -n forgejo scale deploy/forgejo --replicas=0`.
+2. Drill step 1 for `DATA_SNAP`, `BUCKET_SNAP` and `TARGET`. For the database
+   alone, `TARGET` can instead be any time in the recovery window, such as
+   just before a bad change.
+3. Volume, on a storage node: `sudo ceph-restore forgejo forgejo-data <DATA_SNAP>`
+   (`docs/ceph-backup.md`, section 2).
+4. Database: drill steps 2 (namespace only) and 3 for the scratch cluster,
+   then replace the live database's contents with its `forgejo` database:
+   ```sh
+   kubectl -n forgejo-restore-test exec forgejo-db-1 -c postgres -- pg_dump -U postgres -Fc forgejo > forgejo.dump
+   kubectl -n postgres exec -i postgres-1 -c postgres -- psql -U postgres -d forgejo -v ON_ERROR_STOP=1 <<'SQL'
+   DROP SCHEMA public CASCADE;
+   CREATE SCHEMA public AUTHORIZATION pg_database_owner;
+   SQL
+   kubectl -n postgres exec -i postgres-1 -c postgres -- pg_restore -U postgres -d forgejo --no-owner --role=forgejo --exit-on-error < forgejo.dump
+   ```
+   (The live cluster holds other apps' databases too, so a whole-cluster
+   recovery is not the way back for one app.)
+5. Bucket, if its objects were lost: `docs/ceph-backup.md`, section 3, with
+   bucket `forgejo` and `BUCKET_SNAP`, using `rclone copy`. Objects newer than
+   the database are left as orphans, which `forgejo doctor check --run
+   storages` reports.
+6. Start Forgejo (`kubectl -n forgejo scale deploy/forgejo --replicas=1`),
+   run the doctor checks of drill step 6 in it, sign in and clone a
+   repository. Then `kubectl delete namespace forgejo-restore-test` and
+   `rm forgejo.dump`.
 
 ## Metrics
 

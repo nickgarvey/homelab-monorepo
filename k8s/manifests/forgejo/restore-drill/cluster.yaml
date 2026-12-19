@@ -1,0 +1,35 @@
+# A copy of the shared postgres (every database in it, forgejo among them) at
+# a point in time, recovered from its backups (../README.md, "Restore drill").
+# TARGET_TIME is replaced when applying:
+#   sed "s/TARGET_TIME/$TARGET/" cluster.yaml | kubectl apply -f -
+# No plugins block, so nothing here archives WAL into postgres-backups, and
+# no certificates or pg_hba from manifests/postgres/cluster.yaml: the operator
+# makes its own CA, and its default pg_hba ends in a password rule for every
+# role, which the drill's Forgejo uses.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: forgejo-db
+  namespace: forgejo-restore-test
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  instances: 1
+  enablePDB: false
+  # As manifests/postgres/cluster.yaml.
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie
+  storage:
+    storageClass: ceph-rbd
+    size: 20Gi
+  bootstrap:
+    recovery:
+      source: origin
+      recoveryTarget:
+        targetTime: "TARGET_TIME"
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: postgres-backups
+          serverName: postgres

@@ -1,0 +1,35 @@
+# Empty volumes that `ceph-restore` fills from the ceph-backup snapshots
+# (../README.md, "Restore drill"): forgejo-data from the volume's snapshot,
+# forgejo-bucket from the RGW bucket's. Immediate binding (ceph-rbd), so the
+# RBD images exist as soon as these are applied.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forgejo-data
+  namespace: forgejo-restore-test
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ceph-rbd
+  resources:
+    requests:
+      # As ../pvc.yaml.
+      storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forgejo-bucket
+  namespace: forgejo-restore-test
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ceph-rbd
+  resources:
+    requests:
+      # At least the bucket's size (`radosgw-admin bucket stats --bucket forgejo`).
+      storage: 10Gi

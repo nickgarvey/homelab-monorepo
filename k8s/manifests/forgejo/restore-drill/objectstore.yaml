@@ -1,0 +1,35 @@
+# The postgres backups (manifests/postgres/objectstore.yaml), seen from the
+# drill namespace so the scratch cluster can recover from them. No
+# retentionPolicy: this copy must never prune the bucket. Needs the Secret
+# postgres-backups-s3 copied into the namespace (../README.md, "Restore drill").
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: postgres-backups
+  namespace: forgejo-restore-test
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  configuration:
+    destinationPath: s3://postgres-backups/
+    endpointURL: https://garage.home.garvey.sh
+    s3Credentials:
+      accessKeyId:
+        name: postgres-backups-s3
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: postgres-backups-s3
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+  instanceSidecarConfiguration:
+    env:
+      # Garage rejects the CRC checksums newer boto3 adds by default.
+      - name: AWS_REQUEST_CHECKSUM_CALCULATION
+        value: when_required
+      - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+        value: when_required
+      - name: AWS_DEFAULT_REGION
+        value: garage

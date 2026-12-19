@@ -1,0 +1,127 @@
+# app.ini of the drill's Forgejo (deployment.yaml): ../configmap.yaml's
+# settings, pointed at the restored copies, with nothing that reaches outside
+# the namespace. The secrets are files from the Secret forgejo-drill-secrets,
+# made fresh for each drill (../README.md, "Restore drill").
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: forgejo-drill-config
+  namespace: forgejo-restore-test
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+data:
+  app.ini: |
+    APP_NAME = Forgejo restore drill
+    RUN_USER = git
+    RUN_MODE = prod
+    WORK_PATH = /var/lib/forgejo
+
+    # Plain HTTP on 3000, reached through kubectl port-forward. No SSH.
+    [server]
+    PROTOCOL = http
+    DOMAIN = localhost
+    ROOT_URL = http://localhost:3000/
+    HTTP_ADDR = ::
+    HTTP_PORT = 3000
+    LOCAL_ROOT_URL = http://localhost:3000/
+    DISABLE_SSH = true
+    START_SSH_SERVER = false
+    APP_DATA_PATH = /var/lib/forgejo/data
+    LFS_START_SERVER = true
+    LFS_JWT_SECRET_URI = file:/run/secrets/forgejo/lfs-jwt-secret
+    OFFLINE_MODE = true
+    LANDING_PAGE = login
+
+    # The scratch cluster (cluster.yaml), as the restored forgejo role with a
+    # password set during the drill. The operator's own CA signs the server
+    # certificate, so the connection is encrypted but not verified.
+    [database]
+    DB_TYPE = postgres
+    HOST = forgejo-db-rw:5432
+    NAME = forgejo
+    USER = forgejo
+    PASSWD_URI = file:/run/secrets/forgejo/db-password
+    SSL_MODE = require
+
+    # Fresh values, not the live ones: what the live SECRET_KEY encrypted in
+    # the database (2FA secrets, OAuth2 client secrets, mirror credentials)
+    # does not decrypt here.
+    [security]
+    INSTALL_LOCK = true
+    SECRET_KEY_URI = file:/run/secrets/forgejo/secret-key
+    INTERNAL_TOKEN_URI = file:/run/secrets/forgejo/internal-token
+
+    [oauth2]
+    JWT_SECRET_URI = file:/run/secrets/forgejo/jwt-secret
+
+    [service]
+    DISABLE_REGISTRATION = true
+    SHOW_REGISTRATION_BUTTON = false
+    REQUIRE_SIGNIN_VIEW = true
+    ENABLE_NOTIFY_MAIL = false
+
+    [service.explore]
+    REQUIRE_SIGNIN_VIEW = true
+
+    [openid]
+    ENABLE_OPENID_SIGNIN = false
+    ENABLE_OPENID_SIGNUP = false
+
+    [session]
+    PROVIDER = db
+    COOKIE_SECURE = false
+
+    [mailer]
+    ENABLED = false
+
+    # The copy must not act on the outside world: no mirror pushes or pulls,
+    # and webhooks (including deliveries still queued on the restored
+    # volume) only to loopback, where nothing listens.
+    [mirror]
+    ENABLED = false
+
+    [webhook]
+    ALLOWED_HOST_LIST = loopback
+
+    # The bucket's objects, restored to the forgejo-bucket volume: each kind in
+    # the directory named like its prefix in the live bucket. One section per
+    # kind, because Forgejo refuses [storage] PATH when it starts on an empty
+    # database.
+    [storage]
+    STORAGE_TYPE = local
+
+    [storage.attachments]
+    STORAGE_TYPE = local
+    PATH = /var/lib/forgejo-bucket/attachments
+
+    [storage.lfs]
+    STORAGE_TYPE = local
+    PATH = /var/lib/forgejo-bucket/lfs
+
+    [storage.avatars]
+    STORAGE_TYPE = local
+    PATH = /var/lib/forgejo-bucket/avatars
+
+    [storage.repo-avatars]
+    STORAGE_TYPE = local
+    PATH = /var/lib/forgejo-bucket/repo-avatars
+
+    [storage.repo-archive]
+    STORAGE_TYPE = local
+    PATH = /var/lib/forgejo-bucket/repo-archive
+
+    [actions]
+    ENABLED = false
+
+    [packages]
+    ENABLED = false
+
+    [metrics]
+    ENABLED = false
+
+    [log]
+    MODE = console
+    LEVEL = Info
+
+    [cron.update_checker]
+    ENABLED = false

@@ -1,0 +1,88 @@
+# Forgejo on the restored copies, for the restore drill (../README.md,
+# "Restore drill"): the repositories volume from its backup, the bucket's
+# objects from theirs on a second volume (local storage, same layout as the
+# bucket's prefixes), and the database from the scratch cluster forgejo-db.
+# No SPIFFE, OpenBao, TLS or LoadBalancer: the namespace has none of the
+# live identities, and the drill reaches it with kubectl port-forward. Its
+# app.ini is configmap.yaml; its secrets are the Secret forgejo-drill-secrets,
+# made during the drill.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo
+  namespace: forgejo-restore-test
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: forgejo
+  template:
+    metadata:
+      labels:
+        app: forgejo
+        app.kubernetes.io/managed-by: ngarvey-homelab
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: forgejo
+          # As ../deployment.yaml.
+          image: oci.garvey.sh/forgejo:17.0.3-x00353y
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+              name: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/forgejo/conf
+              readOnly: true
+            - name: secrets
+              mountPath: /run/secrets/forgejo
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/forgejo
+            - name: bucket
+              mountPath: /var/lib/forgejo-bucket
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /api/healthz
+              port: 3000
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: config
+          configMap:
+            name: forgejo-drill-config
+        - name: secrets
+          secret:
+            secretName: forgejo-drill-secrets
+            defaultMode: 0440
+        - name: data
+          persistentVolumeClaim:
+            claimName: forgejo-data
+        - name: bucket
+          persistentVolumeClaim:
+            claimName: forgejo-bucket
+        - name: tmp
+          emptyDir:
+            sizeLimit: 5Gi
