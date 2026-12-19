@@ -17,10 +17,9 @@ The image is nixpkgs `forgejo` (the current release, not `forgejo-lts`) with
 `patches/forgejo-minio-sts-endpoint.patch`, which lets the S3 storage send
 AssumeRoleWithWebIdentity to RGW (`packages/forgejo/outputs.nix`).
 
-Access (D3 in ait nix-eWI6l): `REQUIRE_SIGNIN_VIEW`, registration off, no
-OpenID, no anonymous access to anything. Accounts are the human (Authelia
-OIDC), a break-glass admin and machine accounts, all made by an admin (ait
-nix-eWI6l.1.4). Machines push with their JWT-SVID through a Generic-JWT
+Access (D3 in ait nix-eWI6l): `REQUIRE_SIGNIN_VIEW`, no sign-up form, no
+OpenID, no anonymous access to anything. Accounts are the human (made at the
+first Authelia login) and machine accounts ("Accounts" below). Machines push with their JWT-SVID through a Generic-JWT
 Authorized Integration; Forgejo fetches keys only from
 `spiffe-oidc.home.garvey.sh` (`[authorized_integration] ALLOWED_DOMAINS`).
 Forgejo Actions and the package registry are off.
@@ -53,6 +52,8 @@ Forgejo Actions and the package registry are off.
        internal-token: ...   # forgejo generate secret INTERNAL_TOKEN
        jwt-secret: ...       # forgejo generate secret JWT_SECRET
        lfs-jwt-secret: ...   # forgejo generate secret LFS_JWT_SECRET
+     identity:               # -> kv/k8s/forgejo/forgejo/identity, not mounted
+       oidc-client-secret: ...    # "Accounts" below
    ```
    (`nix run ..#forgejo -- generate secret <NAME>`; `sops edit` creates the
    file.) Then `homelab-secrets tofu apply` (new role `forgejo.forgejo`) and
@@ -80,7 +81,114 @@ Forgejo Actions and the package registry are off.
    curl -sI https://git.home.garvey.sh/ | head -1     # 303 to /user/login
    ssh-keyscan git.home.garvey.sh                   # Forgejo's RSA host key
    ```
-8. Accounts and the Authelia login: ait nix-eWI6l.1.4.
+8. Accounts and the Authelia login: "Accounts" below.
+
+## Accounts
+
+There are three kinds, and no one can make their own: the sign-up form is off
+(`DISABLE_REGISTRATION`), and the only way an account appears by itself is
+ngarvey's first Authelia login.
+
+### ngarvey, through Authelia
+
+The auth source `authelia` is Authelia's OIDC client `forgejo`
+(`manifests/authelia/configmap.yaml`), with the callback
+`https://git.home.garvey.sh/user/oauth2/authelia/callback`. The first login
+creates the account, named after `preferred_username`, with the email from
+Authelia (`[oauth2_client]` in `configmap.yaml`). Two checks keep everyone
+else out: Authelia's `forgejo` authorization policy admits only
+`user:ngarvey` (two factors), and the source refuses any login whose
+`preferred_username` is not `ngarvey`. Membership of the Authelia group
+`admins` makes the account a Forgejo administrator, checked at each login.
+
+The client secret is `identity.oidc-client-secret` in
+`secrets/openbao/forgejo/forgejo.yaml`; Authelia's config holds its pbkdf2
+digest. To make or rotate it, from `k8s/`:
+
+```sh
+authelia() { nix run nixpkgs#authelia -- "$@"; }
+secret=$(authelia crypto rand --length 72 --charset rfc3986 | sed 's/^Random Value: //')
+sops set secrets/openbao/forgejo/forgejo.yaml '["secrets"]["identity"]["oidc-client-secret"]' "\"$secret\""
+authelia crypto hash generate pbkdf2 --variant sha512 --password "$secret"   # -> client_secret
+unset secret
+```
+
+Put the digest in the `forgejo` client's `client_secret`, then
+`homelab-secrets push secrets/openbao/forgejo/forgejo.yaml`, apply
+`manifests/authelia/configmap.yaml` and restart Authelia
+(`kubectl -n authelia rollout restart deploy/authelia`). Then add or update
+the source and restart Forgejo, which builds the provider only once:
+
+```sh
+manifests/forgejo/oidc-source.sh
+kubectl -n forgejo rollout restart deploy/forgejo
+```
+
+`oidc-source.sh` is idempotent: it adds the source, or updates it to match
+the script. Forgejo keeps its own copy of the secret in the database,
+encrypted with `SECRET_KEY`.
+
+### When Authelia is down
+
+There is no standing local admin: cluster access is the way back in. From
+`k8s/`, make a temporary administrator, sign in with the username and password
+form (not the Authelia button), and delete it when done:
+
+```sh
+kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo admin user create \
+  --username recovery --email recovery@noreply.git.home.garvey.sh --admin --random-password
+kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo admin user delete --username recovery
+```
+
+`--random-password` prints the password once. Git over SSH does not depend on
+Authelia. The image has no shell, so oidc-source.sh passes the client secret as
+an argument of `kubectl exec`, visible to the pod's own processes for the life
+of the command.
+
+### Machine accounts
+
+A workload (the factory machinery, ait nix-eWI6l) pushes as its own account
+with its JWT-SVID and no stored token (tested in ait nix-eWI6l.1.1). From
+`k8s/`:
+
+```sh
+manifests/forgejo/machine-account.sh <username> <spiffe-id> <owner/repo>
+# e.g. manifests/forgejo/machine-account.sh factory \
+#   spiffe://home.garvey.sh/host/wabbajack/factory ngarvey/homelab-monorepo
+```
+
+It creates the user with a random password that is thrown away (no password
+login), and an Authorized Integration `spiffe` on it: issuer
+`https://spiffe-oidc.home.garvey.sh`, claim `sub` equal to the SPIFFE ID,
+scopes `write:repository` and `write:issue`, and only that repository. It
+prints the integration's audience, `u:<user-id>:<uuid>`: the workload fetches
+its JWT-SVID with that one audience (a token with two is refused) and uses it
+as the password of git over HTTPS (any username) or as `Authorization: Bearer`.
+Run again, it changes nothing and prints the same audience; if the existing
+integration differs (another SPIFFE ID, repository or scope), it stops and
+says so.
+
+The repository must exist first, and the account needs write access to it:
+add it as a collaborator with Write in the repository's Settings >
+Collaborators (and to the branch rules' push list if it pushes to a protected
+branch).
+
+The CLI can neither list nor delete integrations, so the script reads the
+database, and an integration is removed there:
+
+```sh
+kubectl -n postgres exec -i "$(kubectl -n postgres get cluster postgres -o jsonpath='{.status.currentPrimary}')" \
+  -c postgres -- psql -U postgres -d forgejo -v ON_ERROR_STOP=1 -v user=<username> <<'SQL'
+BEGIN;
+DELETE FROM authorized_integ_resource_repo WHERE integ_id IN
+  (SELECT ai.id FROM authorized_integration ai JOIN "user" u ON u.id = ai.user_id
+   WHERE u.lower_name = lower(:'user') AND ai.name = 'spiffe');
+DELETE FROM authorized_integration ai USING "user" u
+  WHERE u.id = ai.user_id AND u.lower_name = lower(:'user') AND ai.name = 'spiffe';
+COMMIT;
+SQL
+kubectl -n forgejo rollout restart deploy/forgejo
+```
 
 ## Operations
 

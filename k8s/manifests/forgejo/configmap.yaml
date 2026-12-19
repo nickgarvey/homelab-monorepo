@@ -69,9 +69,10 @@ data:
     # Signs CSRF and other general tokens as well as OAuth2.
     JWT_SECRET_URI = file:/run/secrets/forgejo/jwt-secret
 
-    # D3 (ait nix-eWI6l): nothing is visible without signing in, and nobody
-    # registers. Accounts: the human (Authelia OIDC), a break-glass admin and
-    # machine accounts, all made by an admin (ait nix-eWI6l.1.4).
+    # D3 (ait nix-eWI6l): nothing is visible without signing in, and there is
+    # no sign-up form. Accounts (README.md, "Accounts"): the human, made at
+    # the first Authelia login ([oauth2_client]), and machine accounts, made
+    # by machine-account.sh.
     [service]
     DISABLE_REGISTRATION = true
     SHOW_REGISTRATION_BUTTON = false
@@ -79,14 +80,22 @@ data:
     ENABLE_NOTIFY_MAIL = false
     REGISTER_EMAIL_CONFIRM = false
     DEFAULT_KEEP_EMAIL_PRIVATE = true
-    # Authelia login (ait nix-eWI6l.1.4) is an authentication source added
-    # with `forgejo admin auth add-oauth`; nothing here needs to change for it
-    # while accounts are made by an admin and linked at first login. Letting
-    # an Authelia login create its account would take
-    # DISABLE_REGISTRATION = false with ALLOW_ONLY_EXTERNAL_REGISTRATION = true.
 
     [service.explore]
     REQUIRE_SIGNIN_VIEW = true
+
+    # Logins through the auth source `authelia` (oidc-source.sh). The first
+    # one creates the account, named after preferred_username;
+    # DISABLE_REGISTRATION does not stop this, only
+    # ALLOW_ONLY_INTERNAL_REGISTRATION would. Authelia admits only ngarvey
+    # (its `forgejo` authorization policy) and the source requires
+    # preferred_username = ngarvey too, so no one else gets an account. No
+    # linking to an existing account of the same name or email.
+    [oauth2_client]
+    ENABLE_AUTO_REGISTRATION = true
+    USERNAME = preferred_username
+    ACCOUNT_LINKING = disabled
+    UPDATE_AVATAR = false
 
     [openid]
     ENABLE_OPENID_SIGNIN = false
