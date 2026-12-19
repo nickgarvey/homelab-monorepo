@@ -1,0 +1,37 @@
+Upstream:      Forgejo (codeberg.org/forgejo/forgejo): modules/storage/minio.go,
+               buildMinioCredentials()
+Upstreamable:  yes
+How:           A PR on Forgejo: honour AWS_ENDPOINT_URL_STS (the AWS SDKs'
+               standard variable) for web identity, or add a storage setting
+               for the STS/IAM endpoint.
+Written:       2026-12-18, against Forgejo 17.0.3 (minio-go v7.1.0)
+Last checked:  2026-12-18
+Remove when:   Forgejo can send AssumeRoleWithWebIdentity to an STS endpoint we
+               choose without this patch
+Applied by:    packages/forgejo/outputs.nix (the build fails if the patch stops
+               applying)
+
+With no static key, Forgejo's MinIO storage falls back to a credentials chain
+whose last link is minio-go's IAM provider. That provider already does web
+identity when AWS_WEB_IDENTITY_TOKEN_FILE is set, but it sends
+AssumeRoleWithWebIdentity to the provider's Endpoint, and Forgejo hard-codes
+that to the EC2 metadata address (http://169.254.169.254). The patch lets
+AWS_ENDPOINT_URL_STS replace it, so the SPIFFE JWT-SVID is traded for role
+credentials at Ceph RGW's STS (https://rgw.home.garvey.sh), as celler does.
+
+--- a/modules/storage/minio.go
++++ b/modules/storage/minio.go
+@@ -179,6 +179,13 @@
+ 		return credentials.NewStaticV4(config.AccessKeyID, config.SecretAccessKey, "")
+ 	}
+ 
++	// AWS_ENDPOINT_URL_STS, when set, replaces the EC2 metadata endpoint, so
++	// that web identity (AWS_WEB_IDENTITY_TOKEN_FILE) can use an STS other than
++	// AWS's, such as Ceph RGW's.
++	if sts := os.Getenv("AWS_ENDPOINT_URL_STS"); sts != "" {
++		iamEndpoint = sts
++	}
++
+ 	// Otherwise, fallback to a credentials chain for S3 access
+ 	chain := []credentials.Provider{
+ 		// configure based upon MINIO_ prefixed environment variables

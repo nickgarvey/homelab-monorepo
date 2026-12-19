@@ -21,6 +21,7 @@ let
   failed-pod-pruner = import ./failed-pod-pruner/outputs.nix { inherit nixpkgs system; };
   env-from-files = import ./env-from-files/outputs.nix { inherit nixpkgs system; };
   matrix-synapse = import ./matrix-synapse/outputs.nix { inherit nixpkgs system; };
+  forgejo = import ./forgejo/outputs.nix { inherit nixpkgs system; };
   matrix-authentication-service = import ./matrix-authentication-service/outputs.nix { inherit nixpkgs system; };
   mcp-gateway = import ./mcp-gateway/outputs.nix { inherit nixpkgs system; };
   pages-server = import ./pages-server/outputs.nix { inherit nixpkgs system; };
@@ -150,6 +151,8 @@ in
     env-from-files-image = env-from-files.image;
     matrix-synapse = matrix-synapse.package;
     matrix-synapse-image = matrix-synapse.image;
+    forgejo = forgejo.package;
+    forgejo-image = forgejo.image;
     matrix-authentication-service = matrix-authentication-service.package;
     matrix-authentication-service-image = matrix-authentication-service.image;
     inherit anki-sync-server-image;

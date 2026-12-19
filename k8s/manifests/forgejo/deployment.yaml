@@ -1,0 +1,195 @@
+# Forgejo, the git forge at git.home.garvey.sh (README.md). It serves HTTPS on
+# 443 and git over SSH on 22 itself. Repositories are on forgejo-data
+# (pvc.yaml), the rest of its state in the forgejo database on the shared
+# postgres and the RGW bucket forgejo.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo
+  namespace: forgejo
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  # One instance: the volume is ReadWriteOnce, and queues, caches and
+  # indexes are local to the process.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: forgejo
+  template:
+    metadata:
+      labels:
+        app: forgejo
+        app.kubernetes.io/managed-by: ngarvey-homelab
+    spec:
+      serviceAccountName: forgejo
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # The image's git user (packages/forgejo/outputs.nix).
+        runAsUser: 1000
+        runAsGroup: 1000
+        # Lets it read the keys (0440) and own the volume.
+        fsGroup: 1000
+        # Lets the non-root process bind 22 and 443.
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "22"
+      initContainers:
+        # A native sidecar (restartPolicy Always): it starts before Forgejo and
+        # keeps running. Its startup probe passes once the JWT-SVID file is
+        # written, so Forgejo never starts without one.
+        - name: spiffe-helper
+          image: ghcr.io/spiffe/spiffe-helper:0.11.0
+          restartPolicy: Always
+          args: ["-config", "/etc/spiffe-helper/helper.conf"]
+          securityContext:
+            # Same user as Forgejo, which reads the token (mode 0600).
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: spiffe-workload-api
+              mountPath: /spiffe-workload-api
+              readOnly: true
+            - name: spiffe-helper-config
+              mountPath: /etc/spiffe-helper
+              readOnly: true
+            - name: rgw-token
+              mountPath: /run/rgw-token
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: 8081
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8081
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: forgejo
+          # Built by `nix build .#forgejo-image`; the tag is Forgejo's version
+          # plus the package's store hash (packages/forgejo/outputs.nix).
+          image: oci.garvey.sh/forgejo:17.0.3-y8z6bm3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 22
+              name: ssh
+            - containerPort: 443
+              name: https
+          env:
+            # The postgres login (configmap.yaml, [database]).
+            - name: PGSSLCERT
+              value: /etc/forgejo/postgres/tls.crt
+            - name: PGSSLKEY
+              value: /etc/forgejo/postgres/tls.key
+            - name: PGSSLROOTCERT
+              value: /etc/forgejo/postgres/ca.crt
+            # S3 credentials: RGW STS trades the JWT-SVID for temporary keys
+            # of the forgejo role (modules/services/rgw-roles.nix), which may
+            # use only buckets named forgejo*. AWS_ENDPOINT_URL_STS needs
+            # patches/forgejo-minio-sts-endpoint.patch.
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: /run/rgw-token/jwt_svid.token
+            - name: AWS_ROLE_ARN
+              value: arn:aws:iam::RGW77873637642885287:role/nix-managed/forgejo
+            - name: AWS_ROLE_SESSION_NAME
+              value: forgejo
+            - name: AWS_ENDPOINT_URL_STS
+              value: https://rgw.home.garvey.sh
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/forgejo/conf
+              readOnly: true
+            - name: tls
+              mountPath: /etc/forgejo/tls
+              readOnly: true
+            # Mounted whole (no subPath), so renewed certificates reach the
+            # files.
+            - name: postgres-client
+              mountPath: /etc/forgejo/postgres
+              readOnly: true
+            - name: secrets
+              mountPath: /run/secrets/forgejo
+              readOnly: true
+            - name: rgw-token
+              mountPath: /run/rgw-token
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/forgejo
+            - name: tmp
+              mountPath: /tmp
+          # /api/healthz needs no sign-in, and checks the database and cache.
+          readinessProbe:
+            httpGet:
+              path: /api/healthz
+              port: 443
+              scheme: HTTPS
+            periodSeconds: 10
+          # TCP, so a postgres outage does not restart Forgejo.
+          livenessProbe:
+            tcpSocket:
+              port: 443
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: config
+          configMap:
+            name: forgejo-config
+        - name: tls
+          secret:
+            secretName: forgejo-tls
+            defaultMode: 0440
+        - name: postgres-client
+          secret:
+            secretName: forgejo-postgres-client
+            defaultMode: 0440
+        # From OpenBao (secret-provider-class.yaml).
+        - name: secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: forgejo
+        # The SPIRE agent's Workload API socket.
+        - name: spiffe-workload-api
+          csi:
+            driver: csi.spiffe.io
+            readOnly: true
+        - name: spiffe-helper-config
+          configMap:
+            name: forgejo-spiffe-helper
+        - name: rgw-token
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: forgejo-data
+        # git and Forgejo's own temporary files (uploads, archives being built).
+        - name: tmp
+          emptyDir:
+            sizeLimit: 5Gi

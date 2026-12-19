@@ -1,0 +1,18 @@
+# git.home.garvey.sh's public certificate from Let's Encrypt, DNS-01 through
+# Knot (manifests/cert-manager/ONBOARDING.md; git is in certManagerAcme in
+# modules/networking/dns.nix). Forgejo serves it itself on 443 and reads it
+# only at start, so restart it after a renewal (README.md, Operations).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: forgejo-tls
+  namespace: forgejo
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  secretName: forgejo-tls
+  dnsNames:
+    - git.home.garvey.sh
+  issuerRef:
+    name: letsencrypt-rfc2136-prod
+    kind: ClusterIssuer

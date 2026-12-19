@@ -1,0 +1,143 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: forgejo-config
+  namespace: forgejo
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+data:
+  # Mounted at /etc/forgejo/conf (FORGEJO_CUSTOM is /etc/forgejo in the image),
+  # read-only: every value Forgejo would otherwise generate and write back here
+  # is set, the secrets as files from OpenBao (secret-provider-class.yaml).
+  # Forgejo reads it only at start: after a change, apply and
+  # `kubectl -n forgejo rollout restart deploy/forgejo`.
+  app.ini: |
+    APP_NAME = Forgejo
+    RUN_USER = git
+    RUN_MODE = prod
+    WORK_PATH = /var/lib/forgejo
+
+    [server]
+    PROTOCOL = https
+    DOMAIN = git.home.garvey.sh
+    ROOT_URL = https://git.home.garvey.sh/
+    HTTP_ADDR = ::
+    HTTP_PORT = 443
+    # Hooks and the SSH server call Forgejo's internal API here; that client
+    # skips certificate verification.
+    LOCAL_ROOT_URL = https://localhost:443/
+    # The certificate.yaml Secret. Read only at start (README.md, Operations).
+    CERT_FILE = /etc/forgejo/tls/tls.crt
+    KEY_FILE = /etc/forgejo/tls/tls.key
+    # Git over SSH: Forgejo's own SSH server, on 22 of the same LB address. Its
+    # host keys are generated at first start under APP_DATA_PATH/ssh, on the
+    # volume.
+    START_SSH_SERVER = true
+    SSH_DOMAIN = git.home.garvey.sh
+    SSH_PORT = 22
+    SSH_LISTEN_HOST = ::
+    SSH_LISTEN_PORT = 22
+    BUILTIN_SSH_SERVER_USER = git
+    APP_DATA_PATH = /var/lib/forgejo/data
+    LFS_START_SERVER = true
+    LFS_JWT_SECRET_URI = file:/run/secrets/forgejo/lfs-jwt-secret
+    OFFLINE_MODE = true
+    LANDING_PAGE = login
+
+    [database]
+    DB_TYPE = postgres
+    HOST = postgres-rw.postgres.svc:5432
+    NAME = forgejo
+    USER = forgejo
+    # No password: the role logs in with the client certificate in
+    # postgres-client-certificate.yaml, which the PGSSLCERT, PGSSLKEY and
+    # PGSSLROOTCERT variables in deployment.yaml point the driver at. The
+    # driver reads those files for each new connection, and a connection
+    # lives at most CONN_MAX_LIFETIME, so renewed certificates are picked up
+    # without a restart.
+    SSL_MODE = verify-full
+    CONN_MAX_LIFETIME = 30m
+    MAX_IDLE_CONNS = 2
+    MAX_OPEN_CONNS = 20
+
+    [security]
+    INSTALL_LOCK = true
+    SECRET_KEY_URI = file:/run/secrets/forgejo/secret-key
+    INTERNAL_TOKEN_URI = file:/run/secrets/forgejo/internal-token
+
+    [oauth2]
+    # Signs CSRF and other general tokens as well as OAuth2.
+    JWT_SECRET_URI = file:/run/secrets/forgejo/jwt-secret
+
+    # D3 (ait nix-eWI6l): nothing is visible without signing in, and nobody
+    # registers. Accounts: the human (Authelia OIDC), a break-glass admin and
+    # machine accounts, all made by an admin (ait nix-eWI6l.1.4).
+    [service]
+    DISABLE_REGISTRATION = true
+    SHOW_REGISTRATION_BUTTON = false
+    REQUIRE_SIGNIN_VIEW = true
+    ENABLE_NOTIFY_MAIL = false
+    REGISTER_EMAIL_CONFIRM = false
+    DEFAULT_KEEP_EMAIL_PRIVATE = true
+    # Authelia login (ait nix-eWI6l.1.4) is an authentication source added
+    # with `forgejo admin auth add-oauth`; nothing here needs to change for it
+    # while accounts are made by an admin and linked at first login. Letting
+    # an Authelia login create its account would take
+    # DISABLE_REGISTRATION = false with ALLOW_ONLY_EXTERNAL_REGISTRATION = true.
+
+    [service.explore]
+    REQUIRE_SIGNIN_VIEW = true
+
+    [openid]
+    ENABLE_OPENID_SIGNIN = false
+    ENABLE_OPENID_SIGNUP = false
+
+    [session]
+    # In the database, so a restart does not sign everyone out.
+    PROVIDER = db
+    COOKIE_SECURE = true
+
+    [mailer]
+    ENABLED = false
+
+    # Machines authenticate with JWT-SVIDs (Authorized Integrations, ait
+    # nix-eWI6l.1.1). Forgejo fetches the issuer's discovery document and keys
+    # from these domains only; SPIRE's OIDC provider is the only issuer.
+    [authorized_integration]
+    ALLOWED_DOMAINS = spiffe-oidc.home.garvey.sh
+
+    # Attachments, LFS objects, repository archives, avatars and the rest in
+    # the RGW bucket `forgejo`, each under its own prefix. No key: with
+    # AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ENDPOINT_URL_STS (deployment.yaml)
+    # Forgejo trades its JWT-SVID for credentials of the RGW role forgejo
+    # (modules/services/rgw-roles.nix) and renews them before they expire
+    # (patches/forgejo-minio-sts-endpoint.patch). It creates the bucket at
+    # its first start.
+    [storage]
+    STORAGE_TYPE = minio
+    MINIO_ENDPOINT = rgw.home.garvey.sh
+    MINIO_USE_SSL = true
+    MINIO_BUCKET = forgejo
+    MINIO_LOCATION = default
+    MINIO_BUCKET_LOOKUP = path
+
+    # The factory runs on Temporal, and images live in zot: neither Forgejo
+    # Actions nor its package registry is used.
+    [actions]
+    ENABLED = false
+
+    [packages]
+    ENABLED = false
+
+    # Metrics stay off: /metrics is outside the sign-in check, so without a
+    # token it would be readable by anyone on the LAN (D3), and Forgejo takes
+    # the token only inline in this file (README.md, "Metrics").
+    [metrics]
+    ENABLED = false
+
+    [log]
+    MODE = console
+    LEVEL = Info
+
+    [cron.update_checker]
+    ENABLED = false

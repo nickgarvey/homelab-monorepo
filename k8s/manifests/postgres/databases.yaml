@@ -128,3 +128,18 @@ spec:
   owner: mas
   cluster:
     name: postgres
+---
+# Forgejo, the git forge (manifests/forgejo): users, issues, pull requests and
+# repository metadata. The repositories themselves are on its own volume.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: forgejo
+  namespace: postgres
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  name: forgejo
+  owner: forgejo
+  cluster:
+    name: postgres

@@ -254,10 +254,13 @@ in
     # arn:aws:iam::RGW77873637642885287:role/nix-managed/<name> (the path is
     # part of the ARN). Bump the version with every change to apps, or the
     # reconciler refuses it.
-    services.rgwRoles.version = 7;
+    services.rgwRoles.version = 8;
     services.rgwRoles.apps = {
       # The celler Nix binary cache (k8s/manifests/celler).
       celler = { namespace = "celler"; serviceAccount = "celler"; bucketPrefix = "celler"; };
+      # Forgejo (k8s/manifests/forgejo) keeps attachments, LFS objects, archives
+      # and avatars in the bucket `forgejo`, which it creates at its first start.
+      forgejo = { namespace = "forgejo"; serviceAccount = "forgejo"; bucketPrefix = "forgejo"; };
       # The agents worker's archive of pi's session files (k8s/manifests/agents).
       agents-worker = { namespace = "agents"; serviceAccount = "agents-worker"; bucketPrefix = "agent-sessions"; };
       # The Ceph backup worker (k8s/manifests/ceph-backup) reads every bucket.

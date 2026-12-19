@@ -1,0 +1,17 @@
+# Forgejo's work path, /var/lib/forgejo: the git repositories, the SSH host
+# keys, the OAuth2 signing key and the search indexes. Everything else is in
+# postgres or the RGW bucket.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forgejo-data
+  namespace: forgejo
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ceph-rbd
+  resources:
+    requests:
+      storage: 20Gi

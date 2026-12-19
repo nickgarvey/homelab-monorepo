@@ -116,6 +116,10 @@ spec:
       - name: mas
         ensure: present
         login: true
+      # Forgejo, the git forge (manifests/forgejo); certificate login only.
+      - name: forgejo
+        ensure: present
+        login: true
   postgresql:
     # A role gets the databases named here and no others. First match wins and
     # the operator puts these before its 'host all all all scram-sha-256', so
@@ -140,6 +144,8 @@ spec:
       - host all synapse all reject
       - hostssl mas mas all cert clientname=DN map=spiffe
       - host all mas all reject
+      - hostssl forgejo forgejo all cert clientname=DN map=spiffe
+      - host all forgejo all reject
     # A certificate login matches the client certificate's whole subject DN,
     # not just its CN. The client CA signs for the whole trust domain, so only
     # these exact DNs, which come from the policies in
@@ -155,3 +161,4 @@ spec:
       - spiffe "CN=habit_helper_api" habit_helper_api
       - spiffe "CN=synapse" synapse
       - spiffe "CN=mas" mas
+      - spiffe "CN=forgejo" forgejo
