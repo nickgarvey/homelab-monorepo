@@ -7,7 +7,7 @@ let
 
   package = pkgs.caddy.withPlugins {
     plugins = [ "github.com/ggicci/caddy-jwt@v1.4.0" ];
-    hash = "sha256-28ZA3CVc/meSglrvMYWlnDpmDzbXgYsZJHze8t1Xa7o=";
+    hash = "sha256-OX1lvd19BZ8FbDF4hLmygb7rJE/4avMaGz6PthCOym8=";
   };
 
   # The reload sidecar: Caddy reads `tls` files only when it loads a config,
