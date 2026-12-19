@@ -1,9 +1,9 @@
 # Homelab Monorepo Conventions
 
 One repo for the whole homelab. It was assembled from four repos imported with
-full history; tags `imported/<dir>-<sha>` mark the last commit of each, under
-the directory names of the time (nix-configs, k8s-gitops, homelab-nixpkgs,
-homelab-esp32-devices).
+full history. Their last commits here, under the directory names of the time:
+nix-configs 5523915675c1, k8s-gitops e0587a96190a, homelab-nixpkgs
+f2968153c12c, homelab-esp32-devices 4270cefde70d.
 
 | Directory | What it holds | Its own conventions |
 |---|---|---|
