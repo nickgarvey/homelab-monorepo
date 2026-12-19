@@ -1,0 +1,100 @@
+# Caddy for logs.home.garvey.sh: TLS on 443, and the only way in. VictoriaLogs
+# itself listens on the pod's loopback (deployment.yaml), so every request
+# from outside the pod comes through here.
+#
+# - /insert/*: log senders, by JWT-SVID (Authorization: Bearer), audience
+#   logs.home.garvey.sh, checked against SPIRE's JWKS
+#   (manifests/spire/README.md, "OIDC discovery"). Only the identities the
+#   regexp below allows may write. Each record gets a field `spiffe_id`, the
+#   sender's identity, which the sender cannot forge.
+# - everything else (the web UI at /select/vmui/, the query API): an Authelia
+#   login, two factors, ngarvey only (the logs.home.garvey.sh rule in
+#   manifests/authelia/configmap.yaml). Authelia's ext-authz endpoint, not
+#   forward-auth, for the reason manifests/pages/caddy-configmap.yaml gives.
+# - :9429 (cluster-only, service.yaml): /metrics for Prometheus and /health
+#   for the kubelet, both without auth; nothing else.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: victorialogs-caddy
+  namespace: victorialogs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+data:
+  Caddyfile: |
+    {
+      # The reload container reaches the admin API on the pod's loopback.
+      admin 127.0.0.1:2019
+      auto_https off
+    }
+
+    https://logs.home.garvey.sh {
+      tls /certs/tls.crt /certs/tls.key
+
+      header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy same-origin
+        -Server
+      }
+
+      handle /insert/* {
+        # route: run these in the order written.
+        route {
+          jwtauth {
+            jwk_url https://spiffe-oidc.home.garvey.sh/keys
+            issuer_whitelist https://spiffe-oidc.home.garvey.sh
+            audience_whitelist logs.home.garvey.sh
+            user_claims sub
+          }
+
+          # Who may send logs:
+          #   host/<host>/vector  the vector-agent on each NixOS host
+          #                       (modules/services/vector-agent.nix), from
+          #                       the host's SPIRE agent
+          #   ns/vector/sa/vector the Vector DaemonSet on k3s
+          @stranger not vars_regexp {http.auth.user.id} ^spiffe://home\.garvey\.sh/(host/[a-z0-9-]+/vector|ns/vector/sa/vector)$
+          respond @stranger "not an allowed log sender" 403
+
+          # Stamp every record with the sender. VictoriaLogs lets an extra
+          # field override a field of the same name in the record, so a
+          # sender cannot forge it; the sender's own extra_fields query arg
+          # would take precedence over the header, so it is dropped. Tenant
+          # headers are dropped too: every record lands in the default
+          # tenant, the one the UI shows.
+          uri query -extra_fields
+          reverse_proxy http://127.0.0.1:9428 {
+            header_up -Authorization
+            header_up -AccountID
+            header_up -ProjectID
+            header_up VL-Extra-Fields "spiffe_id={http.auth.user.id}"
+          }
+        }
+      }
+
+      handle {
+        forward_auth https://authelia-https.authelia.svc.cluster.local {
+          # The prefix ends in a slash, as in Authelia's Envoy example:
+          # Authelia strips "/api/authz/ext-authz/" and keeps the rest, {uri},
+          # as the path.
+          uri /api/authz/ext-authz/{uri}
+          copy_headers Remote-User
+          header_up Host {host}
+          transport http {
+            tls_server_name auth.home.garvey.sh
+          }
+        }
+        reverse_proxy http://127.0.0.1:9428
+      }
+    }
+
+    http://:9429 {
+      @open path /metrics /health
+      handle @open {
+        reverse_proxy http://127.0.0.1:9428
+      }
+      handle {
+        respond 404
+      }
+    }

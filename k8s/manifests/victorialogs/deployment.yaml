@@ -1,0 +1,161 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victorialogs
+  namespace: victorialogs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  # One replica on a ReadWriteOnce volume: the old pod must let go of it
+  # before the new one starts.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: victorialogs
+  template:
+    metadata:
+      labels:
+        app: victorialogs
+        app.kubernetes.io/managed-by: ngarvey-homelab
+      annotations:
+        # Bump to restart by hand. A renewed certificate or a Caddyfile change
+        # needs no restart: the reload container picks it up.
+        logs.home.garvey.sh/restarted: "1"
+    spec:
+      serviceAccountName: victorialogs
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        # Makes the RBD volume writable by 65534.
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+        # Lets the non-root Caddy bind 443 (the sysctl covers IPv6 too).
+        sysctls:
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "0"
+      containers:
+        - name: victorialogs
+          # Pinned; bump deliberately (release notes:
+          # https://docs.victoriametrics.com/victorialogs/changelog/).
+          image: victoriametrics/victoria-logs:v1.56.0
+          imagePullPolicy: IfNotPresent
+          args:
+            # Loopback only: Caddy is the only way in, and it authenticates
+            # every request (caddy-configmap.yaml).
+            - -httpListenAddr=127.0.0.1:9428
+            - -storageDataPath=/data
+            - -retentionPeriod=30d
+            # Drops the oldest days early rather than fill the 50Gi volume; 80%
+            # stays below the 90% PVC alert (manifests/prometheus/rules/
+            # disk-usage.yaml).
+            - -retention.maxDiskSpaceUsageBytes=40GiB
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          # Through Caddy's cluster-only listener, which passes /health on:
+          # the kubelet cannot reach the pod's loopback. No liveness probe, so
+          # a broken Caddy never restarts VictoriaLogs.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 9429
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+        - name: caddy
+          # packages/mcp-gateway: Caddy with the caddy-jwt plugin (jwtauth),
+          # which checks the senders' JWT-SVIDs, and the reload helper the
+          # next container runs.
+          image: oci.garvey.sh/mcp-gateway:2.11.7-kbcpl92
+          ports:
+            - containerPort: 443
+              name: https
+            - containerPort: 9429
+              name: metrics
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: caddy-config
+              mountPath: /etc/caddy
+              readOnly: true
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+            - name: caddy-tmp
+              mountPath: /tmp
+          readinessProbe:
+            tcpSocket:
+              port: 443
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 443
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+        # Caddy reads its `tls` files only when it loads a config: this reloads
+        # it through the admin API (127.0.0.1:2019) when cert-manager renews
+        # victorialogs-tls or the Caddyfile ConfigMap changes.
+        - name: reload
+          image: oci.garvey.sh/mcp-gateway:2.11.7-kbcpl92
+          command: ["/bin/mcp-gateway-reload"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: caddy-config
+              mountPath: /etc/caddy
+              readOnly: true
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: victorialogs-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: caddy-config
+          configMap:
+            name: victorialogs-caddy
+        - name: certs
+          secret:
+            secretName: victorialogs-tls
+        - name: caddy-tmp
+          emptyDir:
+            sizeLimit: 16Mi

@@ -1,0 +1,25 @@
+# Anyone may reach the LoadBalancer Service in service-https.yaml on its target
+# port: Caddy authenticates every request there (caddy-configmap.yaml). The
+# metrics port (9429) stays cluster-only.
+# Allow-only: the deny comes from manifests/cilium/pod-ingress-default-deny.yaml.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: victorialogs-lb-ingress
+  namespace: victorialogs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "LoadBalancer target port open to all"
+  enableDefaultDeny:
+    ingress: false
+  endpointSelector:
+    matchLabels:
+      app: victorialogs
+  ingress:
+    - fromEntities:
+        - all
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

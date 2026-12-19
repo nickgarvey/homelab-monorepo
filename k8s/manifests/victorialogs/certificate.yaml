@@ -1,0 +1,14 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: victorialogs-tls
+  namespace: victorialogs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  secretName: victorialogs-tls
+  dnsNames:
+    - logs.home.garvey.sh
+  issuerRef:
+    name: letsencrypt-rfc2136-prod
+    kind: ClusterIssuer

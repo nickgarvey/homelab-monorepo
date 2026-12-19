@@ -69,6 +69,10 @@ in rec {
     # Prometheus; Caddy sidecar terminates TLS on 443 and authenticates remote
     # write (k8s/manifests/prometheus).
     prometheus    = { v4 = []; v6 = [ "2001:470:482f:2::5009" ]; };
+    # VictoriaLogs, every log in the homelab; a Caddy sidecar terminates TLS on
+    # 443, checks senders' JWT-SVIDs and puts the UI behind Authelia
+    # (k8s/manifests/victorialogs). LAN only.
+    logs          = { v4 = []; v6 = [ "2001:470:482f:2::5019" ]; };
     # The Matrix Authentication Service, every Matrix login; it terminates TLS
     # on 443 itself (k8s/manifests/matrix). A record as for auth above, but
     # HAProxy lets every WAN source through: Element X refreshes its tokens
@@ -125,7 +129,7 @@ in rec {
   #             where cert-manager writes the TXT (cnameStrategy: Follow).
   certManagerAcme = {
     home = [
-      "anki" "auth" "celler" "matrix-auth" "mcp" "nightscout"
+      "anki" "auth" "celler" "logs" "matrix-auth" "mcp" "nightscout"
       "obsidian-livesync" "pages" "prometheus" "spiffe-oidc" "wow-books"
     ];
     garveySh = [ "jellyfin" "matrix" "oci" "temporal" ];

@@ -1,0 +1,37 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: victorialogs-alerts
+  namespace: prometheus
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+    prometheus: prometheus
+spec:
+  groups:
+    - name: victorialogs
+      rules:
+        # manifests/victorialogs: the scrape goes through the pod's Caddy
+        # (port 9429), so this also fires when Caddy is down.
+        - alert: VictoriaLogsDown
+          expr: up{job="victorialogs"} == 0 or absent(up{job="victorialogs"})
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Prometheus cannot scrape VictoriaLogs"
+            description: "logs.home.garvey.sh is probably not storing logs either. Look at `kubectl -n victorialogs get pods` and `kubectl -n victorialogs logs deploy/victorialogs -c victorialogs` (and `-c caddy`)."
+
+        # Every host's vector-agent and the Vector DaemonSet send all the
+        # time, so a quarter of an hour with no rows at all means ingest is
+        # broken, not quiet. Counts rows VictoriaLogs stored, over every
+        # protocol; rejected senders (401/403 at Caddy) store none. The
+        # `up * 0` term keeps the sum at 0 when no protocol has a series yet,
+        # as after a restart with nothing arriving.
+        - alert: VictoriaLogsIngestStopped
+          expr: sum(rate(vl_rows_ingested_total[15m]) or up{job="victorialogs"} * 0) == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "VictoriaLogs has stored no log rows for 30 minutes"
+            description: "Check the senders: `journalctl -u vector` on a host, the Vector DaemonSet's logs on k3s. 401s or 403s there mean Caddy refused their JWT-SVID (expired, wrong audience, or an identity not in the sender list in manifests/victorialogs/caddy-configmap.yaml). If senders get 2xx but nothing is stored, look at `kubectl -n victorialogs logs deploy/victorialogs -c victorialogs`."

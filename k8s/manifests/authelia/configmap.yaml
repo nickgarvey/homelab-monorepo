@@ -60,6 +60,12 @@ data:
         - domain: wow-books.home.garvey.sh
           subject: 'user:ngarvey'
           policy: two_factor
+        # VictoriaLogs' web UI and query API (k8s/manifests/victorialogs): every
+        # log in the homelab, so only ngarvey. Log senders authenticate with
+        # their JWT-SVIDs at its Caddy and never reach Authelia.
+        - domain: logs.home.garvey.sh
+          subject: 'user:ngarvey'
+          policy: two_factor
     # The portal is reachable from the internet (k8s/manifests/ipv4-gateway).
     # Bans are per client address, not per user: logins are passkey-only, so
     # failed attempts are noise, and a per-user ban would let anyone lock

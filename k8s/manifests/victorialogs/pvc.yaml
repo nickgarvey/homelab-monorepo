@@ -1,0 +1,17 @@
+# The log store. 30 days of logs (-retentionPeriod in deployment.yaml), and
+# -retention.maxDiskSpaceUsageBytes there drops the oldest days first if they
+# would outgrow this volume.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: victorialogs-data
+  namespace: victorialogs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ceph-rbd
+  resources:
+    requests:
+      storage: 50Gi

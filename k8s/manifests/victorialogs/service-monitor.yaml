@@ -1,0 +1,18 @@
+# VictoriaLogs' own metrics (vl_*), for the alerts in
+# manifests/prometheus/rules/victorialogs.yaml. The job label is the Service
+# name, victorialogs.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: victorialogs
+  namespace: victorialogs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+    app.kubernetes.io/name: victorialogs
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: victorialogs
+  endpoints:
+    - port: metrics
+      interval: 30s

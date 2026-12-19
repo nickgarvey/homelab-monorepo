@@ -1,0 +1,19 @@
+# Cluster-only: Caddy's metrics listener, which serves VictoriaLogs' /metrics
+# and nothing else, for service-monitor.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: victorialogs
+  namespace: victorialogs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+    app.kubernetes.io/name: victorialogs
+spec:
+  type: ClusterIP
+  selector:
+    app: victorialogs
+  ports:
+    - name: metrics
+      protocol: TCP
+      port: 9429
+      targetPort: 9429
