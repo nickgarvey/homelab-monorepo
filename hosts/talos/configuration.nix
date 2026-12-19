@@ -13,6 +13,8 @@
     ../../modules/services/repo-backup.nix
     ../../modules/services/netconsole.nix
     ../../modules/networking/network-manager.nix
+    ../../modules/services/pki-dns-cert.nix
+    ../../modules/services/spire-agent.nix
   ];
 
   networking = {

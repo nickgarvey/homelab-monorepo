@@ -7,6 +7,8 @@
     ../../modules/desktop/umbriel.nix
     ../../modules/networking/network-manager.nix
     ../../modules/desktop/upower-overlay.nix
+    ../../modules/services/pki-dns-cert.nix
+    ../../modules/services/spire-agent.nix
   ];
 
   boot.loader.systemd-boot.enable = true;

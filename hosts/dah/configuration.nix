@@ -4,6 +4,8 @@
     ../../modules/k3s/k3s-common.nix
     ../../modules/core/nixos-common.nix
     ../../modules/services/openbao.nix
+    ../../modules/services/pki-dns-cert.nix
+    ../../modules/services/spire-agent.nix
     ./hardware-configuration.nix
   ];
 

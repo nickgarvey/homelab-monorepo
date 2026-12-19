@@ -10,6 +10,8 @@
     ../../modules/services/ceph-restore.nix
     # The RGW STS roles for k3s apps; every Ceph node reconciles them.
     ../../modules/services/rgw-roles.nix
+    ../../modules/services/pki-dns-cert.nix
+    ../../modules/services/spire-agent.nix
   ];
 
   networking.hostName = "frul";

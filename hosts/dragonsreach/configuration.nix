@@ -11,6 +11,8 @@
     ../../modules/containers/public-dns-proxy.nix
     ../../modules/containers/knot-auth.nix
     ../../modules/services/storj-usage.nix
+    ../../modules/services/pki-dns-cert.nix
+    ../../modules/services/spire-agent.nix
   ];
 
   networking.hostName = "dragonsreach";

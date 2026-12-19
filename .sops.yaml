@@ -145,6 +145,65 @@ creation_rules:
       - *ngarvey
       - *dragonsreach
       - *wabbajack
+  - path_regex: secrets/pki-dns-talos\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+      - *talos
+  - path_regex: secrets/pki-dns-dovahkiin\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+      - *dovahkiin
+  - path_regex: secrets/pki-dns-winterhold\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+      - *winterhold
+  - path_regex: secrets/pki-dns-dragonsreach\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+  - path_regex: secrets/pki-dns-fus\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+      - *fus
+  - path_regex: secrets/pki-dns-ro\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+      - *ro
+  - path_regex: secrets/pki-dns-dah\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+      - *dah
+  - path_regex: secrets/pki-dns-joor\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+      - *joor
+  - path_regex: secrets/pki-dns-zah\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+      - *zah
+  - path_regex: secrets/pki-dns-frul\.yaml$
+    key_groups:
+    - age:
+      - *ngarvey
+      - *dragonsreach
+      - *frul
   - path_regex: secrets/openbao-snapshot\.yaml$
     key_groups:
     - age:

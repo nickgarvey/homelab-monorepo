@@ -1,4 +1,4 @@
-# Lightweight host metrics agent, pushed to Prometheus rather than scraped.
+# Vector on every host: metrics pushed to Prometheus, and the journal shipped to VictoriaLogs on hosts with a SPIRE agent.
 #
 # Any nix file (imported anywhere) can contribute metrics by adding entries
 # under homelab.metrics.sources / homelab.metrics.transforms — attrsOf options
@@ -9,11 +9,30 @@
 # A transform is wired to the remote_write sink automatically once it's a
 # `log_to_metric` transform (i.e. it actually emits a metric event, as
 # opposed to an intermediate `remap` transform that only reshapes fields).
+#
+# Logs (homelab.logs): the whole journal goes to VictoriaLogs at
+# logs.home.garvey.sh (k8s/manifests/victorialogs/README.md, "Sending logs"),
+# after ./log-redact.vrl strips known secret patterns. VictoriaLogs takes a
+# JWT-SVID for spiffe://home.garvey.sh/host/<host>/vector, audience
+# logs.home.garvey.sh. Vector resolves secrets only when it loads its config,
+# and this sink holds a backlog for as long as a host is offline, so a token
+# baked into its config would be stale by the time the backlog goes out.
+# Instead Vector posts to jwt-svid-proxy on 127.0.0.1, which adds a current
+# token to each request (the SPIRE entry selects the proxy's unit,
+# vector-logs-proxy.service; k8s/manifests/spire/host-entries.yaml) and
+# answers 503 while it has none. The sink retries every failure that a later
+# attempt could fix, auth included, and keeps up to 1 GiB on disk; past that
+# it stops reading the journal, which keeps the rest, and the journal cursor
+# advances only once events are in the buffer, so a reboot or an outage loses
+# nothing the journal still has.
 
 { config, lib, pkgs, inputs, ... }:
 
 let
   cfg = config.homelab.metrics;
+  logs = config.homelab.logs;
+  proxyListen = "127.0.0.1:9431";
+  jwt-svid-proxy = pkgs.callPackage ../../packages/jwt-svid-proxy { };
 in
 {
   imports = [ inputs.sops-nix.nixosModules.sops ];
@@ -41,7 +60,100 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  options.homelab.logs.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = cfg.enable && config.services.spire.agent.enable;
+    defaultText = lib.literalExpression "config.homelab.metrics.enable && config.services.spire.agent.enable";
+    description = "Ship the journal to VictoriaLogs. Needs modules/services/spire-agent.nix and a host-<host>-vector-logs entry in k8s/manifests/spire/host-entries.yaml.";
+  };
+
+  config = lib.mkMerge [ (lib.mkIf logs.enable {
+    assertions = [
+      { assertion = cfg.enable; message = "homelab.logs needs homelab.metrics.enable (the Vector agent)."; }
+      { assertion = config.services.spire.agent.enable; message = "homelab.logs needs modules/services/spire-agent.nix."; }
+    ];
+
+    services.vector.journaldAccess = true;
+    services.vector.settings = {
+      sources.journal = {
+        type = "journald";
+        # Every boot, so entries written while offline and then rebooted
+        # still go out. Without a saved cursor (the first start) it begins
+        # at now rather than sending the whole journal.
+        current_boot_only = false;
+        since_now = true;
+      };
+      transforms.journal_redacted = {
+        type = "remap";
+        inputs = [ "journal" ];
+        source = builtins.readFile ./log-redact.vrl;
+      };
+      # The fields every log sender sets: `source` (journal, netconsole or
+      # k8s) and `host`, which are the stream fields; the rest are ordinary
+      # fields.
+      transforms.journal_fields = {
+        type = "remap";
+        inputs = [ "journal_redacted" ];
+        source = ''
+          .source = "journal"
+          .host = "${config.networking.hostName}"
+          if exists(._SYSTEMD_UNIT) { .unit = del(._SYSTEMD_UNIT) }
+          if exists(.PRIORITY) { .priority = del(.PRIORITY) }
+          if exists(._BOOT_ID) { .boot_id = del(._BOOT_ID) }
+        '';
+      };
+      sinks.victorialogs = {
+        type = "http";
+        inputs = [ "journal_fields" ];
+        uri = "http://${proxyListen}/insert/jsonline?_msg_field=message&_time_field=timestamp&_stream_fields=source,host";
+        method = "post";
+        encoding.codec = "json";
+        framing.method = "newline_delimited";
+        compression = "gzip";
+        # 401/403 too: the proxy fetches a new token for the next attempt,
+        # and a rejected identity is a misconfiguration to fix, not a reason
+        # to throw the logs away.
+        retry_strategy = {
+          type = "custom";
+          status_codes = [ 401 403 408 429 500 502 503 504 ];
+        };
+        buffer = {
+          type = "disk";
+          max_size = 1073741824;
+          when_full = "block";
+        };
+        # The journal cursor advances once events are in the disk buffer.
+        acknowledgements.enabled = true;
+        healthcheck.enabled = false;
+      };
+    };
+
+    systemd.services.vector-logs-proxy = {
+      description = "Adds this host's JWT-SVID to Vector's requests to VictoriaLogs";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "vector.service" ];
+      wants = [ "spire-agent.service" ];
+      after = [ "network-online.target" "spire-agent.service" ];
+      serviceConfig = {
+        ExecStart = lib.escapeShellArgs [
+          (lib.getExe jwt-svid-proxy)
+          "-listen" proxyListen
+          "-upstream" "https://logs.home.garvey.sh"
+          "-audience" "logs.home.garvey.sh"
+          "-socket" "unix://${config.services.spire.agent.settings.agent.socket_path}"
+        ];
+        DynamicUser = true;
+        Restart = "always";
+        RestartSec = 5;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        NoNewPrivileges = true;
+        RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ];
+      };
+    };
+  }) (lib.mkIf cfg.enable {
     # The remote-write password, handed to Vector as a systemd credential and
     # read through its directory secret backend (Vector does not interpolate
     # environment variables by default). Prometheus's Caddy sidecar checks it
@@ -139,5 +251,5 @@ in
         };
       }];
     };
-  };
+  }) ];
 }

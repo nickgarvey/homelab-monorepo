@@ -11,8 +11,13 @@ let
   name = "${host}.home.garvey.sh";
   certDir = "/var/lib/acme/${name}";
   lan = lib.findFirst (h: h.hostname == host) null (import ../networking/lan-hosts.nix).lanHosts;
-  # Knot answers on its LAN IPv4; IPv6-only hosts reach it through NAT64.
-  knot = if lan != null && lan.ipv4 != null then "10.28.0.6:53" else "[64:ff9b::a1c:6]:53";
+  # The router is not in lanHosts; its A record is in dns.nix.
+  dnsV4 = ((import ../networking/dns.nix { inherit lib; }).records.${host} or { v4 = [ ]; }).v4;
+  # Knot answers on its LAN IPv4; IPv6-only hosts (the k3s nodes, whose
+  # lan-hosts entries keep an IPv4 they never configure) reach it through NAT64.
+  ipv6Only = config.homelab.network.ipv6Only or false;
+  hasV4 = (lan != null && lan.ipv4 != null) || dnsV4 != [ ];
+  knot = if hasV4 && !ipv6Only then "10.28.0.6:53" else "[64:ff9b::a1c:6]:53";
 
   # The certificate directory also holds the key, so Vector (unprivileged) is
   # kept out of it: root writes the expiry to a file Vector can read.

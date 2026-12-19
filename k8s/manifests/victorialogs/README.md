@@ -57,10 +57,10 @@ A sender needs:
    others there; the reload container picks the change up within a minute or
    two of `kubectl apply`.
 2. A JWT-SVID with audience `logs.home.garvey.sh`, refreshed well inside its
-   1h lifetime. Vector resolves secrets only when it loads its config, so a
-   host does what `modules/virtualisation/incus-metrics.nix` does (exec secret
-   backend plus a reload timer); a pod keeps the token in a file with a
-   spiffe-helper sidecar.
+   1h lifetime. Vector resolves secrets only when it loads its config, so on
+   NixOS hosts it posts to `packages/jwt-svid-proxy` on 127.0.0.1, which adds
+   a current token to each request (`modules/services/vector-agent.nix`); a
+   pod keeps the token in a file with a spiffe-helper sidecar.
 3. Any VictoriaLogs ingest API under `https://logs.home.garvey.sh/insert/`,
    e.g. Vector's `elasticsearch` sink at `/insert/elasticsearch/`, or
    `/insert/jsonline`. Send a real `Content-Type` (JSON, protobuf): a body

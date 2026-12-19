@@ -66,3 +66,166 @@ spec:
   parentID: spiffe://home.garvey.sh/spire/agent/x509pop/wabbajack.home.garvey.sh
   selectors:
     - systemd:id:factory-heavy.service
+---
+# ---- Journal shipping to VictoriaLogs (ait nix-eWI6l.2.3) ----
+# One entry per host for modules/services/vector-agent.nix (homelab.logs):
+# jwt-svid-proxy, run as vector-logs-proxy.service, fetches the JWT-SVID it
+# adds to the journal Vector posts to logs.home.garvey.sh. The ID is the
+# host's vector identity, which manifests/victorialogs/caddy-configmap.yaml
+# allows; lydia also has host-lydia-vector above for Vector itself (Incus
+# metrics).
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-lydia-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/lydia/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/lydia.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-wabbajack-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/wabbajack/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/wabbajack.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-fus-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/fus/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/fus.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-ro-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/ro/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/ro.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-dah-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/dah/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/dah.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-joor-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/joor/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/joor.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-zah-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/zah/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/zah.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-frul-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/frul/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/frul.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-talos-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/talos/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/talos.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-dragonsreach-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/dragonsreach/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/dragonsreach.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-dovahkiin-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/dovahkiin/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/dovahkiin.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-winterhold-vector-logs
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/winterhold/vector
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/winterhold.home.garvey.sh
+  selectors:
+    - systemd:id:vector-logs-proxy.service

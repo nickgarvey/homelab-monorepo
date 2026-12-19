@@ -5,6 +5,8 @@
     ../../modules/core/nixos-common.nix
     ../../modules/services/ha-cert-probe.nix
     ../../modules/services/openbao.nix
+    ../../modules/services/pki-dns-cert.nix
+    ../../modules/services/spire-agent.nix
     ./hardware-configuration.nix
   ];
 
