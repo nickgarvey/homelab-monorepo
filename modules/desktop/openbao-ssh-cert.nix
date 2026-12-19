@@ -117,11 +117,13 @@ in
     publicKeyFile = ../../pki/openbao/ssh-host-ca.pub;
   };
 
-  # Naming any IdentityFile drops ssh's defaults, so id_rsa is listed again.
+  # Naming any IdentityFile drops ssh's defaults, so the personal keys are
+  # listed again: the post-quantum hybrid first, then id_rsa.
   # The certificate is picked up from deploy-cert.pub beside the key automatically.
   programs.ssh.extraConfig = ''
     Match localuser ngarvey
       IdentityFile ~/.local/state/openbao-ssh/deploy
+      IdentityFile ~/.ssh/id_mldsa44_ed25519
       IdentityFile ~/.ssh/id_rsa
   '';
 }
