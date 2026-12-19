@@ -1,0 +1,14 @@
+description: >-
+  MicroVM on wabbajack with the host's Nix store read-only under a writable
+  overlay. Reaches litellm and the binary caches only.
+platform:
+  os: linux
+  arch: x86_64
+  linux:
+    # A MicroVM has no container image; its system is the host's NixOS
+    # configuration.
+    dockerImage: microvm.invalid/factory-heavy
+x-homelab:
+  kind: microvm
+  hosts:
+    - wabbajack

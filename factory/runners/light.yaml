@@ -1,0 +1,10 @@
+description: OpenShell sandbox on k3s. Reaches litellm and the package mirrors only.
+platform:
+  os: linux
+  arch: x86_64
+  linux:
+    dockerImage: oci.garvey.sh/pi-box
+x-homelab:
+  kind: openshell
+  image:
+    package: pi-box-image

@@ -17,6 +17,7 @@ homelab-esp32-devices).
 | `k8s/` | Kubernetes manifests for the k3s cluster, applied by hand (no in-cluster GitOps controller). | `k8s/AGENTS.md` |
 | `firmware/` | ESP32 device firmware (ESP-IDF) and its dev shell. | — |
 | `agents/` | Agents run in OpenShell sandboxes on k3s: per-agent image, sandbox policy, provider profile and instructions. | `agents/README.md` |
+| `factory/` | The software factory's definition for this repository (Open Factory Spec v0.2.0, homelab settings under `x-homelab:`), validated by a flake check; the machinery is in `packages/factory/`. | `factory/README.md` |
 | `hardware/` | PCB designs, one directory per board: the circuit in SKiDL, the KiCad project, layout scripts and fab outputs. Tools are in `nix develop .#pcb`. | — |
 | `pki/` | The private root CA: its certificate, its sops-encrypted key, and the scripts that create it and sign intermediates. | `pki/README.md` |
 | `.agents/skills/` | Agent skills, one `SKILL.md` per skill. pi reads them here; Claude Code reads them through the `.claude/skills` symlink. | — |
@@ -36,7 +37,7 @@ Refer to it only as "equipment-business (that repo's deploy/k8s)".
 ## The flake
 
 There is one flake, at the repo root, with one `flake.lock`. `hosts/`,
-`devshells/`, `packages/`, `firmware/`, `agents/`, `pki/` and `modules/desktop/wow/`
+`devshells/`, `packages/`, `firmware/`, `agents/`, `factory/`, `pki/` and `modules/desktop/wow/`
 each define their outputs in their own `outputs.nix`, and `flake.nix` merges them,
 failing evaluation if two define the same output name. Nix finds the root flake from any subdirectory,
 so `nix run .#deploy` and `nix build .#<pkg>` work from anywhere in the repo.

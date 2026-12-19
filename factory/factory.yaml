@@ -1,0 +1,171 @@
+schemaVersion: "0.2.0"
+name: homelab-monorepo
+description: Turns requests into reviewed, verified changes to homelab-monorepo.
+
+codeForges:
+  - forgejo
+
+repositories:
+  - owner: nickgarvey
+    name: homelab-monorepo
+
+workerDefaults:
+  runner: light
+
+blueprint:
+  worker: foreman
+  start:
+    to: triage
+  stages:
+    triage:
+      worker: foreman
+      inputs: The request (the run's issue).
+      outputs: >-
+        What is being asked, the job size (small, medium or large), and whether
+        a spec is needed.
+      prompt:
+        file: stages/triage.md
+      to:
+        - stage: spec
+          when: The change needs a spec before it is built.
+        - stage: implement
+          when: The change is well defined and small enough to build directly.
+        - stage: end
+          when: The request is not a change to this repository, or the requester dropped it.
+
+    spec:
+      worker: foreman
+      inputs: The request and the triage findings.
+      outputs: The spec, as a comment on the run's issue.
+      prompt:
+        file: stages/spec.md
+      gates:
+        spec_approval:
+          prompt: Read the spec and approve it, ask for changes, or drop the run.
+          outputs: "'approve', 'revise: <changes>', or 'drop'."
+      to:
+        - stage: spec
+          when: The spec gate answered 'revise'.
+        - stage: implement
+          when: The spec gate answered 'approve'.
+        - stage: end
+          when: The spec gate answered 'drop'.
+
+    implement:
+      worker: implementer
+      inputs: >-
+        The request, triage findings, the approved spec if any, and the build
+        errors or judge's gaps from an earlier visit.
+      outputs: Commits on the run branch and a summary of what changed.
+      prompt:
+        file: stages/implement.md
+      gates:
+        extend_time:
+          when: The stage ran out of time before it finished.
+          prompt: The implementer ran out of time. Give it more, or drop the run.
+          outputs: "'extend: <minutes>' or 'drop'."
+      x-homelab:
+        timeCeiling: 3h
+      to:
+        - stage: implement
+          when: The extend_time gate answered 'extend'.
+        - stage: end
+          when: The extend_time gate answered 'drop'.
+        - stage: verify
+          when: The implementer finished.
+
+    verify:
+      worker: verifier
+      inputs: The run branch head.
+      outputs: pass or fail, with the build and check errors on fail.
+      prompt: Build the flake's checks and every host the change touches at the run branch head.
+      x-homelab:
+        timeCeiling: 2h
+      to:
+        - stage: implement
+          when: Verification failed.
+        - stage: cold_read
+          when: Verification passed.
+
+    cold_read:
+      worker: cold-reader
+      inputs: The diff between main and the run branch head, and the repository. Nothing else.
+      outputs: A description of what the change does.
+      prompt:
+        file: stages/cold-read.md
+      to: judge
+
+    judge:
+      worker: judge
+      inputs: >-
+        The spec or request, the implementer's summary, the cold read, the
+        diff and the verification results.
+      outputs: A grade from A to F and the gaps between the spec and the change.
+      prompt:
+        file: stages/judge.md
+      gates:
+        stuck:
+          when: >-
+            The grade is C or worse and implement has already been sent back
+            after an earlier C-or-worse grade in this run.
+          prompt: >-
+            The change keeps failing review. Keep going, restart from main
+            with a fresh approach, or drop the run.
+          outputs: "'keep going', 'restart', or 'drop'."
+      to:
+        - stage: review
+          when: The grade is A.
+        - stage: implement
+          when: The grade is B; the gaps go back to the implementer.
+        - stage: implement
+          when: >-
+            The grade is C or worse and this is the first such grade in this
+            run, or the stuck gate answered 'keep going'.
+        - stage: implement
+          when: The stuck gate answered 'restart'.
+          x-homelab:
+            resetBranch: true
+        - stage: end
+          when: The stuck gate answered 'drop'.
+
+    review:
+      worker: foreman
+      inputs: The run branch, the grade and the gaps.
+      outputs: The pull request, with the grade and the gaps in its description.
+      prompt: Open the pull request for the run branch, with the judge's grade and gaps in its description.
+      gates:
+        pr_approval:
+          prompt: Review the pull request. Approve it, or request changes.
+          outputs: "'approve' or 'revise: <changes>'."
+      to:
+        - stage: consolidate
+          when: The pull request was approved.
+        - stage: implement
+          when: The pull request review answered 'revise'.
+
+    consolidate:
+      worker: implementer
+      inputs: The approved run branch.
+      outputs: The run branch rewritten into clean commits with the same tree.
+      prompt:
+        file: stages/consolidate.md
+      to: land
+
+    land:
+      worker: lander
+      inputs: The consolidated run branch.
+      outputs: landed, or the reason it could not land.
+      prompt: >-
+        Fast-forward main to the consolidated run branch if its tree is the
+        approved tree. If main moved, rebase, verify again and ask before
+        landing.
+      gates:
+        main_moved:
+          when: Main moved during the run and the rebased change passed verification.
+          prompt: Main moved, so the change was rebased and verified again. Take a quick look before it lands.
+          outputs: "'approve' or 'revise: <changes>'."
+      to:
+        - stage: end
+          when: The change landed.
+        - stage: implement
+          when: The rebase failed, the rebased change failed verification, or the main_moved gate answered 'revise'.
