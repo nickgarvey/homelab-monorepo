@@ -75,6 +75,47 @@ data:
           input_cost_per_token: 0.00000015
           output_cost_per_token: 0.0000006
           cache_read_input_token_cost: 0.000000003
+      # The software factory's roles (ait nix-eWI6l, decision D8), each under
+      # its own name so it can move to another model alone: for v1 all are
+      # DeepSeek V4.1 Flash 1214 on Fireworks, as deepseek-v4p1-flash-1214.
+      # Prices as there, so each role key's budget (register-keys-job.yaml)
+      # counts.
+      - model_name: factory-foreman
+        litellm_params:
+          model: openai/accounts/fireworks/models/deepseek-v4p1-flash-1214
+          api_base: https://api.fireworks.ai/inference/v1
+          api_key: os.environ/FIREWORKS_API_KEY
+        model_info:
+          input_cost_per_token: 0.00000015
+          output_cost_per_token: 0.0000006
+          cache_read_input_token_cost: 0.000000003
+      - model_name: factory-implementer
+        litellm_params:
+          model: openai/accounts/fireworks/models/deepseek-v4p1-flash-1214
+          api_base: https://api.fireworks.ai/inference/v1
+          api_key: os.environ/FIREWORKS_API_KEY
+        model_info:
+          input_cost_per_token: 0.00000015
+          output_cost_per_token: 0.0000006
+          cache_read_input_token_cost: 0.000000003
+      - model_name: factory-cold-reader
+        litellm_params:
+          model: openai/accounts/fireworks/models/deepseek-v4p1-flash-1214
+          api_base: https://api.fireworks.ai/inference/v1
+          api_key: os.environ/FIREWORKS_API_KEY
+        model_info:
+          input_cost_per_token: 0.00000015
+          output_cost_per_token: 0.0000006
+          cache_read_input_token_cost: 0.000000003
+      - model_name: factory-judge
+        litellm_params:
+          model: openai/accounts/fireworks/models/deepseek-v4p1-flash-1214
+          api_base: https://api.fireworks.ai/inference/v1
+          api_key: os.environ/FIREWORKS_API_KEY
+        model_info:
+          input_cost_per_token: 0.00000015
+          output_cost_per_token: 0.0000006
+          cache_read_input_token_cost: 0.000000003
       # GPT-6.1 Sol, for the habit-helper agent, with the key in
       # OPENAI_API_KEY (from OpenBao). Through OpenAI's Responses API: on Chat
       # Completions the model refuses function tools while it reasons.

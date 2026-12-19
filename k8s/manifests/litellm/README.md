@@ -11,6 +11,7 @@ An OpenAI-compatible proxy in front of the models the cluster uses
 | `ergo` | Amazon Ergo 1.0 on Bedrock (`global.amazon.ergo-1.0`, text only), with the key in `AWS_BEARER_TOKEN_BEDROCK` ("Bedrock" below); prices set in `configmap.yaml` |
 | `deepseek-v4p1-flash-1214` | DeepSeek V4.1 Flash 1214 on Fireworks (text and images), with the key in `FIREWORKS_API_KEY` ("Fireworks" below); prices set in `configmap.yaml` |
 | `browser-driver` | An alias (`router_settings.model_group_alias`) for `deepseek-v4p1-flash-1214`; the browser agent's default, and one of the models a pi-box can be given |
+| `factory-foreman`, `factory-implementer`, `factory-cold-reader`, `factory-judge` | The software factory's roles (ait nix-eWI6l, D8): each DeepSeek V4.1 Flash 1214 on Fireworks, like `deepseek-v4p1-flash-1214`, under its own name so a role can move alone; prices set for their keys' budgets |
 | `habit-helper` | GPT-6.1 Sol through the Responses API (`openai/responses/gpt-6.1-sol`), with the key in `OPENAI_API_KEY` |
 | `habit-admin` | DeepSeek V4 Flash (`deepseek/deepseek-v4-flash`), with the key in `DEEPSEEK_API_KEY` |
 | `flake-fixer` | Claude Sonnet 5.5 (`anthropic/claude-sonnet-5-5`), with the key in `ANTHROPIC_API_KEY`; prices set in `configmap.yaml` for its budget |
@@ -49,11 +50,14 @@ answers 401. There are three kinds:
   | `pi` | `browser-driver`, `qwen4-35b-a3b-wabbajack`, `qwen4-35b-a3b` | `/agent/pi/` (pi-box), `/agent/browser/` |
   | `habit-helper` | `habit-helper` | `/agent/habit-helper/` |
   | `habit-admin` | `habit-admin` | `/agent/habit-admin/` |
+  | `factory-foreman`, `factory-cold-reader`, `factory-judge` | the model of the same name | `/agent/factory-<role>/` (the factory's light workers) |
 
   The values are in two places that must match: `virtual-keys` and
   `habit-admin` in `secrets/openbao/litellm/litellm-register-keys.yaml`
   (register-keys-job.yaml), and `litellm` and `litellm-habit-admin` in
-  `secrets/openbao/agents/agent-token.yaml` (agent-token).
+  `secrets/openbao/agents/agent-token.yaml` (agent-token). The factory keys
+  are `factory` (keys `factory-<role>`) in the first and `litellm-factory`
+  (keys `litellm-factory-<role>`) in the second.
   `register-keys-job.yaml` registers them with litellm, with their alias and
   models, and is safe to re-run.
 - **The flake-bot's key**, alias `flake-fixer`, model `flake-fixer`, for the
@@ -71,6 +75,9 @@ answers 401. There are three kinds:
   `qwen3-embedding-4b` and `qwen3-reranker-0.6b-wow`, for search_corpus (ait
   nix-vuUmz.17): `mcp-wow-forever` in `secrets/openbao/litellm/litellm-register-keys.yaml`
   and `LITELLM_KEY` in `secrets/openbao/mcp-wow-forever/mcp-wow-forever.yaml`.
+- **The factory implementer's key**, alias and model `factory-implementer`
+  (ait nix-eWI6l), for the factory's heavy runner (nix-eWI6l.3.4):
+  `factory-implementer` under `factory` in `secrets/openbao/litellm/litellm-register-keys.yaml`.
 - **Named static keys** for callers outside the cluster (a workstation, a
   script): one per holder, so each can be revoked alone. None exist yet.
 
@@ -83,7 +90,9 @@ Not a client certificate, as other roles use: litellm's Prisma engine reads
 a client certificate (PKCS#12 only) once and keeps it, so a short-lived one
 would stop working when it expired.
 
-Only `flake-fixer` ($20 per 30 days) and `wow-corpus` ($5 per 30 days) have a
+Only `flake-fixer` ($20 per 30 days), `wow-corpus` ($5 per 30 days) and the
+factory keys (`factory-foreman` $20, `factory-implementer` $50,
+`factory-cold-reader` and `factory-judge` $10, per 30 days) have a
 budget, set by `register-keys-job.yaml`; litellm refuses their calls once it is
 spent. The other keys have no budget
 or limits: what they may call is their whole restriction.

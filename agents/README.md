@@ -325,3 +325,30 @@ pi-box browser on|off NAME   # the browser-sessions MCP for the box's pi, or not
   published the profiles of the workstation's revision. That run in turn
   locks out boxes made from older images, whose node the profiles no longer
   name; remake them.
+
+## Factory light workers
+
+The software factory's light runner (`factory/runners/light.yaml`, ait
+nix-eWI6l) runs its agent stages in sandboxes of three types, one per role:
+`factory-foreman`, `factory-cold-reader` and `factory-judge`. They share one
+image and policy (`factory-light/`), so the type only picks the role's SPIFFE
+ID and through it the role's litellm key, `factory-<role>`, limited to the
+model of the same name and a monthly budget
+(`k8s/manifests/litellm/README.md`, "Keys").
+
+- **Image.** Alpine, set up as pi-box's, with the tools the stages use baked
+  in from Nix (pi, git, GNU coreutils, rg, fd, jq, yq and the like), since a
+  stopped sandbox loses anything installed. `apk add` works within a stage.
+  pi's `models.json` lists the three role models and names no default; the
+  stage passes its role's model.
+- **Network.** `factory-litellm` (litellm's profile, built from the same pi
+  package as the image, so it allows the node that pi runs) and
+  `alpine-packages`.
+- **Lifecycle.** The light runner (`packages/factory/lightrunner`) makes the
+  sandboxes, labelled `managed-by=factory-light-runner` and with the run and
+  worker, so agents-worker's reaper leaves them alone. One sandbox per run and
+  worker: created for the worker's first stage, stopped after each stage
+  (keeping `/sandbox`, pi's session and the workspace), started for its next,
+  deleted at the run's end. Workers with `x-homelab.freshSandbox` (the cold
+  reader) get a new sandbox for every stage, deleted after it. A reaper deletes
+  sandboxes whose run has finished or is unknown.

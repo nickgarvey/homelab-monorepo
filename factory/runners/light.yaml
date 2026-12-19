@@ -1,10 +1,12 @@
-description: OpenShell sandbox on k3s. Reaches litellm and the package mirrors only.
+description: >-
+  OpenShell sandbox on k3s, one per run and worker, stopped between that
+  worker's stages. Reaches litellm and the package mirrors only.
 platform:
   os: linux
   arch: x86_64
   linux:
-    dockerImage: oci.garvey.sh/pi-box
+    dockerImage: oci.garvey.sh/factory-light
 x-homelab:
   kind: openshell
   image:
-    package: pi-box-image
+    package: factory-light-image

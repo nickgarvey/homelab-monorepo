@@ -39,6 +39,30 @@
     providers = [ "litellm" "browser-mcp" ];
   };
 
+  # The software factory's light workers (factory/, ait nix-eWI6l.3.3): one
+  # type per role, all on the same image and policy, so each role's sandboxes
+  # get that role's litellm key from agent-token (/agent/factory-<role>/).
+  # Their sandboxes are made, stopped and deleted by the factory's light
+  # runner (packages/factory/lightrunner), never by a chat. factory-litellm
+  # is litellm's profile with the node of this image's pi.
+  profiles.factory-litellm = profiles.factoryLitellm;
+  providers.factory-litellm.profile = "factory-litellm";
+  types.factory-foreman = {
+    image = images.factoryLight;
+    policy = ./factory-light/policy.yaml;
+    providers = [ "factory-litellm" "alpine-packages" ];
+  };
+  types.factory-cold-reader = {
+    image = images.factoryLight;
+    policy = ./factory-light/policy.yaml;
+    providers = [ "factory-litellm" "alpine-packages" ];
+  };
+  types.factory-judge = {
+    image = images.factoryLight;
+    policy = ./factory-light/policy.yaml;
+    providers = [ "factory-litellm" "alpine-packages" ];
+  };
+
   # Habit Helper (epic nix-psvkl): tracks the user's habits and supports them,
   # through the habit CLI. Wake-ups back off from daily while the user is
   # silent: 1d, 1d, 1d, 3d, then 7d.

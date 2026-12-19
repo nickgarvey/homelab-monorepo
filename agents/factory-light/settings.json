@@ -1,0 +1,5 @@
+{
+  "defaultProvider": "litellm",
+  "defaultThinkingLevel": "medium",
+  "theme": "dark"
+}

@@ -76,6 +76,14 @@ spec:
               register flake-fixer '["flake-fixer"]' '"max_budget":20,"budget_duration":"30d"'
               register wow-corpus '["qwen3-embedding-4b", "wow-corpus-hotfix"]' '"max_budget":5,"budget_duration":"30d"'
               register mcp-wow-forever '["qwen3-embedding-4b", "qwen3-reranker-0.6b-wow"]'
+              # The software factory's role keys (ait nix-eWI6l, D8), one per
+              # role, each with a 30-day budget. agent-token hands the light
+              # roles' keys to their sandboxes (/agent/factory-<role>/); the
+              # implementer's goes to the heavy runner.
+              register factory-foreman '["factory-foreman"]' '"max_budget":20,"budget_duration":"30d"'
+              register factory-implementer '["factory-implementer"]' '"max_budget":50,"budget_duration":"30d"'
+              register factory-cold-reader '["factory-cold-reader"]' '"max_budget":10,"budget_duration":"30d"'
+              register factory-judge '["factory-judge"]' '"max_budget":10,"budget_duration":"30d"'
           volumeMounts:
             - name: keys
               mountPath: /keys

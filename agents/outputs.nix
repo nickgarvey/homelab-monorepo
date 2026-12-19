@@ -3,7 +3,8 @@
 # agents/declaration.nix, agents-apply, which publishes it, the images of
 # agents-worker, which runs the chat sessions, and of agent-token, the token
 # service for sandbox credentials, and of Habit Helper's PostgREST, and the
-# habit and habit-admin CLIs, and pi-box (agents/pi-box/).
+# habit and habit-admin CLIs, and pi-box (agents/pi-box/), and the factory's
+# light worker image and litellm profile (agents/factory-light/).
 # Imported by the root flake.nix.
 { self, nixpkgs, ... }:
 let
@@ -115,15 +116,37 @@ let
     meta.mainProgram = "pi-box";
   };
 
+  # The factory's light workers (agents/factory-light/): one image for all of
+  # them, and their own litellm profile, built from the same pi package. Its
+  # binaries are the node pi's wrapper execs, as written there and resolved
+  # past symlinks, so the profile names the node this image's pi runs.
+  factoryLightPi = pi;
+  factoryLightImage = import ./factory-light/image.nix { inherit pkgs; pi = factoryLightPi; };
+  factoryLitellmProfile = pkgs.runCommand "factory-litellm-profile.yaml" { } ''
+    node=$(grep -o '/nix/store/[^"/ ]*/bin/node' ${factoryLightPi}/bin/.pi-wrapped | head -n 1)
+    [ -x "$node" ] || { echo "no node found in pi's wrapper" >&2; exit 1; }
+    resolved=$(readlink -f "$node")
+    binaries="  - $node"
+    [ "$resolved" = "$node" ] || binaries="$binaries"$'\n'"  - $resolved"
+    sed -e 's/^id: litellm$/id: factory-litellm/' \
+        -e 's/^display_name: litellm$/display_name: litellm (factory)/' \
+        -e "/^  - @node@$/{r /dev/stdin
+    d}" ${./litellm-profile.yaml} <<< "$binaries" > $out
+    grep -q '^id: factory-litellm$' $out
+    ! grep -q @node@ $out
+  '';
+
   # What a declaration can refer to.
   images.browser = import ./browser/image.nix { inherit pkgs pi; };
   images.habitHelper = import ./habit-helper/image.nix { inherit pkgs pi; habit = habitCli; };
   images.habitAdmin = import ./habit-admin/image.nix { inherit pkgs pi; habitAdmin = habitAdminCli; };
+  images.factoryLight = factoryLightImage;
   profiles.litellm = litellmProfile;
   profiles.habitData = habitDataProfile;
   profiles.habitAdminApi = habitAdminApiProfile;
   profiles.alpinePackages = ./pi-box/alpine-profile.yaml;
   profiles.browserMcp = piBoxBrowserMcpProfile;
+  profiles.factoryLitellm = factoryLitellmProfile;
 
   # evalAgents <module>: the declaration evaluated against agents/schema.nix.
   evalAgents = declaration: lib.evalModules {
@@ -198,6 +221,8 @@ in
     pi-box = piBox;
     pi-box-image = piBoxImage;
     pi-box-create = piBoxCreate;
+    factory-light-image = factoryLightImage;
+    factory-litellm-profile = factoryLitellmProfile;
     # Pushed as oci.garvey.sh/habit-helper-postgrest:<tag> and run by
     # k8s/manifests/habit-helper/deployment.yaml.
     habit-helper-postgrest-image = import ./habit-helper/postgrest-image.nix { inherit pkgs; };
@@ -213,5 +238,6 @@ in
     browser-agent-image-runs-pi = imageRunsPi "browser-agent-image" images.browser;
     habit-helper-image-runs-pi = imageRunsPi "habit-helper-image" images.habitHelper;
     habit-admin-image-runs-pi = imageRunsPi "habit-admin-image" images.habitAdmin;
+    factory-light-image-runs-pi = imageRunsPi "factory-light-image" images.factoryLight;
   };
 }

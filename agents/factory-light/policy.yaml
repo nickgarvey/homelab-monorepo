@@ -1,0 +1,21 @@
+# Sandbox policy for the factory's light workers (agents/declaration.nix,
+# types factory-*), passed at sandbox creation, not in the image. As pi-box's:
+# Alpine's tree is writable so `apk add` works within a stage. The sandbox
+# reaches only what its providers add: litellm (factory-litellm, pi's node
+# only) and Alpine's package mirror (alpine-packages, apk only).
+version: 1
+
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /nix/store # the tools linked from /usr/local/bin
+    - /proc/self
+    - /dev/urandom
+  read_write:
+    - /alpine
+    - /sandbox
+    - /tmp
+    - /dev/null
+
+landlock:
+  compatibility: best_effort
