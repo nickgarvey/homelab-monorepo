@@ -1,8 +1,9 @@
-# Sandbox image for the habit-admin agent: pi from nixpkgs, the habit-admin
+# Sandbox image for the habit-admin agent: pi, the habit-admin
 # CLI (its only way to the admin commands), the few tools pi's bash tool
 # needs, and pi's config under /sandbox/.pi/agent. The sandbox policy is not in
 # the image: it is passed at sandbox creation (agents/declaration.nix).
-{ pkgs, habitAdmin }:
+# pi is agents/outputs.nix's, the one whose node the provider profiles name.
+{ pkgs, pi, habitAdmin }:
 let
   # The k8s driver runs sandboxes as uid/gid 10001, ignoring the image's User,
   # and seeds the sandbox's volume from the image's /sandbox, re-owned to it.
@@ -11,7 +12,7 @@ let
   root = pkgs.buildEnv {
     name = "habit-admin-root";
     paths = with pkgs; [
-      pi-coding-agent
+      pi
       habitAdmin
       bashInteractive
       coreutils

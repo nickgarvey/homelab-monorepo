@@ -1,8 +1,9 @@
-# Sandbox image for the browser agent (browse tasks): pi from nixpkgs, a small
+# Sandbox image for the browser agent (browse tasks): pi, a small
 # shell toolset, and its config under /sandbox/.pi/agent, mcp.json included,
 # which points pi at the browser-sessions MCP. The sandbox policy is not in the
 # image: it is passed at sandbox creation (agents/declaration.nix).
-{ pkgs }:
+# pi is agents/outputs.nix's, the one whose node the provider profiles name.
+{ pkgs, pi }:
 let
   # The k8s driver runs sandboxes as uid/gid 10001, ignoring the image's User,
   # and seeds the sandbox's volume from the image's /sandbox, re-owned to it.
@@ -11,7 +12,7 @@ let
   root = pkgs.buildEnv {
     name = "browser-agent-root";
     paths = with pkgs; [
-      pi-coding-agent
+      pi
       bashInteractive
       coreutils
       findutils

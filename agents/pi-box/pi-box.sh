@@ -2,8 +2,9 @@
 # away from this machine's keys. Packaged by agents/outputs.nix, which sets
 # PI_BOX_IMAGE (the image's registry reference), PI_BOX_IMAGE_ARCHIVE (the
 # image to push when the registry lacks it), PI_BOX_POLICY (the sandbox policy
-# as JSON), PI_BOX_MODELS (every model a box may be given, as pi's models.json)
-# and PI_BOX_SETTINGS (pi's settings.json, without a model), and puts
+# as JSON), PI_BOX_MODELS (every model a box may be given, as pi's models.json),
+# PI_BOX_SETTINGS (pi's settings.json, without a model) and PI_BOX_NODE (the
+# node the image's pi runs under, as the sandbox sees it), and puts
 # openshell, pi-box-create, skopeo, git, tar and jq on PATH.
 # See agents/README.md, "pi-box".
 
@@ -58,6 +59,20 @@ write_model() {
     sh "$models" "$settings"
 }
 
+# check_profiles PROVIDER...: refuse when a provider's profile on the gateway
+# does not let this image's node out: the profiles follow nixpkgs only when
+# agents-apply runs, the image whenever this workstation is rebuilt, and pi
+# would otherwise get EACCES on every call.
+check_profiles() {
+  local p
+  for p in "$@"; do
+    if ! os provider profile export "$p" -o json | jq -e --arg node "$PI_BOX_NODE" 'any(.binaries[]?; . == $node)' >/dev/null; then
+      echo "pi-box: the gateway's $p profile does not let this pi-box's node ($PI_BOX_NODE) out; publish the profiles of this workstation's revision with 'nix run .#agents-apply'" >&2
+      exit 1
+    fi
+  done
+}
+
 ensure_image() {
   if ! skopeo inspect --raw "docker://$PI_BOX_IMAGE" >/dev/null 2>&1; then
     echo "pi-box: pushing $PI_BOX_IMAGE" >&2
@@ -80,6 +95,7 @@ cmd_browser() {
   local state=$1 name=$2
   case "$state" in
     on)
+      check_profiles browser-mcp
       os sandbox provider attach --wait "$name" browser-mcp
       write_mcp_json "$name"
       ;;
@@ -123,6 +139,7 @@ cmd_new() {
   [ $# -ge 1 ] && [ $# -le 2 ] || usage
   local name=$1 dir=${2:-.}
   [ -d "$dir" ] || { echo "pi-box: $dir is not a directory" >&2; exit 1; }
+  check_profiles litellm ${browser:+browser-mcp}
   ensure_image
   local args=(-workspace "$workspace" -image "$PI_BOX_IMAGE" -policy "$PI_BOX_POLICY")
   for p in "${providers[@]}"; do args+=(-provider "$p"); done

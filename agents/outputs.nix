@@ -11,15 +11,44 @@ let
   pkgs = nixpkgs.legacyPackages.${system};
   lib = nixpkgs.lib;
 
+  # The pi in every image that runs it (the agent types' and pi-box's), and
+  # the profiles that let it out name its node, so all of them follow this one
+  # binding.
+  pi = pkgs.pi-coding-agent;
+
+  # piNode: the path of the node pi runs under, as the sandbox sees it (the
+  # exe that opens a connection): the node pi's wrapper execs, resolved past
+  # symlinks. Read from pi's own wrapper, so it is whatever node pi was built
+  # with. Fails the build if the wrapper stops exec'ing a node.
+  piNode = pkgs.runCommand "pi-node" { } ''
+    node=$(sed -n 's|^exec "\(/nix/store/[^"]*/bin/node\)" .*|\1|p' ${pi}/bin/.pi-wrapped)
+    if [ -z "$node" ]; then
+      echo "pi-node: ${pi}/bin/.pi-wrapped execs no node" >&2
+      exit 1
+    fi
+    readlink -f "$node" | tr -d '\n' > $out
+  '';
+
   # piNodeProfile <name> <template>: a provider profile whose binaries entry is
-  # the exe that opens the connection: the node that pi's wrapper execs,
-  # resolved past symlinks (the browser agent type and pi-box both run
-  # pkgs.pi-coding-agent). Fails the build if pi stops running under
-  # pkgs.nodejs.
+  # piNode.
   piNodeProfile = name: template: pkgs.runCommand name { } ''
-    grep -qF '${pkgs.nodejs}/bin/node' ${pkgs.pi-coding-agent}/bin/.pi-wrapped
-    node=$(readlink -f ${pkgs.nodejs}/bin/node)
-    substitute ${template} $out --replace-fail @node@ "$node"
+    substitute ${template} $out --replace-fail @node@ "$(cat ${piNode})"
+  '';
+
+  # imageRunsPi <name> <image>: checks that the image's pi, the only
+  # pi-coding-agent in it, is `pi`, the one the profiles name the node of, so
+  # the image and the profiles agents-apply publishes with it cannot disagree.
+  imageRunsPi = name: image: pkgs.runCommand "${name}-runs-pi" { } ''
+    mkdir image
+    tar -xf ${image} -C image
+    found=$(for layer in image/*/layer.tar image/*.tar; do
+      [ -f "$layer" ] && tar -tPf "$layer"
+    done | sed -n 's|^[./]*\(nix/store/[^/]*-pi-coding-agent-[^/]*\)/.*|/\1|p' | sort -u)
+    if [ "$found" != "${pi}" ]; then
+      echo "${name}: its pi is not agents/outputs.nix's ${pi}; it has: ''${found:-none}" >&2
+      exit 1
+    fi
+    touch $out
   '';
   litellmProfile = piNodeProfile "litellm-profile.yaml" ./litellm-profile.yaml;
   piBoxBrowserMcpProfile = piNodeProfile "pi-box-browser-mcp-profile.yaml" ./pi-box/browser-mcp-profile.yaml;
@@ -55,7 +84,7 @@ let
   # started by hand from a workstation. pi-box-create is its one step the
   # openshell CLI cannot do (packages/agents/cmd/pi-box-create).
   piBoxCreate = pkgs.callPackage ../packages/agents/pi-box-create.nix { };
-  piBoxImage = import ./pi-box/image.nix { inherit pkgs; };
+  piBoxImage = import ./pi-box/image.nix { inherit pkgs pi; };
   # Tagged like agents-apply tags the agent types' images: by store hash.
   piBoxImageRef = "oci.garvey.sh/pi-box:${builtins.substring 11 32 piBoxImage.outPath}";
   piBoxPolicy = pkgs.runCommand "pi-box-policy.json" { nativeBuildInputs = [ pkgs.remarshal ]; } ''
@@ -70,22 +99,26 @@ let
       PI_BOX_POLICY=${piBoxPolicy}
       PI_BOX_MODELS=${./pi-box/models.json}
       PI_BOX_SETTINGS=${./pi-box/settings.json}
+      PI_BOX_NODE=$(cat ${piNode})
     '' + builtins.readFile ./pi-box/pi-box.sh;
   };
-  # The command and its bash completion.
+  piBoxImageRunsPi = imageRunsPi "pi-box-image" piBoxImage;
+  # The command and its bash completion. It is built only if its image runs
+  # the pi the profiles name the node of (piBoxImageRunsPi).
   piBox = pkgs.symlinkJoin {
     name = "pi-box";
     paths = [ piBoxBin ];
     postBuild = ''
+      : ${piBoxImageRunsPi}
       install -Dm644 ${./pi-box/completion.bash} $out/share/bash-completion/completions/pi-box
     '';
     meta.mainProgram = "pi-box";
   };
 
   # What a declaration can refer to.
-  images.browser = import ./browser/image.nix { inherit pkgs; };
-  images.habitHelper = import ./habit-helper/image.nix { inherit pkgs; habit = habitCli; };
-  images.habitAdmin = import ./habit-admin/image.nix { inherit pkgs; habitAdmin = habitAdminCli; };
+  images.browser = import ./browser/image.nix { inherit pkgs pi; };
+  images.habitHelper = import ./habit-helper/image.nix { inherit pkgs pi; habit = habitCli; };
+  images.habitAdmin = import ./habit-admin/image.nix { inherit pkgs pi; habitAdmin = habitAdminCli; };
   profiles.litellm = litellmProfile;
   profiles.habitData = habitDataProfile;
   profiles.habitAdminApi = habitAdminApiProfile;
@@ -175,5 +208,10 @@ in
     agents-go-tests = agentsGo;
     habit-cli-tests = habitCli;
     habit-admin-cli-tests = habitAdminCli;
+    # Every image with pi runs the pi the profiles name the node of.
+    pi-box-image-runs-pi = piBoxImageRunsPi;
+    browser-agent-image-runs-pi = imageRunsPi "browser-agent-image" images.browser;
+    habit-helper-image-runs-pi = imageRunsPi "habit-helper-image" images.habitHelper;
+    habit-admin-image-runs-pi = imageRunsPi "habit-admin-image" images.habitAdmin;
   };
 }

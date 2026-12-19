@@ -1,7 +1,8 @@
 # Sandbox image for pi-box, interactive pi sessions in OpenShell sandboxes:
 # Alpine's minirootfs, owned by the sandbox user so `apk add` works without
 # root, plus pi and the few tools pi-box itself relies on, from Nix.
-{ pkgs }:
+# pi is agents/outputs.nix's, the one whose node the provider profiles name.
+{ pkgs, pi }:
 let
   inherit (pkgs) lib;
 
@@ -53,7 +54,7 @@ let
   # tool runs, git for `pi-box pull`, GNU tar for `openshell sandbox
   # upload/download`, and the apk wrapper.
   tools = {
-    pi = "${pkgs.pi-coding-agent}/bin/pi";
+    pi = "${pi}/bin/pi";
     bash = "${pkgs.bashInteractive}/bin/bash";
     git = "${pkgs.git}/bin/git";
     tar = "${pkgs.gnutar}/bin/tar";

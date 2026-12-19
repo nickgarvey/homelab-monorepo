@@ -246,8 +246,11 @@ gets no key, so its model calls fail with a 502.
   placeholder that the supervisor replaces.
 - `litellm-profile.yaml` is a template. Its `binaries` entry has to be the
   real path of pi's node, a store path, which `nix build .#litellm-profile`
-  fills in; `agents-apply` publishes the built one, so a nixpkgs update that
-  changes node is picked up by the next run.
+  fills in from the node pi's own wrapper execs; `agents-apply` publishes the
+  built one, so a nixpkgs update that changes node is picked up by the next
+  run. Every image with pi and both profiles that name its node take pi from
+  one binding in `outputs.nix`, and the `*-image-runs-pi` checks fail if an
+  image holds any other pi.
 
 ## pi-box
 
@@ -315,4 +318,10 @@ pi-box browser on|off NAME   # the browser-sessions MCP for the box's pi, or not
   agents-worker's reaper leaves them alone; delete them with `pi-box rm`.
 - **The image** is pushed by `pi-box new` when the registry lacks the tag (its
   store hash), so a changed `image.nix` reaches new boxes after a rebuild of
-  the workstation, with no `agents-apply` run.
+  the workstation, with no `agents-apply` run. Its node, though, is let out
+  only by the `litellm` and `browser-mcp` profiles, which change only when
+  `agents-apply` runs: after a nixpkgs update moves node, `pi-box new` and `browser on`
+  refuse (rather than leave pi with EACCES) until `nix run .#agents-apply` has
+  published the profiles of the workstation's revision. That run in turn
+  locks out boxes made from older images, whose node the profiles no longer
+  name; remake them.
