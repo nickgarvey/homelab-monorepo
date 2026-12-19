@@ -12,6 +12,10 @@
 [shell]
 # The config lives in the repo, so skip the first-run wizard.
 setup_wizard_enabled = false
+# Clipboard history off while testing whether its reads of every new X
+# clipboard owner start the Xwayland selection floods that hang Umbriel
+# (modules/desktop/umbriel-hang-watch.nix). Turn back on when that test ends.
+clipboard_enabled = false
 
 [shell.screenshot]
 directory = "~/Pictures/Screenshots"
