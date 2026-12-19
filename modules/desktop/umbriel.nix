@@ -90,6 +90,15 @@ in
     # umbriel-session.target -> graphical-session.target), its portal, and
     # XWayland (the package puts Xwayland on its PATH).
     programs.umbriel.enable = true;
+    # Umbriel's wlroots refuses selection requests from its own Xwayland
+    # transfer windows, which otherwise loop forever and hang the session.
+    programs.umbriel.package = pkgs.umbriel.override {
+      wlroots_0_20 = pkgs.wlroots_0_20.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          ../../patches/wlroots-xwm-refuse-self-selection-request.patch
+        ];
+      });
+    };
 
     # noctalia runs as a user service bound to graphical-session.target, so
     # systemd restarts it if it crashes. recommendedServices stays off:

@@ -1,0 +1,39 @@
+Upstream:      wlroots (gitlab.freedesktop.org/wlroots/wlroots):
+               xwayland/selection/outgoing.c, xwm_handle_selection_request
+Upstreamable:  yes
+How:           A merge request on freedesktop GitLab. The self-request check
+               there compares only against the proxy window; the per-transfer
+               incoming windows (7964a313) were never added to it.
+Written:       2026-12-18, against wlroots 0.20.2
+Last checked:  2026-12-18: master still checks only selection->window
+Remove when:   wlroots refuses selection requests from its own incoming
+               transfer windows
+Applied by:    modules/desktop/umbriel.nix (Umbriel's wlroots only)
+
+When the seat selection is an X-backed source while the xwm's proxy window
+owns the X selection (a race around an X client re-claiming CLIPBOARD), each
+read starts an incoming transfer whose ConvertSelection lands on the proxy,
+which serves it by reading the X-backed source again: an endless loop of
+10x10 transfer windows and pipes that stalls the compositor. Refusing requests
+from our own incoming transfer windows ends each read with a failed conversion.
+
+--- a/xwayland/selection/outgoing.c
++++ b/xwayland/selection/outgoing.c
+@@ -405,6 +405,17 @@
+ 		goto fail_notify_requestor;
+ 	}
+ 
++	// One of our own incoming transfer windows is asking our proxy window:
++	// the seat selection points back at X while we own the X selection.
++	// Serving it would start another incoming transfer to ourselves, and so
++	// on without end.
++	if (xwm_selection_find_incoming_transfer_by_window(selection,
++			req->requestor) != NULL) {
++		wlr_log(WLR_DEBUG, "refusing selection request from our own "
++			"incoming transfer window");
++		goto fail_notify_requestor;
++	}
++
+ 	if (selection->window != req->owner) {
+ 		if (req->time != XCB_CURRENT_TIME && req->time < selection->timestamp) {
+ 			wlr_log(WLR_DEBUG, "ignored old request from timestamp %d; expected > %d",
