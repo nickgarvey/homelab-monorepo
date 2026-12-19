@@ -1,4 +1,4 @@
-# Runs the flake-bot worker (packages/flake-bot): daily `nix flake update` onto dev and a build of every dev commit, pushed to celler and published for hosts to pull (ait nix-b77Zn).
+# Runs the flake-bot worker (packages/flake-bot): daily `nix flake update` onto dev and a build of every dev commit, pushed to celler and published for hosts to pull (ait nix-b77Zn). Imported by no host: turned off at the Forgejo cutover (ait nix-eWI6l.1.7) until the factory's housekeeping replaces it.
 #
 # The worker is a Temporal worker reached through the frontend's LAN
 # LoadBalancer. Its identity is the SPIRE agent's SVID for this unit,

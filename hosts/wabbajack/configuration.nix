@@ -8,10 +8,8 @@
     ../../modules/core/nix-builder.nix
     ../../modules/services/pki-dns-cert.nix
     ../../modules/services/spire-agent.nix
-    ../../modules/services/flake-bot.nix
     ../../modules/services/factory-heavy.nix
     ../../modules/containers/garage.nix
-    ../../modules/microvm/flake-fixer.nix
     ../../modules/microvm/factory-heavy.nix
     ./corpus-search.nix
   ];
