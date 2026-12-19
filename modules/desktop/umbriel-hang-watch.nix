@@ -5,8 +5,10 @@
 # a second, each transfer holding a pipe), so input stops reaching anything.
 # The floods so far began right after an alt-tab. This watches Umbriel's fd
 # count, its failed property reads (repeat-folded counts added back) and its
-# input lag; when one spikes it records, for about 3 minutes, which top-level
-# windows change which properties and their owning processes, stack samples
+# input lag, and the number of top-level X windows (floods have reached tens
+# of thousands of short-lived ones, against about 70 normally); when one spikes
+# it records first which X clients own the top-level windows, then, for about
+# 3 minutes, those owners again, which top-level windows change which properties and their owning processes, stack samples
 # of the busiest one and of Umbriel, X client sizes, pipe holders and the
 # journal, to /var/lib/umbriel-hang-watch/<time>/. A once-a-minute baseline
 # of the same is kept for what led up to it. It records only.

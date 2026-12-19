@@ -3,7 +3,8 @@
 set +e
 
 OUT=${STATE_DIRECTORY:-/var/lib/umbriel-hang-watch}
-FD_LIMIT=2000      # Umbriel normally holds a few hundred fds
+FD_LIMIT=500       # Umbriel normally holds about 200 fds
+TOPLEVEL_LIMIT=500 # top-level X windows; normally about 70, floods reach tens of thousands
 PROP_LIMIT=300     # "Failed to get window property" in 10 s; quiet minutes have under 50
 LAG_LIMIT_MS=1000  # libinput "lagging behind"; normal peaks are under 100 ms
 mkdir -p "$OUT/baseline"
@@ -53,6 +54,29 @@ xclients() {
     done
 }
 
+# Number of top-level X windows (children of the root).
+toplevel_count() {
+  timeout 5 xwininfo -root -children 2>/dev/null | grep -cE '^ +0x'
+}
+
+# Top-level X windows grouped by the client that created them, most first:
+# "<windows> win  base <base> pid <pid> <comm>". A window id's high bits
+# (id & 0xffe00000) are its client's resource base; 0x200000 is Umbriel's own
+# XWM connection.
+window_owners() {
+  local t n base pid
+  t=$(mktemp -d)
+  timeout 20 xwininfo -root -children 2>/dev/null | grep -oE '^ +0x[0-9a-f]+' > "$t/wins"
+  echo "toplevels: $(wc -l < "$t/wins")"
+  awk '{ printf "0x%x\n", and(strtonum($1), 0xffe00000) }' "$t/wins" | sort | uniq -c | sort -rn | head -10 > "$t/owners"
+  client_bases > "$t/bases"
+  while read -r n base; do
+    pid=$(awk -v b="$base" '$1 == b { print $2; exit }' "$t/bases")
+    printf '%7s win  base %-10s pid %-8s %s\n' "$n" "$base" "${pid:-?}" "$(cat "/proc/${pid:-0}/comm" 2>/dev/null || echo '?')"
+  done < "$t/owners"
+  rm -rf "$t"
+}
+
 # Property changes per top-level window over 5 s, busiest first:
 # "<changes> <window> pid=<pid> <comm> name=<title> props: <property>x<count> ...".
 # Windows of base 0x200000 belong to Umbriel's own XWM connection (selection transfers among them).
@@ -62,6 +86,12 @@ propscan() {
   client_bases > "$t/bases"
   local wins
   wins=$(timeout 10 xwininfo -root -children 2>/dev/null | grep -oE '^ +0x[0-9a-f]+' | tr -d ' ')
+  # Two xprop processes per window would fork tens of thousands during a flood.
+  if [ "$(echo "$wins" | wc -w)" -gt "$TOPLEVEL_LIMIT" ]; then
+    echo "toplevels: $(echo "$wins" | wc -w) (over $TOPLEVEL_LIMIT, property scan skipped)"
+    rm -rf "$t"
+    return
+  fi
   for w in $wins; do
     (
       timeout 3 xprop -id "$w" > "$t/$w.static" 2>/dev/null
@@ -99,8 +129,14 @@ capture() {
   mkdir -p "$dir"
   echo "$reason" > "$dir/reason"
   cp -r "$OUT/baseline" "$dir/baseline-before"
-  # Every ~15 s for about 3 minutes: which windows change which properties, and X client sizes.
+  # The flood's windows live only seconds, so their owners are recorded first.
+  { echo "=== $(date +%T)"; window_owners; } > "$dir/window-owners.log" 2>&1
+  # Every ~15 s for about 3 minutes: who owns the top-level windows, which
+  # windows change which properties, and X client sizes.
   for i in $(seq 0 12); do
+    if [ "$i" -gt 0 ]; then
+      { echo "=== $(date +%T)"; window_owners; } >> "$dir/window-owners.log" 2>&1
+    fi
     { echo "=== $(date +%T) $(flood_signals | awk '{ print "failed-prop/10s=" $1, "max-lag-ms=" $2 }')"; propscan; } >> "$dir/properties.log" 2>&1
     {
       echo "=== $(date +%T) umbriel fds: $(find "/proc/$pid/fd" -maxdepth 1 2>/dev/null | wc -l)"
@@ -108,8 +144,10 @@ capture() {
       xclients
     } >> "$dir/xclients.log" 2>&1
     if [ "$i" -eq 0 ]; then
-      # Stacks of the process changing properties fastest show which call (the app's or Wine's) makes the writes.
-      culprit=$(awk '/^toplevels/ { getline; if (match($0, /pid=[0-9]+/)) print substr($0, RSTART + 4, RLENGTH - 4); exit }' "$dir/properties.log")
+      # Stacks of the process owning the most top-level windows (else the one changing
+      # properties fastest) show which call, the app's or Wine's, makes them.
+      culprit=$(awk -v u="$pid" '$2 == "win" && $6 ~ /^[0-9]+$/ && $6 != u { print $6; exit }' "$dir/window-owners.log")
+      [ -n "$culprit" ] && [ "$culprit" != "$pid" ] || culprit=$(awk '/^toplevels/ { getline; if (match($0, /pid=[0-9]+/)) print substr($0, RSTART + 4, RLENGTH - 4); exit }' "$dir/properties.log")
       if [ -n "$culprit" ] && [ "$culprit" != "$pid" ]; then
         echo "culprit pid $culprit $(cat "/proc/$culprit/comm" 2>/dev/null)" > "$dir/culprit-stacks.txt"
         for s in 1 2 3; do
@@ -142,17 +180,21 @@ while true; do
   pid=$(umbriel_pid)
   if [ -n "$pid" ]; then
     fds=$(find "/proc/$pid/fd" -maxdepth 1 2>/dev/null | wc -l)
+    top=$(toplevel_count)
     read -r props lag < <(flood_signals)
     now=$(date +%s)
-    if { [ "$fds" -gt "$FD_LIMIT" ] || [ "${props:-0}" -gt "$PROP_LIMIT" ] || [ "${lag:-0}" -gt "$LAG_LIMIT_MS" ]; } &&
+    if { [ "$fds" -gt "$FD_LIMIT" ] || [ "${top:-0}" -gt "$TOPLEVEL_LIMIT" ] ||
+      [ "${props:-0}" -gt "$PROP_LIMIT" ] || [ "${lag:-0}" -gt "$LAG_LIMIT_MS" ]; } &&
       [ $((now - last_capture)) -gt 600 ]; then
       last_capture=$now
-      capture "$pid" "$(date) fds=$fds failed-prop/10s=$props max-lag-ms=$lag"
+      capture "$pid" "$(date) fds=$fds toplevels=$top failed-prop/10s=$props max-lag-ms=$lag"
     fi
     # A baseline every 60 s, the last 10 kept, shows what grew before the trigger.
     if [ $((tick % 30)) -eq 0 ]; then
       {
-        echo "=== $(date +%T) umbriel fds: $fds failed-prop/10s: $props max-lag-ms: $lag"
+        echo "=== $(date +%T) umbriel fds: $fds toplevels: $top failed-prop/10s: $props max-lag-ms: $lag"
+        echo "--- top-level window owners"
+        window_owners
         echo "--- property changes over 5 s"
         propscan
         echo "--- X clients"
