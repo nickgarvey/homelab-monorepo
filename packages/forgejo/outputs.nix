@@ -20,15 +20,16 @@ let
   };
   # The image root. The forgejo wrapper puts git, openssh, bash and coreutils
   # on its own PATH. cacert: RGW, SPIRE's OIDC discovery and push mirrors are
-  # public TLS. /usr/bin/env: Forgejo writes its git hooks with
-  # "#!/usr/bin/env bash", and without it every push is declined.
+  # public TLS. Forgejo's git hooks start with "#!/usr/bin/env bash" and run
+  # cat, basename and dirname, which the wrapper's PATH lacks: coreutils is in
+  # /bin, on the image's PATH, and env is also at /usr/bin/env.
   usrBinEnv = pkgs.runCommand "usr-bin-env" { } ''
     mkdir -p $out/usr/bin
     ln -s ${pkgs.coreutils}/bin/env $out/usr/bin/env
   '';
   root = pkgs.buildEnv {
     name = "image-root";
-    paths = [ package pkgs.cacert nss usrBinEnv ];
+    paths = [ package pkgs.cacert nss pkgs.coreutils usrBinEnv ];
     pathsToLink = [ "/bin" "/etc" "/usr/bin" ];
   };
 in
@@ -51,6 +52,7 @@ in
       User = "1000:1000";
       ExposedPorts = { "22/tcp" = { }; "443/tcp" = { }; };
       Env = [
+        "PATH=/bin:/usr/bin"
         "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
         "USER=git"
         "HOME=/var/lib/forgejo"

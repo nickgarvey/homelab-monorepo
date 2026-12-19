@@ -82,7 +82,7 @@ spec:
         - name: forgejo
           # Built by `nix build .#forgejo-image`; the tag is Forgejo's version
           # plus the package's store hash (packages/forgejo/outputs.nix).
-          image: oci.garvey.sh/forgejo:17.0.3-y8z6bm3
+          image: oci.garvey.sh/forgejo:17.0.3-yysg5lh
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 22
