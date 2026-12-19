@@ -50,8 +50,10 @@ A sender needs:
 1. An identity on the allowed list: the `@stranger` regexp in
    `caddy-configmap.yaml`. Today that is
    `spiffe://home.garvey.sh/host/<host>/vector` (the vector-agent on a NixOS
-   host with a SPIRE agent, entry in `manifests/spire/host-entries.yaml`) and
-   `spiffe://home.garvey.sh/ns/vector/sa/vector` (the Vector DaemonSet). Add
+   host with a SPIRE agent, entry in `manifests/spire/host-entries.yaml`),
+   `spiffe://home.garvey.sh/ns/vector/sa/vector` (the Vector DaemonSet) and
+   `spiffe://home.garvey.sh/ns/netconsole/sa/netconsole` (the netconsole
+   receiver, `manifests/netconsole/`). Add
    others there; the reload container picks the change up within a minute or
    two of `kubectl apply`.
 2. A JWT-SVID with audience `logs.home.garvey.sh`, refreshed well inside its

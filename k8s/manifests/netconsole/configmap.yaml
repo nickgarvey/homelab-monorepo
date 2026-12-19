@@ -10,6 +10,18 @@
 # Each message becomes one line, on stdout (kubectl logs) and in a daily file
 # per sender on the PVC:
 #   <received, UTC> <sender> seq=<n> lvl=<0-7> [<seconds since boot>] <text>
+#
+# Each message also goes to VictoriaLogs (manifests/victorialogs/) as a record
+# with fields source=netconsole, host, seq, level, uptime_s and the kernel's
+# text as _msg, in the stream (source, host). Vector authenticates with the
+# pod's JWT-SVID, which spiffe-helper keeps in /run/spiffe/jwt_svid.token
+# (spiffe-helper-configmap.yaml). Vector reads secrets only when it loads its
+# config, so the deployment also passes /run/spiffe as a config directory:
+# --watch-config then reloads when the token is renewed, and the reload reads
+# the new one. The directory holds no config files (Vector skips files that
+# are not .yaml, .toml or .json). If VictoriaLogs is unreachable, records
+# queue in a disk buffer, and once it is full the newest are dropped, so the
+# console and file outputs never wait on it.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -24,6 +36,12 @@ data:
     api:
       enabled: true
       address: "[::]:8686"
+
+    secret:
+      spiffe:
+        type: directory
+        path: /run/spiffe
+        remove_trailing_whitespace: true
 
     sources:
       netconsole:
@@ -56,9 +74,27 @@ data:
             uptime = to_float!(parts.usec) / 1000000.0
             .message = prefix + "seq=" + string!(parts.seq) + " lvl=" + to_string(level) +
               " [" + format_number(uptime, 6) + "] " + string!(parts.text)
+            # The fields for VictoriaLogs; the text sinks print .message only.
+            .kernel = {"seq": to_int!(parts.seq), "level": level, "uptime_s": uptime, "text": parts.text}
           } else {
             .message = prefix + raw
+            .kernel = {"text": raw}
           }
+
+      victorialogs_records:
+        type: remap
+        inputs: [lines]
+        source: |
+          k = object!(.kernel)
+          . = compact({
+            "_time": .timestamp,
+            "_msg": k.text,
+            "source": "netconsole",
+            "host": string(.host) ?? "unknown",
+            "seq": k.seq,
+            "level": k.level,
+            "uptime_s": k.uptime_s,
+          })
 
     sinks:
       stdout:
@@ -72,3 +108,27 @@ data:
         path: "/var/log/netconsole/{{ host }}/%Y-%m-%d.log"
         encoding:
           codec: text
+      victorialogs:
+        type: http
+        inputs: [victorialogs_records]
+        uri: "https://logs.home.garvey.sh/insert/jsonline?_stream_fields=source,host&_msg_field=_msg&_time_field=_time"
+        method: post
+        auth:
+          strategy: bearer
+          token: "SECRET[spiffe.jwt_svid.token]"
+        # JSON lines, sent as application/x-ndjson.
+        encoding:
+          codec: json
+        framing:
+          method: newline_delimited
+        compression: gzip
+        # The healthcheck is a HEAD on the insert path, which proves nothing;
+        # failed sends show in Vector's logs and metrics.
+        healthcheck:
+          enabled: false
+        batch:
+          timeout_secs: 1
+        buffer:
+          type: disk
+          max_size: 268435488
+          when_full: drop_newest

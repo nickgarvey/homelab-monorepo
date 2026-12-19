@@ -54,7 +54,10 @@ data:
           #                       (modules/services/vector-agent.nix), from
           #                       the host's SPIRE agent
           #   ns/vector/sa/vector the Vector DaemonSet on k3s
-          @stranger not vars_regexp {http.auth.user.id} ^spiffe://home\.garvey\.sh/(host/[a-z0-9-]+/vector|ns/vector/sa/vector)$
+          #   ns/netconsole/sa/netconsole
+          #                       the netconsole receiver on k3s
+          #                       (manifests/netconsole/)
+          @stranger not vars_regexp {http.auth.user.id} ^spiffe://home\.garvey\.sh/(host/[a-z0-9-]+/vector|ns/vector/sa/vector|ns/netconsole/sa/netconsole)$
           respond @stranger "not an allowed log sender" 403
 
           # Stamp every record with the sender. VictoriaLogs lets an extra
