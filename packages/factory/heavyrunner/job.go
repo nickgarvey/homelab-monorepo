@@ -23,6 +23,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"homelab/factory/harness"
 )
 
 // Files in in/, written by the worker (and store-db by Host) and read by
@@ -35,13 +37,14 @@ const (
 	StoreDBFile = "store-db"
 )
 
-// Files in out/, written by the guest and read by the worker.
+// Files in out/, written by the guest and read by the worker: the
+// harness's files (harness.Collect reads them) and the patches.
 const (
-	OutcomeFile    = "outcome.json"
-	TranscriptFile = "transcript.jsonl"
-	UsageFile      = "usage.json"
-	PiLogFile      = "pi-stderr.txt"
-	PiStatusFile   = "pi-status"
+	OutcomeFile    = harness.OutcomeFile
+	TranscriptFile = harness.TranscriptFile
+	UsageFile      = harness.UsageFile
+	PiLogFile      = harness.PiLogFile
+	PiStatusFile   = harness.PiStatusFile
 	PatchDir       = "patches"
 	// SessionFile is in out/ too: pi's session after the attempt.
 )
@@ -54,6 +57,9 @@ type Job struct {
 	BundleRef string `json:"bundleRef"`
 	// Model is the litellm alias pi uses (the worker's `model`).
 	Model string `json:"model"`
+	// Thinking is pi's thinking level (the worker's reasoningLevel);
+	// empty keeps pi's default.
+	Thinking string `json:"thinking,omitempty"`
 	// ContinueSession has pi continue the session in in/session.tar.
 	ContinueSession bool `json:"continueSession,omitempty"`
 	// Substituters are added to the VM's nix (extra-substituters), such as a
@@ -71,7 +77,6 @@ type Substituter struct {
 var (
 	shaRE    = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 	refRE    = regexp.MustCompile(`^refs/[A-Za-z0-9._/-]+$`)
-	modelRE  = regexp.MustCompile(`^[A-Za-z0-9._/:-]+$`)
 	pubKeyRE = regexp.MustCompile(`^[A-Za-z0-9._-]+:[A-Za-z0-9+/=]+$`)
 )
 
@@ -84,8 +89,8 @@ func (j *Job) Check() error {
 	if !refRE.MatchString(j.BundleRef) || strings.Contains(j.BundleRef, "..") {
 		return fmt.Errorf("job: bundleRef %q is not a ref", j.BundleRef)
 	}
-	if !modelRE.MatchString(j.Model) {
-		return fmt.Errorf("job: model %q", j.Model)
+	if err := (harness.Pi{Bin: "pi", Model: j.Model, Thinking: j.Thinking, SessionDir: "/"}).Check(); err != nil {
+		return fmt.Errorf("job: %w", err)
 	}
 	return checkSubstituters(j.Substituters)
 }

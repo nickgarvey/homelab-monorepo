@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"homelab/factory/harness"
 )
 
 const base = "0123456789abcdef0123456789abcdef01234567"
@@ -141,10 +143,10 @@ func TestRunStage(t *testing.T) {
 	if res.PiFailed || res.TimedOut || len(res.Notes) != 0 {
 		t.Errorf("result = %+v", res)
 	}
-	if string(res.Outcome) != `{"status":"done","summary":"did it"}` {
-		t.Errorf("outcome = %s", res.Outcome)
+	if res.Status != harness.ResultDone || res.Outcome == nil || res.Outcome.Summary != "did it" {
+		t.Errorf("outcome = %s %+v", res.Status, res.Outcome)
 	}
-	if res.Usage != (Usage{Messages: 2, Input: 150, Output: 30, CacheRead: 5, CacheWrite: 1, Total: 186, Cost: 0.75}) {
+	if res.Usage != (harness.Usage{Messages: 2, Input: 150, Output: 30, CacheRead: 5, CacheWrite: 1, Total: 186, Cost: 0.75}) {
 		t.Errorf("usage = %+v", res.Usage)
 	}
 	if len(res.Patches) != 2 || filepath.Base(res.Patches[0]) != "0001-first.patch" || !strings.HasPrefix(res.Patches[0], res.Dir) {
@@ -181,7 +183,7 @@ func TestRunStage(t *testing.T) {
 	if !sawIn.ContinueSession {
 		t.Error("job.json does not continue the session")
 	}
-	if !res.PiFailed || len(res.Patches) != 0 || res.Outcome != nil {
+	if !res.PiFailed || len(res.Patches) != 0 || res.Outcome != nil || res.Status != harness.ResultInvalidOutcome {
 		t.Errorf("result = %+v", res)
 	}
 	if s, _ := os.ReadFile(filepath.Join(f.r.State, "sessions", "run-1", "implementer.tar")); string(s) != "session-2" {
@@ -226,7 +228,7 @@ func TestTimeLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.TimedOut || !res.PiFailed {
+	if !res.TimedOut || !res.PiFailed || res.Status != harness.ResultTimedOut {
 		t.Errorf("result = %+v", res)
 	}
 	<-stopped
@@ -310,7 +312,7 @@ func TestUntrustedOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Outcome != nil || len(res.Patches) != 0 {
+	if res.Outcome != nil || len(res.Patches) != 0 || res.Status != harness.ResultInvalidOutcome {
 		t.Errorf("result = %+v", res)
 	}
 	for _, name := range []string{OutcomeFile, TranscriptFile} {

@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"homelab/factory/harness"
 )
 
 // Labels on every sandbox the runner creates. Reap and EndRun select on
@@ -124,6 +126,15 @@ type Runner struct {
 	ReapGrace time.Duration
 	// Now is the clock Reap uses; time.Now if nil.
 	Now func() time.Time
+
+	// Paths are where stages work in the sandbox; harness.LightPaths if
+	// zero.
+	Paths harness.Paths
+	// Pi is pi's executable in the sandbox; "pi" if empty.
+	Pi string
+	// HeartbeatEvery is how often ExecStage's heartbeat is called while pi
+	// runs; 30 seconds if zero.
+	HeartbeatEvery time.Duration
 }
 
 // Begin makes the stage's sandbox ready to run commands.

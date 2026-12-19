@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"homelab/factory/harness"
 )
 
 // Guest is the stage attempt inside the VM. It runs as root: git and pi run
@@ -31,22 +33,17 @@ type Guest struct {
 	// NixConf is where LoadDB writes the job's nix settings; the VM's
 	// nix.conf includes it.
 	NixConf string
-	// Base URL of the key proxy's OpenAI API, and what pi is told about
-	// the model.
-	ProxyURL      string
-	ContextWindow int
-	MaxTokens     int
+	// ProxyURL is the base URL of the key proxy's OpenAI API.
+	ProxyURL string
 	// Env is added to pi's and git's environment (the commit identity).
 	Env []string
 }
 
-// Paths in the guest the prompt may name.
-const (
-	// GuestRepo is the workspace.
-	GuestRepo = "/work/repo"
-	// GuestOutbox is where the agent writes outcome.json; outside the
-	// workspace, so it is never committed.
-	GuestOutbox = "/work/outbox"
+// Paths in the guest the prompt names: harness.HeavyPaths, which are
+// under the default Work (/work).
+var (
+	GuestRepo   = harness.HeavyPaths.Workspace
+	GuestOutbox = harness.HeavyPaths.Outbox
 )
 
 // Limits on what the guest hands back; the worker applies its own too.
@@ -142,6 +139,15 @@ func (g *Guest) RunOnce(ctx context.Context) error {
 		return err
 	}
 
+	pi := harness.Pi{Bin: g.Pi, Model: job.Model, Thinking: job.Thinking, SessionDir: sessions, Session: harness.SessionFresh}
+	if job.ContinueSession {
+		pi.Session = harness.SessionContinue
+	}
+	argv, err := pi.Argv()
+	if err != nil {
+		return err
+	}
+
 	transcript, err := os.Create(filepath.Join(result, TranscriptFile))
 	if err != nil {
 		return err
@@ -151,17 +157,11 @@ func (g *Guest) RunOnce(ctx context.Context) error {
 		transcript.Close()
 		return err
 	}
-	args := []string{"--print", "--mode", "json", "--session-dir", sessions,
-		"--offline", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-mcp", "--no-themes",
-		"--model", "litellm/" + job.Model}
-	if job.ContinueSession {
-		args = append(args, "--continue")
-	}
 	// The prompt goes in on stdin: Linux caps one argument at 128 KiB.
-	_, piErr := as(Cmd{Dir: repo, Name: g.Pi, Stdin: prompt, Stdout: transcript, Stderr: piLog, Args: args,
-		Env: []string{"PI_CODING_AGENT_DIR=" + piDir, "PI_SKIP_VERSION_CHECK=1", "PI_TELEMETRY=0",
+	_, piErr := as(Cmd{Dir: repo, Name: argv[0], Stdin: prompt, Stdout: transcript, Stderr: piLog, Args: argv[1:],
+		Env: append(harness.PiEnv(), "PI_CODING_AGENT_DIR="+piDir,
 			// The key proxy replaces it with the role's key.
-			"LITELLM_KEY=added-by-the-host"}})
+			"LITELLM_KEY=added-by-the-host")})
 	status := "0"
 	if piErr != nil {
 		status = "1"
@@ -178,19 +178,9 @@ func (g *Guest) RunOnce(ctx context.Context) error {
 }
 
 // writePiConfig writes pi's models.json and settings.json: one provider,
-// litellm through the key proxy, with the job's model.
+// litellm through the key proxy, with the job's model (harness.PiConfig).
 func (g *Guest) writePiConfig(piDir, model string, uid, gid int) error {
-	models := map[string]any{"providers": map[string]any{"litellm": map[string]any{
-		"baseUrl": g.ProxyURL,
-		"api":     "openai-completions",
-		"apiKey":  "$LITELLM_KEY",
-		"models": []map[string]any{{
-			"id": model, "name": model + " (litellm)", "reasoning": false, "input": []string{"text"},
-			"contextWindow": g.ContextWindow, "maxTokens": g.MaxTokens,
-			"cost": map[string]int{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-		}},
-	}}}
-	settings := map[string]any{"defaultProvider": "litellm", "defaultModel": model}
+	models, settings := harness.PiConfig(g.ProxyURL, "LITELLM_KEY", model)
 	for name, v := range map[string]any{"models.json": models, "settings.json": settings} {
 		b, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {

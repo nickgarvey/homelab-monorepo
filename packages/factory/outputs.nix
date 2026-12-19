@@ -1,7 +1,9 @@
 # The software factory's Go module: factory-definition, which validates and
-# resolves the factory's Open Factory Spec tree (factory/); lightrunner, the
-# light runner's sandbox lifecycle on the OpenShell gateway; and factory-heavy,
-# the heavy runner (modules/services/factory-heavy.nix,
+# resolves the factory's Open Factory Spec tree (factory/); harness, the
+# contract with the agent both runners use (prompt, pi command line,
+# outcome.json, usage); lightrunner, the light runner's sandboxes on the
+# OpenShell gateway and its stage execution; and factory-heavy, the heavy
+# runner (modules/services/factory-heavy.nix,
 # modules/microvm/factory-heavy.nix).
 # buildGoModule runs `go test ./...`, so the tests gate the build. Imported by
 # packages/outputs.nix.

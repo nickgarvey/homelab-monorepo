@@ -1,13 +1,15 @@
-package heavyrunner
+package harness
 
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"os"
 )
 
-// Usage is the model use pi reported in its transcript, summed over the
-// attempt's assistant messages.
+// Usage is the model use pi reported in its transcript, summed over a
+// stage's assistant messages. Cost is in US dollars at the prices in pi's
+// models.json (PiModel), which match litellm's for the factory's aliases.
 type Usage struct {
 	Messages   int     `json:"messages"`
 	Input      int64   `json:"input"`
@@ -18,17 +20,12 @@ type Usage struct {
 	Cost       float64 `json:"cost"`
 }
 
-// sumUsage reads pi's --mode json transcript: one event per line, each
+// SumUsage reads pi's --mode json transcript: one event per line, each
 // assistant message's usage on its message_end event. Lines that are not
 // such events are skipped.
-func sumUsage(path string) (Usage, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return Usage{}, err
-	}
-	defer f.Close()
+func SumUsage(r io.Reader) (Usage, error) {
 	var u Usage
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
 	for sc.Scan() {
 		var ev struct {
@@ -60,4 +57,14 @@ func sumUsage(path string) (Usage, error) {
 		u.Cost += m.Cost.Total
 	}
 	return u, sc.Err()
+}
+
+// SumUsageFile is SumUsage of a transcript file.
+func SumUsageFile(path string) (Usage, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Usage{}, err
+	}
+	defer f.Close()
+	return SumUsage(f)
 }

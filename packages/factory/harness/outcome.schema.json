@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://home.garvey.sh/factory/outcome.schema.json",
+  "title": "Factory stage outcome",
+  "description": "outbox/outcome.json: what the agent writes to end a factory stage. packages/factory/harness ParseOutcome enforces the same rules, plus a 256 KiB limit on the file and no duplicate keys.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "summary"],
+  "properties": {
+    "status": {
+      "enum": ["done", "blocked", "needs-human"],
+      "description": "done: the stage's work is finished and its outputs given. blocked: it cannot be finished, for the reason in summary. needs-human: a question only a person can answer, asked in summary."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16384,
+      "description": "What was done, why it is blocked, or the question, in plain text. The limit is in bytes; maxLength counts characters, so the parser is the stricter of the two."
+    },
+    "outputs": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+      "additionalProperties": { "type": "string", "maxLength": 65536 },
+      "description": "The stage's declared outputs, one lowercase snake_case key each, values as text."
+    }
+  }
+}

@@ -1,8 +1,11 @@
 package lightrunner
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -24,6 +27,10 @@ type Fake struct {
 	Stuck map[string]bool
 	// Now gives new sandboxes their CreatedAt; time.Now if nil.
 	Now func() time.Time
+	// ExecFunc, if set, runs the commands Exec is given in a Ready sandbox
+	// (LocalExec runs them on this machine); otherwise Exec succeeds with
+	// no output.
+	ExecFunc func(ctx context.Context, name string, argv []string) (ExecResult, error)
 }
 
 type FakeSandbox struct {
@@ -155,20 +162,28 @@ func (f *Fake) WaitReady(ctx context.Context, name string) error {
 	return fmt.Errorf("%s: waiting for Ready (phase %s): %w", name, sb.Phase, ctx.Err())
 }
 
-func (f *Fake) Exec(_ context.Context, name string, argv []string) (ExecResult, error) {
+func (f *Fake) Exec(ctx context.Context, name string, argv []string) (ExecResult, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("exec", name); err != nil {
+	exec, err := f.execLocked(name)
+	f.mu.Unlock()
+	if err != nil || exec == nil {
 		return ExecResult{}, err
+	}
+	return exec(ctx, name, argv)
+}
+
+func (f *Fake) execLocked(name string) (func(context.Context, string, []string) (ExecResult, error), error) {
+	if err := f.call("exec", name); err != nil {
+		return nil, err
 	}
 	sb, ok := f.Sandboxes[name]
 	if !ok {
-		return ExecResult{}, fmt.Errorf("%s: %w", name, ErrNotFound)
+		return nil, fmt.Errorf("%s: %w", name, ErrNotFound)
 	}
 	if sb.Phase != PhaseReady {
-		return ExecResult{}, notReady(name, sb.Phase, fmt.Errorf("sandbox is not ready"))
+		return nil, notReady(name, sb.Phase, fmt.Errorf("sandbox is not ready"))
 	}
-	return ExecResult{}, nil
+	return f.ExecFunc, nil
 }
 
 // SetPhase sets a sandbox's phase, as the gateway would on its own.
@@ -186,4 +201,30 @@ func (f *Fake) Phase(name string) string {
 		return sb.Phase
 	}
 	return ""
+}
+
+// LocalExec runs argv on this machine, as Fake's ExecFunc: the sandbox's
+// paths are the machine's, so tests point the runner's Paths at a
+// temporary directory. A command that cannot start is exit 127.
+func LocalExec(ctx context.Context, _ string, argv []string) (ExecResult, error) {
+	if len(argv) == 0 {
+		return ExecResult{}, fmt.Errorf("empty command")
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	res := ExecResult{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return res, ctx.Err()
+	case errors.As(err, &exit):
+		res.ExitCode = exit.ExitCode()
+	default:
+		res.ExitCode = 127
+		res.Stderr = append(res.Stderr, err.Error()...)
+	}
+	return res, nil
 }

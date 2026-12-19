@@ -30,6 +30,9 @@ type Client struct {
 	TLS       TLSFiles
 	// PollInterval is how often WaitReady polls; one second if zero.
 	PollInterval time.Duration
+	// SDK, when set, is used as it is instead of a client made from TLS:
+	// one made from an openshell CLI login, for running stages by hand.
+	SDK *openshell.Client
 
 	mu     sync.Mutex
 	sdk    *openshell.Client
@@ -37,6 +40,9 @@ type Client struct {
 }
 
 func (c *Client) client() (*openshell.Client, error) {
+	if c.SDK != nil {
+		return c.SDK, nil
+	}
 	h := sha256.New()
 	for _, f := range []string{c.TLS.CertFile, c.TLS.KeyFile, c.TLS.CAFile} {
 		data, err := os.ReadFile(f)

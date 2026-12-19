@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"homelab/factory/harness"
 )
 
 // VM is one boot of the MicroVM: factory-heavy-vm.service, which a polkit
@@ -45,16 +47,19 @@ type StageRequest struct {
 	// Worker names the factory worker (implementer); its pi session is
 	// carried between its stages in a run.
 	Worker string
-	// Model is the worker's litellm alias.
-	Model string
-	// Prompt is the assembled prompt (ait nix-eWI6l.3.5).
+	// Model is the worker's litellm alias; Thinking its reasoningLevel
+	// (empty: pi's default).
+	Model    string
+	Thinking string `json:",omitempty"`
+	// Prompt is the stage's prompt, from harness.Assemble with
+	// harness.HeavyPaths.
 	Prompt string
 	// Repo and Ref are where the workspace comes from: a git URL or path
 	// and the run branch or commit (code in, nix-eWI6l.3.6).
 	Repo string
 	Ref  string
 	// ContinueSession has pi continue the worker's session from its last
-	// stage in this run, if there is one.
+	// stage in this run, if there is one (harness.SessionFor).
 	ContinueSession bool
 	// TimeLimit is how long the stage may run: the time the VM gets.
 	TimeLimit time.Duration
@@ -63,8 +68,10 @@ type StageRequest struct {
 }
 
 // StageResult is what an attempt left. A stage the agent could not finish,
-// or that ran out of time, is a result, not an error.
+// or that ran out of time, is a result, not an error: harness.Result says
+// how it ended (the outcome, invalid-outcome or timed-out) and what it used.
 type StageResult struct {
+	harness.Result
 	// Base is the commit the workspace started at; Patches apply on it, in
 	// order (paths on the worker's host, under Dir).
 	Base    string
@@ -72,13 +79,6 @@ type StageResult struct {
 	// Dir holds everything collected: outcome.json, transcript.jsonl,
 	// usage.json, pi-stderr.txt, patches/.
 	Dir string
-	// Outcome is the agent's outcome.json, if it wrote one that parses.
-	Outcome json.RawMessage `json:",omitempty"`
-	Usage   Usage
-	// PiFailed is set when pi exited non-zero; TimedOut when the stage ran
-	// out of time and the VM was stopped.
-	PiFailed bool `json:",omitempty"`
-	TimedOut bool `json:",omitempty"`
 	// Notes say what went wrong around the agent (output missing,
 	// truncated, unreadable).
 	Notes []string `json:",omitempty"`
@@ -132,8 +132,8 @@ func (r *StageRequest) checkFields() error {
 	if r.TimeLimit <= 0 {
 		return errors.New("a time limit is required")
 	}
-	if !modelRE.MatchString(r.Model) {
-		return fmt.Errorf("model %q", r.Model)
+	if err := (harness.Pi{Bin: "pi", Model: r.Model, Thinking: r.Thinking, SessionDir: "/"}).Check(); err != nil {
+		return err
 	}
 	return checkSubstituters(r.Substituters)
 }
@@ -174,11 +174,10 @@ func (r *Runner) RunStage(ctx context.Context, req StageRequest, heartbeat func(
 	if err != nil {
 		return StageResult{}, err
 	}
-	res, err := r.collect(req, job)
+	res, err := r.collect(req, job, timedOut)
 	if err != nil {
 		return StageResult{}, fmt.Errorf("collect: %w", err)
 	}
-	res.TimedOut = timedOut
 	return res, nil
 }
 
@@ -198,7 +197,7 @@ func (r *Runner) prepare(ctx context.Context, req StageRequest) (*Job, error) {
 	if err != nil {
 		return nil, fmt.Errorf("bundle: %w", err)
 	}
-	job := &Job{Base: base, BundleRef: ref, Model: req.Model, Substituters: req.Substituters}
+	job := &Job{Base: base, BundleRef: ref, Model: req.Model, Thinking: req.Thinking, Substituters: req.Substituters}
 	if req.ContinueSession {
 		if _, err := copyPlain(r.sessionPath(req), filepath.Join(r.In, SessionFile), maxSession); err == nil {
 			job.ContinueSession = true
@@ -274,7 +273,7 @@ func (r *Runner) now() time.Time {
 // collect copies what the VM left in out/ to the attempt's result
 // directory, plain files only and within limits, saves pi's session for
 // the worker's next stage, and reads the outcome and usage.
-func (r *Runner) collect(req StageRequest, job *Job) (StageResult, error) {
+func (r *Runner) collect(req StageRequest, job *Job, timedOut bool) (StageResult, error) {
 	dir := r.ResultDir(req)
 	if err := os.RemoveAll(dir); err != nil {
 		return StageResult{}, err
@@ -299,30 +298,17 @@ func (r *Runner) collect(req StageRequest, job *Job) (StageResult, error) {
 		return true
 	}
 
-	if get(PiStatusFile, 16) {
-		b, _ := os.ReadFile(filepath.Join(dir, PiStatusFile))
-		res.PiFailed = string(b) != "0\n"
-	} else {
-		res.PiFailed = true
-	}
+	get(PiStatusFile, 16)
 	get(PiLogFile, maxSmall)
-	if get(TranscriptFile, maxTranscript) {
-		u, err := sumUsage(filepath.Join(dir, TranscriptFile))
-		if err != nil {
-			note("usage: %v", err)
-		}
-		res.Usage = u
-		if b, err := json.MarshalIndent(u, "", "  "); err == nil {
-			_ = os.WriteFile(filepath.Join(dir, UsageFile), b, 0o644)
-		}
+	get(TranscriptFile, maxTranscript)
+	gotOutcome := get(OutcomeFile, maxSmall)
+	hr, err := harness.Collect(dir, timedOut)
+	if err != nil {
+		return res, err
 	}
-	if get(OutcomeFile, maxSmall) {
-		b, _ := os.ReadFile(filepath.Join(dir, OutcomeFile))
-		if json.Valid(b) {
-			res.Outcome = b
-		} else {
-			note("outcome.json is not JSON")
-		}
+	res.Result = hr
+	if gotOutcome && hr.Problem != "" {
+		note("%s", hr.Problem)
 	}
 	if _, err := os.Lstat(filepath.Join(r.Out, SessionFile)); err == nil {
 		if err := os.MkdirAll(filepath.Dir(r.sessionPath(req)), 0o755); err != nil {

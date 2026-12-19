@@ -68,8 +68,6 @@ func main() {
 		fs.StringVar(&g.User, "user", "agent", "User git and pi run as")
 		fs.StringVar(&g.NixConf, "nix-conf", "/run/factory-heavy/nix.conf", "nix.conf fragment for the job's settings")
 		fs.StringVar(&g.ProxyURL, "proxy-url", "http://10.232.0.1:4000/v1", "The key proxy's OpenAI API")
-		fs.IntVar(&g.ContextWindow, "context-window", 128000, "The model's context window, for pi")
-		fs.IntVar(&g.MaxTokens, "max-tokens", 32000, "The model's output limit, for pi")
 		fs.Var(&env, "env", "NAME=value added to git's and pi's environment (repeatable)")
 		_ = fs.Parse(args)
 		g.Env = env
