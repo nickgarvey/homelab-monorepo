@@ -47,3 +47,22 @@ spec:
   parentID: spiffe://home.garvey.sh/spire/agent/x509pop/wabbajack.home.garvey.sh
   selectors:
     - systemd:id:flake-bot.service
+---
+# The factory's heavy-runner worker on wabbajack (ait nix-eWI6l.3.4,
+# modules/services/factory-heavy.nix): its X.509-SVID is its client
+# certificate to the Temporal frontend (manifests/temporal/authz-configmap.yaml),
+# and its JWT-SVID gets the factory-implementer litellm key from agent-token
+# (manifests/agents/agent-token-configmap.yaml), which its key-injecting proxy
+# adds to the MicroVM's requests.
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterStaticEntry
+metadata:
+  name: host-wabbajack-factory-heavy
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  className: spire-spire
+  spiffeID: spiffe://home.garvey.sh/host/wabbajack/factory-heavy
+  parentID: spiffe://home.garvey.sh/spire/agent/x509pop/wabbajack.home.garvey.sh
+  selectors:
+    - systemd:id:factory-heavy.service

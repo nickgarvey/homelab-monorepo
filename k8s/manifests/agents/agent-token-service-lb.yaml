@@ -1,0 +1,53 @@
+# The token endpoint on the LAN, for callers outside the cluster with a host
+# SPIRE identity (the factory's heavy-runner worker on wabbajack,
+# modules/services/factory-heavy.nix). Its k8s_gateway name is
+# agent-token-lan.agents.k8s.home.garvey.sh, which agent-token-certificate.yaml
+# carries: https://agent-token-lan.agents.k8s.home.garvey.sh/token. A caller
+# needs a JWT-SVID for agent-token's audience and a grant in
+# agent-token-configmap.yaml, exactly as in-cluster callers do; nothing about
+# where a request comes from counts.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-token-lan
+  namespace: agents
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+  annotations:
+    io.cilium/lb-ipam-ips: "2001:470:482f:2::5021"
+spec:
+  type: LoadBalancer
+  ipFamilies: [IPv6]
+  ipFamilyPolicy: SingleStack
+  selector:
+    app: agent-token
+  ports:
+    - name: https
+      port: 443
+      targetPort: 443
+      protocol: TCP
+---
+# Anyone may reach the token endpoint through the LoadBalancer above: every
+# request authenticates with a JWT-SVID, and a grant decides what it gets.
+# Allow-only: the deny comes from manifests/cilium/pod-ingress-default-deny.yaml.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-token-lb-ingress
+  namespace: agents
+  labels:
+    app.kubernetes.io/managed-by: ngarvey-homelab
+spec:
+  description: "Token endpoint open to all; the JWT-SVID and the grants gate it"
+  enableDefaultDeny:
+    ingress: false
+  endpointSelector:
+    matchLabels:
+      app: agent-token
+  ingress:
+    - fromEntities:
+        - all
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

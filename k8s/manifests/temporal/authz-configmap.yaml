@@ -59,3 +59,10 @@ data:
       spiffe://home.garvey.sh/host/wabbajack/flake-bot:
         namespaces:
           flake-bot: write
+      # The factory's heavy-runner worker on wabbajack (ait nix-eWI6l.3.4),
+      # a NixOS service with a host SPIRE identity
+      # (manifests/spire/host-entries.yaml), on the factory-heavy task queue.
+      # It connects through service-lb.yaml.
+      spiffe://home.garvey.sh/host/wabbajack/factory-heavy:
+        namespaces:
+          factory: write

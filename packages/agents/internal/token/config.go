@@ -35,6 +35,12 @@ const (
 // may cover them.
 const untyped = "/agent/untyped/"
 
+// hosts is where host services are: spiffe://home.garvey.sh/host/<host>/<service>,
+// one SPIRE entry per systemd unit (k8s/manifests/spire/host-entries.yaml).
+// A grant there names one service exactly: a prefix would hand the
+// credential to every service on a host, or on every host.
+const hosts = "/host/"
+
 // Config is the service's configuration file (YAML).
 type Config struct {
 	// TrustDomain is the only trust domain whose SVIDs are accepted.
@@ -174,6 +180,9 @@ func (g *Grant) check(td spiffeid.TrustDomain) error {
 	if overlap(g.Path, untyped) {
 		return fmt.Errorf("path %s covers %s, sandboxes without an agent type", g.Path, untyped)
 	}
+	if strings.HasPrefix(g.Path, hosts) && !isHostService(g.Path) {
+		return fmt.Errorf("path %s: a grant under %s names one host service exactly, %s<host>/<service>", g.Path, hosts, hosts)
+	}
 	if g.Audience == "" {
 		return errors.New("audience is required")
 	}
@@ -275,4 +284,10 @@ func (c *Config) find(id spiffeid.ID, audience string) *Grant {
 		}
 	}
 	return nil
+}
+
+// isHostService reports whether path is exactly /host/<host>/<service>.
+func isHostService(path string) bool {
+	parts := strings.Split(strings.TrimPrefix(path, hosts), "/")
+	return len(parts) == 2 && parts[0] != "" && parts[1] != ""
 }

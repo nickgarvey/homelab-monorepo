@@ -43,6 +43,10 @@ func TestConfigErrors(t *testing.T) {
 		"same exact":           {grant("a", "/ns/a/sa/w", "x", st(static)) + grant("b", "/ns/a/sa/w", "x", st(static)), "overlaps grant a"},
 		"untyped":              {grant("a", "/agent/untyped/", "x", st(static)), "sandboxes without an agent type"},
 		"covers untyped":       {grant("a", "/agent/", "x", st(static)), "sandboxes without an agent type"},
+		"host prefix":          {grant("a", "/host/wabbajack/", "x", st(static)), "names one host service exactly"},
+		"all hosts":            {grant("a", "/host/", "x", st(static)), "names one host service exactly"},
+		"host itself":          {grant("a", "/host/wabbajack", "x", st(static)), "names one host service exactly"},
+		"below a service":      {grant("a", "/host/wabbajack/factory-heavy/x", "x", st(static)), "names one host service exactly"},
 		"root":                 {grant("a", "/", "x", st(static)), "path must name"},
 		"bad path":             {grant("a", "/agent//pi/", "x", st(static)), "path:"},
 		"no audience":          {grant("a", "/agent/pi/", `""`, st(static)), "audience is required"},
@@ -71,6 +75,11 @@ func TestConfigErrors(t *testing.T) {
 	// The same path for different audiences is fine.
 	_, err := Parse([]byte("trustDomain: home.garvey.sh\naudience: aud\ngrants:\n" +
 		grant("a", "/agent/pi/", "x", st(static)) + grant("b", "/agent/pi/", "y", jw(key, ""))))
+	assert.NoError(t, err)
+
+	// One host service, by its exact ID.
+	_, err = Parse([]byte("trustDomain: home.garvey.sh\naudience: aud\ngrants:\n" +
+		grant("a", "/host/wabbajack/factory-heavy", "litellm", st(static))))
 	assert.NoError(t, err)
 
 	_, err = Parse([]byte("trustDomain: spiffe://Bad Domain\naudience: aud\n"))

@@ -1,7 +1,8 @@
 # The token service's HTTPS certificate, from the cluster CA (approved only by
 # the cluster-agent-token policy in manifests/cert-manager/cluster-policies.yaml),
-# for its ClusterIP Service. Sandbox supervisors verify it against the
-# root (pki/root.crt) baked into our supervisor image (packages/openshell). DNS
+# for its ClusterIP Service and its LAN LoadBalancer. Sandbox supervisors
+# verify it against the root (pki/root.crt) baked into our supervisor image
+# (packages/openshell); host callers against their SPIRE trust bundle. DNS
 # names only: rustls-webpki, which the supervisor verifies with, refuses a
 # certificate with a URI SAN under the root's name constraint, so an
 # X.509-SVID would not do. agent-token reloads the files when they change,
@@ -18,6 +19,8 @@ spec:
   dnsNames:
     - agent-token.agents.svc
     - agent-token.agents.svc.cluster.local
+    # The LAN LoadBalancer (agent-token-service-lb.yaml), for host callers.
+    - agent-token-lan.agents.k8s.home.garvey.sh
   usages:
     - server auth
     - digital signature

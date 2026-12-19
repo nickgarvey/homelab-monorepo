@@ -213,6 +213,7 @@ The committed grants:
 | `habit-admin` | `/ns/agents/sa/agents-matrix` (the bridge's pod) | `habit-data` | JWT with `role: habit_admin` |
 | `habit-admin-litellm` | `/agent/habit-admin/` | `litellm` | `litellm-habit-admin` (alias `habit-admin`: `habit-admin`) |
 | `habit-admin-api` | `/agent/habit-admin/` | `habit-admin` | JWT with `aud: habit-admin`, which the bridge's admin API checks |
+| `factory-heavy-wabbajack-litellm` | `/host/wabbajack/factory-heavy` (the factory's heavy-runner worker) | `litellm` | `litellm-factory-implementer` (alias `factory-implementer`) |
 
 litellm decides what each key may call ("Keys" in
 `manifests/litellm/README.md`). They go out with `expiresIn: 1h`, which only
@@ -231,12 +232,14 @@ with a URI SAN under the root's name constraint ("Certificate users" in
 `manifests/openshell/README.md`). The service reloads the files when
 cert-manager renews them.
 
-**Network.** No CiliumNetworkPolicy of its own: the Service is ClusterIP, and
-`manifests/cilium/pod-ingress-default-deny.yaml` already keeps the LAN out of
-the pod while letting the cluster in. A narrower allow-list (only sandbox
-supervisors) could not be expressed without taking the pod out of that policy,
-since allow rules add up, and would shut out the in-cluster workloads the
-service is also for.
+**Network.** In the cluster the Service is ClusterIP. Services on NixOS hosts
+with a SPIRE identity (`spiffe://home.garvey.sh/host/<host>/<service>`) reach
+it on the LAN at `https://agent-token-lan.agents.k8s.home.garvey.sh/token`
+(`agent-token-service-lb.yaml`, `2001:470:482f:2::5021`), whose
+CiliumNetworkPolicy opens 443 to all: the JWT-SVID and the grants gate every
+request, wherever it comes from. Such callers verify the certificate against
+their SPIRE trust bundle. A grant under `/host/` must name one service
+exactly; a prefix would hand the credential to every service on a host.
 
 A profile using it:
 
@@ -366,6 +369,7 @@ kubectl -n agents wait --for=condition=Ready certificate/agent-token-tls
 kubectl apply -f manifests/agents/agent-token-configmap.yaml
 kubectl apply -f manifests/agents/agent-token-deployment.yaml
 kubectl apply -f manifests/agents/agent-token-service.yaml
+kubectl apply -f manifests/agents/agent-token-service-lb.yaml
 kubectl -n agents rollout status deploy/agent-token
 ```
 

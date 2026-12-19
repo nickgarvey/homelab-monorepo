@@ -127,3 +127,15 @@ data:
           clientID: pi-box-browser
           secretFile: /etc/agent-token/credentials/pi-box-browser
           audience: https://mcp.home.garvey.sh/browser/mcp
+      # The factory's heavy runner on wabbajack (modules/services/factory-heavy.nix,
+      # ait nix-eWI6l.3.4): a NixOS service with a host SPIRE identity
+      # (manifests/spire/host-entries.yaml) that reaches agent-token through
+      # agent-token-service-lb.yaml. Its key-injecting proxy hands this key's
+      # requests on to litellm for the MicroVM, which never sees it. Host
+      # grants name one service exactly; talos gets its own when it joins.
+      - name: factory-heavy-wabbajack-litellm
+        path: /host/wabbajack/factory-heavy
+        audience: litellm
+        static:
+          file: /etc/agent-token/credentials/litellm-factory-implementer
+          expiresIn: 1h

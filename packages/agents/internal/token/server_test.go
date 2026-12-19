@@ -28,6 +28,7 @@ import (
 const (
 	testAudience = "spiffe://home.garvey.sh/ns/agents/sa/agent-token"
 	staticToken  = "sk-litellm-0123456789abcdef"
+	hostToken    = "sk-litellm-factory-implementer"
 	jwtKey       = "0123456789abcdef0123456789abcdef-postgrest"
 	keyID        = "spire-key-1"
 )
@@ -68,6 +69,11 @@ grants:
       ttl: 10m
       claims:
         role: habit_agent
+  - name: factory-heavy-litellm
+    path: /host/wabbajack/factory-heavy
+    audience: litellm
+    static:
+      file: ` + write("litellm-factory-implementer", hostToken+"\n") + `
 `))
 	require.NoError(t, err)
 	key := newKey(t)
@@ -324,4 +330,22 @@ func TestReady(t *testing.T) {
 	assert.NoError(t, f.srv.Ready())
 	f.srv.Bundles = jwtbundle.NewSet()
 	assert.Error(t, f.srv.Ready())
+}
+
+// A host service (spiffe://home.garvey.sh/host/<host>/<service>, a SPIRE
+// entry per systemd unit) gets its grant by its exact ID; the host's other
+// services and the same service on another host get nothing.
+func TestHostServiceGrant(t *testing.T) {
+	f := newFixture(t)
+	resp := success(t, f.post(t, form(f.valid(t, "spiffe://home.garvey.sh/host/wabbajack/factory-heavy"), "litellm")))
+	assert.Equal(t, hostToken, resp.AccessToken)
+
+	for _, sub := range []string{
+		"spiffe://home.garvey.sh/host/wabbajack/flake-bot",
+		"spiffe://home.garvey.sh/host/talos/factory-heavy",
+		"spiffe://home.garvey.sh/host/wabbajack/factory-heavy/x",
+		"spiffe://home.garvey.sh/host/wabbajack",
+	} {
+		failure(t, f.post(t, form(f.valid(t, sub), "litellm")), http.StatusBadRequest, "invalid_target", "no credential for "+sub)
+	}
 }

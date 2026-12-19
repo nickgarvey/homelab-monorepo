@@ -428,7 +428,8 @@ metadata:
     app.kubernetes.io/managed-by: ngarvey-homelab
 spec:
   # The token service's server certificate
-  # (manifests/agents/agent-token-certificate.yaml), for its ClusterIP Service.
+  # (manifests/agents/agent-token-certificate.yaml), for its ClusterIP Service
+  # and its LAN LoadBalancer (manifests/agents/agent-token-service-lb.yaml).
   # Sandbox supervisors trust any cluster-ca server certificate, so these names
   # are what keeps another workload from posing as the token service.
   allowed:
@@ -436,6 +437,7 @@ spec:
       values:
         - agent-token.agents.svc
         - agent-token.agents.svc.cluster.local
+        - agent-token-lan.agents.k8s.home.garvey.sh
     usages:
       - server auth
       - digital signature
